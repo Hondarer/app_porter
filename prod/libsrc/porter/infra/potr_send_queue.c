@@ -34,6 +34,7 @@ static void discard_waiter_locked(potr_internal_send_waiter *waiter, int result)
 static int waiter_has_deferred_locked(const potr_internal_send_queue *q, const potr_internal_send_waiter *waiter);
 static int is_drained_locked(const potr_internal_send_queue *q);
 static int is_unnotified_end(const potr_internal_payload_elem *entry);
+static const potr_internal_payload_elem *next_completing_entry_locked(const potr_internal_send_queue *q, size_t index);
 static int has_unnotified_end_locked(const potr_internal_send_queue *q);
 static const potr_internal_payload_elem *packable_entry_locked(const potr_internal_send_queue *q, size_t index,
                                                                const potr_internal_payload_elem *first, int match_peer);
@@ -423,9 +424,7 @@ void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int e
     /* 完了数に 1 を足した番号が、これから完了するエントリの番号である。 */
     record_result_locked(q, q->completed_seq + 1U, error);
 
-    /* 送出中のエントリは読み出し位置の直前に並ぶため、これから完了するエントリは inflight 個だけ前にある。 */
-    if (q->failure != POTR_OK && q->inflight > 0U &&
-        is_unnotified_end(&q->entries[(q->head + q->depth - q->inflight) % q->depth]) != 0)
+    if (q->failure != POTR_OK && q->inflight > 0U && is_unnotified_end(next_completing_entry_locked(q, 0U)) != 0)
     {
         q->aborted_count++;
     }
@@ -439,7 +438,6 @@ void potr_internal_send_queue_complete_failed(potr_internal_send_queue *q, int e
 void potr_internal_send_queue_inspect_inflight(potr_internal_send_queue *q, size_t entries, int *has_accepted_end,
                                                int *has_unnotified)
 {
-    size_t first;
     size_t i;
 
     *has_accepted_end = 0;
@@ -447,12 +445,9 @@ void potr_internal_send_queue_inspect_inflight(potr_internal_send_queue *q, size
 
     cplat_local_lock_lock(q->mutex, cplat_timespan_infinity());
 
-    /* 送出中のエントリは読み出し位置の直前に並び、最も古いものが completed_seq の次の番号である。 */
-    first = q->head + q->depth - q->inflight;
-
     for (i = 0U; i < entries && i < q->inflight; i++)
     {
-        const potr_internal_payload_elem *entry = &q->entries[(first + i) % q->depth];
+        const potr_internal_payload_elem *entry = next_completing_entry_locked(q, i);
         int is_accepted = 1;
 
         if (entry->is_blocking == 0U)
@@ -1126,6 +1121,16 @@ static int is_drained_locked(const potr_internal_send_queue *q)
 static int is_unnotified_end(const potr_internal_payload_elem *entry)
 {
     return entry->is_blocking == 0U && (entry->flags & POTR_FLAG_MORE_FRAG) == 0U;
+}
+
+/*
+ * 次に完了させるエントリから数えて index 番目のエントリを返す。呼び出し元は q->mutex を保持する。
+ * エントリは登録した順に巡回して置くため、登録順の番号から位置が決まる。保留したエントリが inflight に残っていても、
+ * 保留の時点で completed_seq が進むため、位置はずれない。
+ */
+static const potr_internal_payload_elem *next_completing_entry_locked(const potr_internal_send_queue *q, size_t index)
+{
+    return &q->entries[(size_t)((q->completed_seq + (uint64_t)index) % (uint64_t)q->depth)];
 }
 
 /* 送信中とキューに残っているエントリに、is_unnotified_end() に当てはまるものがあるかを返す。呼び出し元は q->mutex を保持する。 */

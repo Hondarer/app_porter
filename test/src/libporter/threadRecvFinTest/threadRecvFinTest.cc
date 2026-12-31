@@ -64,6 +64,10 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
     ctx.fin_target_seq = 14U;
     ctx.peer_session_known = 1;
     ctx.recv_gap.pending = 1;
+    ctx.frag_buf_size = 3U;
+    ctx.frag_packet_count = 1U;
+    ctx.frag_compressed = 1;
+    ctx.receive_start.is_known = 1;
     if (param.is_multi_peer != 0)
     {
         ctx.is_multi_peer = 1;
@@ -100,6 +104,10 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
     {
         EXPECT_EQ(0, ctx.recv_gap.pending);   // [確認_正常系] - 欠番の待機が解けること。
         EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - セッションが未知に戻ること。
+        // [確認_正常系] - 送信側が残りを送らなかったメッセージの断片を捨てること。
+        EXPECT_EQ(0U, ctx.frag_buf_size);
+        // [確認_正常系] - 送信側が残りを送らなかったメッセージを、渡せなかったデータとして記録しないこと。
+        EXPECT_EQ(0, ctx.receive_start.is_skipped);
     }
     else
     {

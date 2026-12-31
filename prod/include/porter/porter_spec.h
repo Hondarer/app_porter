@@ -380,8 +380,8 @@ extern "C"
      *                                           抑制中の場合も返します。メッセージは 1 つも登録していません。
      *  @retval         POTR_ERR_OUT_OF_MEMORY   全ピア送信用、圧縮用、または抑制中のピア宛ての保留用の一時領域を
      *                                           確保できないか、通知領域を確保できずにサービスを継続できません。
-     *  @retval         POTR_ERR_CANCELED        終了処理によって送信を中止しました。ブロッキング送信では、TCP の close の期限
-     *                                           (tcp_close_timeout) を過ぎ、待っていたメッセージを捨てた場合も返します。
+     *  @retval         POTR_ERR_CANCELED        終了処理によって送信を中止しました。ブロッキング送信では、サービスを閉じる期限
+     *                                           (close_timeout) を過ぎ、待っていたメッセージを捨てた場合も返します。
      *  @retval         POTR_ERR_IO              再送をしない UDP で、送出がすべての経路で OS に拒まれました。
      *                                           または、時刻の取得の失敗などで、サービスを継続できません。
      *  @retval         POTR_ERR_UNKNOWN         圧縮などの分類不能な内部処理に失敗したか、分類不能な原因で
@@ -520,11 +520,13 @@ extern "C"
      *  @param[in]      handle  potr_service_open() で取得したセッション ハンドル。
      *  @retval         POTR_ERR_CANCELED 正常終了の処理中のため受け付けません。
      *  @retval         POTR_ERR_INVALID_HANDLE ハンドルが未登録または終了済みです。
-     *  @retval         POTR_OK                    サービスを閉じました。DATA を送る役割の TCP では、サービスを開いてから送ったすべての
-     *                                             データが相手に届いたことを確かめました。
+     *  @retval         POTR_OK                    サービスを閉じました。TCP と再送を行う UDP で DATA を送る側では、サービスを
+     *                                             開いてから送ったすべてのデータが相手に届いたことを確かめました。
      *  @retval         POTR_ERR_INVALID_ARGUMENT  handle が NULL です。
-     *  @retval         POTR_ERR_DISCONNECTED      TCP で、送信が POTR_OK を返したデータに、届いたことを確かめられないものがあります。
-     *  @retval         POTR_ERR_TIMEOUT           TCP で、すべて届いたことを確かめる前に、close の絶対期限 (tcp_close_timeout) を超過しました。
+     *  @retval         POTR_ERR_DISCONNECTED      サービスを閉じました。TCP と再送を行う UDP で、送信が POTR_OK を返したデータに、
+     *                                             届かなかったものか、届いたことを確かめられないものがあります。
+     *  @retval         POTR_ERR_TIMEOUT           サービスを閉じました。TCP と再送を行う UDP で、すべて届いたことを確かめる前に、
+     *                                             サービスを閉じる絶対期限 (close_timeout) を超過しました。
      *                                             届いたことを確かめられないデータがある場合も、このコードを優先します。
      *  @retval         POTR_ERR_UNSUPPORTED       同一サービスの受信コールバック内から呼び出しました。handle は有効なままです。
      *  @retval         POTR_ERR_UNKNOWN           暗号化または同期などの分類不能な内部処理に失敗しました。
@@ -540,7 +542,26 @@ extern "C"
      *  UDP 通信種別の送信者 (POTR_ROLE_SENDER) が本関数を呼び出した場合は、POTR_FLAG_FIN パケットが送信されます。
      *  送信キューの残りをすべて送った後に送信するため、送信の速さを制限するサービス (send_rate_limit) では、
      *  残りの量に応じて、本関数が戻るまでの時間が延びます。\n
-     *  TCP 通信種別 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR) では、終了開始時に global 設定 tcp_close_timeout
+     *  再送を行う UDP 通信種別 (POTR_TYPE_UNICAST、POTR_TYPE_MULTICAST、POTR_TYPE_BROADCAST、POTR_TYPE_UNICAST_BIDIR、
+     *  POTR_TYPE_UNICAST_BIDIR_N1) で DATA を送る側は、残りのデータを相手の速さに合わせて送り切り、相手が最後まで
+     *  受け取ったことを確かめてから、POTR_FLAG_FIN を送信します。\n
+     *  受付済み API の回収、残りの送信、確認の全体で、global 設定 close_timeout から決めた 1 つの絶対期限を使います。
+     *  期限を過ぎると、残りを捨てて POTR_ERR_TIMEOUT を返します。\n
+     *  確かめている間に、相手から何も届かない時間が flow_control_request_lifetime 続いた場合は、期限まで待たずに、
+     *  確かめられない相手とします。サービスを閉塞している場合と、相手とつながっていない場合は、待ちません。\n
+     *  データを 1 件も送っていない場合は、確認も待ち合わせもせずに POTR_OK を返します。\n
+     *  再送を行う UDP では、閉じるまでに次のことが 1 回でもあれば、後で残りがすべて届いても POTR_ERR_DISCONNECTED を返します。
+     *
+     *  - 受信側が求めた DATA を、再送できなかった。
+     *  - 同じ相手が、途中の DATA を受け取らずに、先の DATA から受け取り直した。
+     *  - POTR_TYPE_UNICAST、POTR_TYPE_UNICAST_BIDIR、POTR_TYPE_UNICAST_BIDIR_N1 で、受け取ったことを確かめられないまま、
+     *    相手がいなくなった。
+     *  - POTR_SEND_BLOCKING を指定しない送信で受け付けたデータを、送れずに捨てた。
+     *
+     *  POTR_TYPE_MULTICAST と POTR_TYPE_BROADCAST では、受信者が 1 つも見つからない場合と、途中で受信者がいなくなった
+     *  場合は、届かなかったデータとして扱いません。\n
+     *  RAW の UDP 通信種別と、DATA を送らない側では、届いたことを確かめず、close_timeout も使いません。\n
+     *  TCP 通信種別 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR) では、終了開始時に global 設定 close_timeout
      *  から 1 つの絶対期限を決定し、受付済み API の通信待機の回収、送信キューの排出、protocol-level の
      *  POTR_FLAG_FIN 送信、および POTR_FLAG_FIN_ACK 待機で同じ期限を共有します (段階移行や再試行で期限を延長しません)。\n
      *  いずれかの段階で期限を超過した場合は、送信キューの中断と未送信データの破棄、通信待機の解除を行い、
@@ -550,7 +571,7 @@ extern "C"
      *  切れる前のデータを忘れません。\n
      *  「届いた」とは、相手の porter がメッセージを受け取り、コールバックの待ち行列に入れた時点を指します。
      *  相手のコールバックの処理が終わったことは表しません。処理の完了を確かめる必要がある場合は、アプリケーションで返信を送ります。\n
-     *  次のデータは、届いたことを確かめられないデータとして扱います。
+     *  TCP では、次のデータを、届いたことを確かめられないデータとして扱います。
      *
      *  - 相手の確認を受ける前に、すべての TCP パスが切断されたデータ。切断の前に届いていた場合も含みます。
      *  - 送信キューに登録した後に、切断、閉塞、送信を続けられない異常によって送れずに捨てたデータ。
@@ -558,9 +579,10 @@ extern "C"
      *  - 相手が、待ち行列の容量または max_message_size を超えたため、または展開できないために捨てたデータ。
      *
      *  エラーを返した送信のデータは、その送信で失敗を知らせているため、数えません。\n
-     *  相手端の正常な POTR_FLAG_FIN を受理済みの場合と、接続しているパスがない場合は、FIN 送信と FIN_ACK 待機を行いません。
+     *  TCP では、相手端の正常な POTR_FLAG_FIN を受理済みの場合と、接続しているパスがない場合は、FIN 送信と FIN_ACK 待機を行いません。
      *  待機中に全 TCP パスが切断された場合は、期限を待たずに復帰します。\n
-     *  tcp_close_timeout が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。\n
+     *  close_timeout が 0 の場合も、同じ期限で各待機を打ち切り、使用中の資源を回収前に解放しません。
+     *  送ったデータをまだ確かめていなければ、POTR_ERR_TIMEOUT を返します。\n
      *  いずれの場合も、相手側では POTR_EVENT_DISCONNECTED が発火します。\n
      *  通信記録を利用するサービスでは、通信スレッドの停止後に新しい記録の受付を終え、受付済みの記録の書き出しを
      *  最大 1 秒待ちます。書き終わらない場合は残りの記録を捨て、記録を担うスレッドの終了をさらに最大 1 秒待ちます

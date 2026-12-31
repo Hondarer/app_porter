@@ -200,7 +200,7 @@ constexpr uint32_t kDefaultMaxPeers = 16U;
 constexpr uint32_t kP5TcpHealthIntervalMs = 100U;
 /** p5 (TCP) の tcp_health_timeout [ms]。 */
 constexpr uint32_t kP5TcpHealthTimeoutMs = 5000U;
-/** p5 (TCP) の tcp_close_timeout [ms]。 */
+/** p5 (TCP) の close_timeout [ms]。 */
 constexpr uint32_t kP5TcpCloseTimeoutMs = 5000U;
 /** p2 の udp_health_interval [ms]。 */
 constexpr uint32_t kP2UdpHealthIntervalMs = 50U;
@@ -214,7 +214,7 @@ constexpr uint32_t kP4UdpHealthTimeoutMs = 5000U;
 constexpr uint32_t kP4TcpHealthIntervalMs = 50U;
 /** p4 (TCP) の tcp_health_timeout [ms]。 */
 constexpr uint32_t kP4TcpHealthTimeoutMs = 5000U;
-/** p4 (TCP) の tcp_close_timeout [ms]。 */
+/** p4 (TCP) の close_timeout [ms]。 */
 constexpr uint32_t kP4TcpCloseTimeoutMs = 5000U;
 
 static_assert(kP5TcpHealthIntervalMs < kP5TcpHealthTimeoutMs, "porter-bench: p5 health interval must be shorter");
@@ -823,7 +823,7 @@ static potr_global_config make_default_global()
     g.udp_health_timeout = make_time_setting_ms(POTR_DEFAULT_UDP_HEALTH_TIMEOUT_MS);
     g.tcp_health_interval = make_time_setting_ms(POTR_DEFAULT_TCP_HEALTH_INTERVAL_MS);
     g.tcp_health_timeout = make_time_setting_ms(POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS);
-    g.tcp_close_timeout = make_time_setting_ms(POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS);
+    g.close_timeout = make_time_setting_ms(POTR_DEFAULT_CLOSE_TIMEOUT_MS);
     /* フロー制御は既定で無効 (容量 0) とし、測定条件に影響させない。ほかの項目は既定値を明示する。 */
     g.flow_control_capacity = POTR_DEFAULT_FLOW_CONTROL_CAPACITY;
     g.flow_control_suppress_percent = POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT;
@@ -833,8 +833,6 @@ static potr_global_config make_default_global()
     g.flow_control_excluded_receiver_count = POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_COUNT;
     g.flow_control_excluded_receiver_percent = POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT;
     g.flow_control_grace = make_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_GRACE_MS);
-    g.flow_control_feedback_percent = POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT;
-    g.flow_control_monitored_receiver_count = POTR_DEFAULT_FLOW_CONTROL_MONITORED_RECEIVER_COUNT;
     g.flow_control_receive_buffer_percent =
         g_receive_buffer_limit_enabled ? POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT : POTR_FLOW_CONTROL_DISABLED;
     g.group_key_renew_interval = make_time_setting_ms(POTR_DEFAULT_GROUP_KEY_RENEW_INTERVAL_MS);
@@ -911,8 +909,8 @@ static const GlobalConfigField kGlobalConfigFields[] = {
     {"tcp_health_timeout", offsetof(potr_global_config, tcp_health_timeout),
      sizeof(potr_global_config::tcp_health_timeout),
      GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_DISABLED | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
-    {"tcp_close_timeout", offsetof(potr_global_config, tcp_close_timeout),
-     sizeof(potr_global_config::tcp_close_timeout), GLOBAL_CONFIG_FIELD_TIME, 0U},
+    {"close_timeout", offsetof(potr_global_config, close_timeout), sizeof(potr_global_config::close_timeout),
+     GLOBAL_CONFIG_FIELD_TIME, 0U},
     {"flow_control_capacity", offsetof(potr_global_config, flow_control_capacity),
      sizeof(potr_global_config::flow_control_capacity), 0U, 0U},
     {"flow_control_suppress_percent", offsetof(potr_global_config, flow_control_suppress_percent),
@@ -931,10 +929,6 @@ static const GlobalConfigField kGlobalConfigFields[] = {
      sizeof(potr_global_config::flow_control_excluded_receiver_percent), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
     {"flow_control_grace", offsetof(potr_global_config, flow_control_grace),
      sizeof(potr_global_config::flow_control_grace), GLOBAL_CONFIG_FIELD_TIME | GLOBAL_CONFIG_FIELD_TIME_POSITIVE, 0U},
-    {"flow_control_feedback_percent", offsetof(potr_global_config, flow_control_feedback_percent),
-     sizeof(potr_global_config::flow_control_feedback_percent), 0U, 0U},
-    {"flow_control_monitored_receiver_count", offsetof(potr_global_config, flow_control_monitored_receiver_count),
-     sizeof(potr_global_config::flow_control_monitored_receiver_count), 0U, 0U},
     {"flow_control_receive_buffer_percent", offsetof(potr_global_config, flow_control_receive_buffer_percent),
      sizeof(potr_global_config::flow_control_receive_buffer_percent), GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE, 0U},
     {"udp_receive_buffer_size", offsetof(potr_global_config, udp_receive_buffer_size),
@@ -1652,7 +1646,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         {
             global.tcp_health_interval = make_time_setting_ms(kP5TcpHealthIntervalMs);
             global.tcp_health_timeout = make_time_setting_ms(kP5TcpHealthTimeoutMs);
-            global.tcp_close_timeout = make_time_setting_ms(kP5TcpCloseTimeoutMs);
+            global.close_timeout = make_time_setting_ms(kP5TcpCloseTimeoutMs);
         }
         apply_global_config_overrides(&global, opt.config_overrides);
         potr_service_def def = make_service_def(1LL, ptype, port, 0U, "127.0.0.1", "127.0.0.1");
@@ -3104,7 +3098,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             global.tcp_health_interval = make_time_setting_ms(kP4TcpHealthIntervalMs);
             global.tcp_health_timeout = make_time_setting_ms(kP4TcpHealthTimeoutMs);
-            global.tcp_close_timeout = make_time_setting_ms(kP4TcpCloseTimeoutMs);
+            global.close_timeout = make_time_setting_ms(kP4TcpCloseTimeoutMs);
         }
         apply_global_config_overrides(&global, opt.config_overrides);
 
@@ -3620,7 +3614,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         /*
          * multicast 受信者の初回受信報告 (POTR_FLAG_REPORT) は health_interval の 1.0〜1.5 倍の間隔で送出される。
-         * 全受信者の受信報告が送信者に届いて活動中になり、監視対象一覧が配信されるまで待つ。
+         * 全受信者の受信報告が送信者に届き、送信者が全員の送出上限を守る状態になるまで待つ。
          */
         int64_t health_interval_ms = 0;
         int64_t report_wait_ms = 50;

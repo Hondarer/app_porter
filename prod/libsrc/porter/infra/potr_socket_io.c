@@ -38,24 +38,32 @@
 static_assert(POTR_UDP_SEND_TIMEOUT_MS > 0U, "porter: UDP send timeout must be positive");
 static_assert(POTR_TCP_SEND_WAIT_SLICE_MS > 0U, "porter: TCP send wait slice must be positive");
 
-static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out);
+/** UDP の 1 つのデータグラムの送り方です。 */
+typedef enum udp_send_kind
+{
+    UDP_SEND_KIND_NORMAL, /**< FIN 以外。閉塞している宛先へは送らない。閉じる期限を過ぎた後は、送信の空きを待たない。 */
+    UDP_SEND_KIND_FIN,    /**< 終了を知らせる FIN。閉塞している宛先へは送らない。閉じる期限を過ぎても、空きを待つ。 */
+    UDP_SEND_KIND_BLOCK_FIN /**< 閉塞を知らせる FIN。閉塞している宛先へ送る。閉じる期限を過ぎても、空きを待つ。 */
+} udp_send_kind;
+
+static int close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out);
 static void discard_until_peer_closes(potr_context *ctx, int path_idx, cplat_socket fd, cplat_socket_watch *watch,
                                       const cplat_monotonic_time *limit);
 static int drain_wait_time(potr_context *ctx, int path_idx, const cplat_monotonic_time *limit,
                            cplat_timespan *wait_out);
 static cplat_timespan shorter_timespan(cplat_timespan first, cplat_timespan second);
 static int udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
-                      const cplat_ipv4_endpoint *endpoint, int is_block_fin, cplat_error *detail_out);
+                      const cplat_ipv4_endpoint *endpoint, udp_send_kind kind, cplat_error *detail_out);
 static int has_blocked_destination(potr_context *ctx, int path_idx, const cplat_socket_datagram *datagrams,
                                    size_t count);
 static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t size,
-                             const cplat_ipv4_endpoint *endpoint, cplat_error *detail);
-static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
+                             const cplat_ipv4_endpoint *endpoint, udp_send_kind kind, cplat_error *detail);
+static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, udp_send_kind kind, int *has_deadline,
                                cplat_monotonic_time *deadline, cplat_error *detail);
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
+void potr_internal_close_deadline_publish(potr_context *ctx)
 {
     cplat_monotonic_time now = {0, 0};
     cplat_timespan timeout = {0, 0};
@@ -66,14 +74,14 @@ void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
         return;
     }
 
-    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    if (cplat_atomic_load_i32(&ctx->close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
         return;
     }
 
-    if (ctx->global.tcp_close_timeout.control == POTR_TIME_CONTROL_VALUE)
+    if (ctx->global.close_timeout.control == POTR_TIME_CONTROL_VALUE)
     {
-        timeout = ctx->global.tcp_close_timeout.value;
+        timeout = ctx->global.close_timeout.value;
     }
 
     if (cplat_monotonic_time_now(&now) != CPLAT_OK ||
@@ -87,13 +95,13 @@ void potr_internal_tcp_close_deadline_publish(potr_context *ctx)
      * 期限は、サービスを閉じるスレッドだけが 1 回書き、公開済みの印を RELEASE で設定した後は変更しない。
      * 読み取り側は、印を ACQUIRE で確かめた後に、ロックを取得せずに読む。
      */
-    ctx->tcp_close_deadline_at = deadline;
-    cplat_atomic_store_i32(&ctx->tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    ctx->close_deadline_at = deadline;
+    cplat_atomic_store_i32(&ctx->close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, cplat_timespan *remaining_out)
+int potr_internal_close_remaining(potr_context *ctx, int *has_deadline_out, cplat_timespan *remaining_out)
 {
     cplat_timespan remaining = cplat_timespan_infinity();
     int has_deadline = 0;
@@ -103,10 +111,10 @@ int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, 
     {
         result = POTR_ERR_INVALID_ARGUMENT;
     }
-    else if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    else if (cplat_atomic_load_i32(&ctx->close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
         has_deadline = 1;
-        result = tcp_close_deadline_remaining(&ctx->tcp_close_deadline_at, &remaining);
+        result = close_deadline_remaining(&ctx->close_deadline_at, &remaining);
 
         if (result != POTR_OK)
         {
@@ -114,7 +122,7 @@ int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, 
              * 呼び出し元は、ここで打ち切りの結果を受け取ると、待機または書き込みをやめる。
              * どのスレッドが打ち切っても閉じる処理の戻り値へ反映できるように、返す前に記録する。
              */
-            cplat_atomic_store_i32(&ctx->tcp_close_timed_out, 1, CPLAT_MEMORY_ORDER_RELEASE);
+            cplat_atomic_store_i32(&ctx->close_timed_out, 1, CPLAT_MEMORY_ORDER_RELEASE);
         }
     }
 
@@ -129,6 +137,20 @@ int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out, 
     }
 
     return result;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_close_is_expired(const potr_context *ctx)
+{
+    cplat_timespan remaining;
+
+    if (cplat_atomic_load_i32(&ctx->close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+    {
+        return 0;
+    }
+
+    return close_deadline_remaining(&ctx->close_deadline_at, &remaining) != POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -315,9 +337,9 @@ void potr_internal_tcp_conn_drain(potr_context *ctx, int path_idx)
         return;
     }
 
-    if (ctx->global.tcp_close_timeout.control == POTR_TIME_CONTROL_VALUE)
+    if (ctx->global.close_timeout.control == POTR_TIME_CONTROL_VALUE)
     {
-        timeout = ctx->global.tcp_close_timeout.value;
+        timeout = ctx->global.close_timeout.value;
     }
 
     if (cplat_monotonic_time_now(&now) == CPLAT_OK &&
@@ -342,7 +364,15 @@ void potr_internal_tcp_conn_drain(potr_context *ctx, int path_idx)
 int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
                              const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out)
 {
-    return udp_sendto(ctx, path_idx, buf, size, endpoint, 0, detail_out);
+    return udp_sendto(ctx, path_idx, buf, size, endpoint, UDP_SEND_KIND_NORMAL, detail_out);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+int potr_internal_udp_sendto_fin(potr_context *ctx, int path_idx, const void *buf, size_t size,
+                                 const cplat_ipv4_endpoint *endpoint)
+{
+    return udp_sendto(ctx, path_idx, buf, size, endpoint, UDP_SEND_KIND_FIN, NULL);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -350,7 +380,7 @@ int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, s
 int potr_internal_udp_sendto_block_fin(potr_context *ctx, int path_idx, const void *buf, size_t size,
                                        const cplat_ipv4_endpoint *endpoint)
 {
-    return udp_sendto(ctx, path_idx, buf, size, endpoint, 1, NULL);
+    return udp_sendto(ctx, path_idx, buf, size, endpoint, UDP_SEND_KIND_BLOCK_FIN, NULL);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -407,7 +437,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
             }
 
             results_out[next] = udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].size,
-                                                  datagrams[next].endpoint, &detail);
+                                                  datagrams[next].endpoint, UDP_SEND_KIND_NORMAL, &detail);
             potr_internal_udp_send_refusal_note(ctx, path_idx, datagrams[next].endpoint, results_out[next], &detail);
         }
     }
@@ -440,7 +470,7 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
 
         if (send_rc == CPLAT_ERR_WOULD_BLOCK)
         {
-            int wait_result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline, &detail);
+            int wait_result = udp_wait_send_ready(ctx, watch, UDP_SEND_KIND_NORMAL, &has_deadline, &deadline, &detail);
 
             if (wait_result == POTR_OK)
             {
@@ -472,8 +502,8 @@ int potr_internal_udp_sendto_multi(potr_context *ctx, int path_idx, const cplat_
     {
         cplat_error detail;
 
-        results_out[next] =
-            udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].size, datagrams[next].endpoint, &detail);
+        results_out[next] = udp_sendto_locked(ctx, watch, datagrams[next].buf, datagrams[next].size,
+                                              datagrams[next].endpoint, UDP_SEND_KIND_NORMAL, &detail);
         potr_internal_udp_send_refusal_note(ctx, path_idx, datagrams[next].endpoint, results_out[next], &detail);
     }
 
@@ -573,7 +603,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
             break;
         }
 
-        dl_rc = potr_internal_tcp_close_remaining(ctx, &has_deadline, &remaining);
+        dl_rc = potr_internal_close_remaining(ctx, &has_deadline, &remaining);
         if (dl_rc != POTR_OK)
         {
             potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
@@ -604,7 +634,7 @@ int potr_internal_tcp_send_all_locked(potr_context *ctx, int path_idx, const voi
                                    (int64_t)(POTR_TCP_SEND_WAIT_SLICE_MS % 1000U) * INT64_C(1000000)};
             int wait_rc;
 
-            dl_rc = potr_internal_tcp_close_remaining(ctx, &has_deadline, &remaining);
+            dl_rc = potr_internal_close_remaining(ctx, &has_deadline, &remaining);
             if (dl_rc != POTR_OK)
             {
                 potr_internal_tcp_conn_request_close(ctx, path_idx, generation);
@@ -917,7 +947,7 @@ void potr_internal_count_sent_size(potr_context *ctx, size_t size)
  * 絶対期限までの残り時間を求める。期限内の場合だけ POTR_OK を返す。
  * 期限の超過は POTR_ERR_TIMEOUT、期限を判定できない場合は POTR_ERR_IO を返し、どちらも残り時間を 0 とする。
  */
-static int tcp_close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out)
+static int close_deadline_remaining(const cplat_monotonic_time *deadline, cplat_timespan *remaining_out)
 {
     cplat_monotonic_time now;
     int order = 0;
@@ -984,7 +1014,7 @@ static void discard_until_peer_closes(potr_context *ctx, int path_idx, cplat_soc
 /*
  * 相手が閉じるのを待ち続けてよい場合は、次に待つ時間を *wait_out に格納して POTR_OK を返す。打ち切る場合は、その理由を返す。
  * 閉塞、異常、自局の閉じる処理の開始は、この待機を起こさないため、POTR_TCP_SEND_WAIT_SLICE_MS ごとに確かめる。
- * 自局の閉じる処理の期限による打ち切りでは、失われるデータがないため、tcp_close_timed_out を設定しない。
+ * 自局の閉じる処理の期限による打ち切りでは、失われるデータがないため、close_timed_out を設定しない。
  */
 static int drain_wait_time(potr_context *ctx, int path_idx, const cplat_monotonic_time *limit, cplat_timespan *wait_out)
 {
@@ -1006,7 +1036,7 @@ static int drain_wait_time(potr_context *ctx, int path_idx, const cplat_monotoni
         return POTR_ERR_BLOCKED;
     }
 
-    result = tcp_close_deadline_remaining(limit, &remaining);
+    result = close_deadline_remaining(limit, &remaining);
     if (result != POTR_OK)
     {
         return result;
@@ -1014,9 +1044,9 @@ static int drain_wait_time(potr_context *ctx, int path_idx, const cplat_monotoni
 
     *wait_out = shorter_timespan(*wait_out, remaining);
 
-    if (cplat_atomic_load_i32(&ctx->tcp_close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
+    if (cplat_atomic_load_i32(&ctx->close_deadline_active, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
     {
-        result = tcp_close_deadline_remaining(&ctx->tcp_close_deadline_at, &remaining);
+        result = close_deadline_remaining(&ctx->close_deadline_at, &remaining);
         if (result != POTR_OK)
         {
             return result;
@@ -1042,11 +1072,10 @@ static cplat_timespan shorter_timespan(cplat_timespan first, cplat_timespan seco
 }
 
 /*
- * potr_internal_udp_sendto() と potr_internal_udp_sendto_block_fin() の共通の処理。
- * is_block_fin が 1 の場合は、閉塞の判定を行わない。
+ * potr_internal_udp_sendto()、potr_internal_udp_sendto_fin()、potr_internal_udp_sendto_block_fin() の共通の処理。
  */
 static int udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
-                      const cplat_ipv4_endpoint *endpoint, int is_block_fin, cplat_error *detail_out)
+                      const cplat_ipv4_endpoint *endpoint, udp_send_kind kind, cplat_error *detail_out)
 {
     cplat_socket_watch *watch;
     int result;
@@ -1071,7 +1100,7 @@ static int udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t s
     {
         result = POTR_ERR_IO;
     }
-    else if (is_block_fin == 0 && potr_internal_block_is_destination_blocked(ctx, path_idx, endpoint))
+    else if (kind != UDP_SEND_KIND_BLOCK_FIN && potr_internal_block_is_destination_blocked(ctx, path_idx, endpoint))
     {
         result = POTR_ERR_BLOCKED;
     }
@@ -1079,7 +1108,7 @@ static int udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t s
     {
         cplat_error detail;
 
-        result = udp_sendto_locked(ctx, watch, buf, size, endpoint, &detail);
+        result = udp_sendto_locked(ctx, watch, buf, size, endpoint, kind, &detail);
         potr_internal_udp_send_refusal_note(ctx, path_idx, endpoint, result, &detail);
 
         if (detail_out != NULL && result != POTR_OK)
@@ -1124,7 +1153,7 @@ static int has_blocked_destination(potr_context *ctx, int path_idx, const cplat_
  * 結果は potr_internal_udp_sendto() と同じである。*detail には失敗の詳細を格納し、OS のエラーがない場合は未設定にする。
  */
 static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const void *buf, size_t size,
-                             const cplat_ipv4_endpoint *endpoint, cplat_error *detail)
+                             const cplat_ipv4_endpoint *endpoint, udp_send_kind kind, cplat_error *detail)
 {
     int has_deadline = 0;
     cplat_monotonic_time deadline = {0, 0};
@@ -1154,7 +1183,7 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
 
         if (send_rc == CPLAT_ERR_WOULD_BLOCK)
         {
-            result = udp_wait_send_ready(ctx, watch, &has_deadline, &deadline, detail);
+            result = udp_wait_send_ready(ctx, watch, kind, &has_deadline, &deadline, detail);
             if (result == POTR_OK)
             {
                 /* 待機成功は送信成功を意味しないため、必ず再送信して結果を判定する。 */
@@ -1175,10 +1204,12 @@ static int udp_sendto_locked(potr_context *ctx, cplat_socket_watch *watch, const
 /*
  * 送信の空きがなかった UDP ソケットで、絶対期限までの残り時間だけ送信可能を待つ。
  * 最初の呼び出しで、現在時刻から UDP 送信期限後を *deadline に設定し、以後は延長しない。
+ * サービスを閉じる期限を過ぎた後は、FIN を除き、待たずに POTR_ERR_TIMEOUT を返す。相手の数だけ待ちが重なると、
+ * 待つ間に保持するロックを閉じる処理が待ち、期限を大きく超えるためである。
  * 送り直してよい場合は POTR_OK を返す。期限の超過は POTR_ERR_TIMEOUT、単調時刻の取得の失敗は POTR_ERR_IO、
  * 待機の失敗と解除は待機の結果を変換した結果コードを返す。detail には待機の失敗の詳細を格納する。
  */
-static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int *has_deadline,
+static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, udp_send_kind kind, int *has_deadline,
                                cplat_monotonic_time *deadline, cplat_error *detail)
 {
     cplat_monotonic_time now;
@@ -1189,6 +1220,11 @@ static int udp_wait_send_ready(potr_context *ctx, cplat_socket_watch *watch, int
     int wait_rc;
 
     cplat_error_clear(detail);
+
+    if (kind == UDP_SEND_KIND_NORMAL && potr_internal_close_is_expired(ctx) != 0)
+    {
+        return POTR_ERR_TIMEOUT;
+    }
 
     if (cplat_monotonic_time_now(&now) != CPLAT_OK)
     {

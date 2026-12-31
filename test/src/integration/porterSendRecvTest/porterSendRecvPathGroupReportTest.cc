@@ -62,7 +62,8 @@ class porterSendRecvPathGroupReportTest : public testing::Test
     {
         if (sender != nullptr)
         {
-            EXPECT_EQ(POTR_OK, potr_service_close(sender)); // [状態確認] - 送信者を終了できること。
+            // [状態確認] - 送信者を終了でき、戻り値が POTR_OK または POTR_ERR_DISCONNECTED であること。(届かない経路へ送った DATA を、受信者が受け取らないことがあるため)
+            EXPECT_THAT(potr_service_close(sender), testing::AnyOf(POTR_OK, POTR_ERR_DISCONNECTED));
         }
         if (receiver != nullptr)
         {

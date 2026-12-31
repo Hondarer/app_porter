@@ -43,7 +43,7 @@ tcp_health_timeout  : 時間幅文字列または "disabled"。TCP 系 PING 受�
 
 ## PING パケット構造
 
-`flags` フィールドに `POTR_FLAG_PING` をセットし、`ack_num` は常に 0 とします (双方向 UDP の応答では要求の `seq_num` をセットします)。
+`flags` フィールドに `POTR_FLAG_PING` をセットします。`ack_num` には、再送を行う UDP の通信種別では送る側の `window_size` (2〜256) を、RAW モードと TCP では 0 をセットします。
 
 実装箇所は `packet.c` の `potr_internal_packet_build_ping()` です。
 
@@ -245,12 +245,11 @@ Table: 受信スレッド (`recv_thread_func()`) の待機の上限を決める�
 | 受信期限の監視 | 受信者、`unicast_raw_group` の各局、または `unicast_bidir` で `health_timeout > 0` の場合 | `max(health_timeout / 3, 100)` (`health_timeout < 300` のときは `100` が下限) |
 | (受信期限を監視しない場合) | `health_timeout == 0`、または `unicast_bidir` 以外の送信者 | `500` |
 | 欠番を待つ期限 | 欠番を待っている間だけ (`reorder_timeout` の実効値が 0 でない構成) | 上の値と「最も早い期限 − 現在時刻」の小さいほう |
-| 再送を待つ期限と、NACK を送り直す時刻 | 再送をする UDP の通信種別で、先頭の欠番の再送を待っている間だけ (`health_timeout` が無効の構成を含む。詳細は [プロトコル仕様](protocol.md#再送を待つ期限) を参照) | 上の値と「最も早い時刻 − 現在時刻」の小さいほう。期限を過ぎてから切断するまでは `0` |
+| 再送を待つ期限と、再送を求める時刻 | 再送をする UDP の通信種別で、先頭の欠番の再送を待っている間だけ。最初の NACK を送るまでの時間と、NACK を送り直す時刻を含む (`health_timeout` が無効の構成を含む。詳細は [プロトコル仕様](protocol.md#再送を待つ期限) を参照) | 上の値と「最も早い時刻 − 現在時刻」の小さいほう。期限を過ぎてから切断するまでは `0` |
 | 監視の期限の後の、届いているパケットの読み取り | `health_timeout` を過ぎた相手または経路について、届いているパケットを読み終えるのを待っている間だけ | `0` |
 | 遅いピアの猶予時間の判定 | `unicast_bidir_n1` のサーバーで、ほかのピアへの送信を妨げている遅いピアが残っている場合 (`thread_recv_health_check_slow_peers()` が返す次の判定予定時刻が現在時刻より後の場合) | 上の値と「次の判定予定時刻 − 現在時刻」の小さいほう (判定間隔の上限は `POTR_INTERNAL_FLOW_RECHECK_MS` = 50) |
 | 証明書の認証 | 証明書方式 (`POTR_AUTH_CERT`) で認証する場合 | 上の値と `100` の小さいほう |
 | 受信報告の送信の時刻 | 片方向通常モードの受信者で、受信報告を送る構成 (実効の `health_interval` が 0 でない) であり、次の受信報告の予定時刻 (`next_report_ms`) が現在時刻より後の場合 | 上の値と「次の報告予定時刻 − 現在時刻」の小さいほう |
-| `multicast` と `broadcast` の送信側の監視の時刻 | `multicast` または `broadcast` の送信者で、次の監視対象一覧の送出予定時刻 (`flow_monitor_next_ms`) が現在時刻より後の場合 (詳細は [設定仕様](config.md#multicast-と-broadcast-の監視対象) および [プロトコル仕様](protocol.md#監視対象の一覧のパケット) を参照) | 上の値と「次の送出予定時刻 − 現在時刻」の小さいほう |
 | フロー制御パケットを送出する受信側の要求の間隔 | フロー制御パケットを送出する受信側 (`flow_control != NULL`。容量が 0 でない、または OS の受信バッファーに基づく送出上限を使う受信側) の場合 (詳細は [設定仕様](config.md#再送周期と有効期限) および [設定仕様](config.md#os-の受信バッファーに基づく送出上限) を参照) | 上の値と `flow_control_request_interval` の小さいほう |
 
 `health_timeout` が 300 [ms] 未満の場合は、待機の上限の下限 (100 [ms]) が適用され、待機の上限が `health_timeout` の 3 分の 1 より長くなります。  

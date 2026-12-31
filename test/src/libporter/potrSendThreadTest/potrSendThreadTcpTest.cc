@@ -180,18 +180,20 @@ TEST_P(potrSendThreadTcpCloseDeadlineTest, write_stopped_by_deadline_completes_a
 {
     // Arrange
     const close_deadline_case param = GetParam();
-    // [状態] - potr_internal_send_queue_get_failure() から param.queue_failure を返すように既定動作を設定する。
+    int queue_failure = POTR_OK;
+    // [状態] - potr_internal_send_queue_get_failure() から queue_failure を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_queue_get_failure(&ctx.send_queue))
-        .WillByDefault(Return(param.queue_failure));
+        .WillByDefault(ReturnPointee(&queue_failure));
 
     // Pre-Assert
     // [Pre-Assert確認_異常系 回数=PARAM] - DATA の書き込みを 1 回試みること。
-    // [Pre-Assert手順] - 期限で打ち切った記録を param.timed_out にして、期限の超過を返す。
+    // [Pre-Assert手順] - 期限で打ち切った記録を param.timed_out、中断の理由を param.queue_failure にして、期限の超過を返す。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _))
         .WillOnce(
             [&]
             {
-                cplat_atomic_store_i32(&ctx.tcp_close_timed_out, param.timed_out, CPLAT_MEMORY_ORDER_RELEASE);
+                cplat_atomic_store_i32(&ctx.close_timed_out, param.timed_out, CPLAT_MEMORY_ORDER_RELEASE);
+                queue_failure = param.queue_failure;
                 return POTR_ERR_TIMEOUT;
             });
     // [Pre-Assert確認_異常系 回数=PARAM] - 取り出した 1 件を、param.expected_result の送信失敗として完了させること。
@@ -429,7 +431,38 @@ TEST_F(potrSendThreadTcpTest, entry_of_ended_connection_is_discarded_without_wri
     EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
     EXPECT_EQ(0U, ctx.send_window.next_seq); // [確認_異常系] - 捨てた DATA の通番を消費しないこと。
     EXPECT_EQ(0, ctx.tcp_has_unconfirmed);   // [確認_正常系] - 届いたことを確かめる対象として記録しないこと。
-    EXPECT_EQ(1, ctx.tcp_has_undelivered);   // [確認_異常系] - 届いたことを確かめられないデータとして記録すること。
+    // [確認_異常系] - 届いたことを確かめられないデータとして記録すること。
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));
+}
+// [サブ手順参照 名前=potrSendThreadTcpTest.TearDown]
+
+// 閉じる期限で送信キューを中断した後に取り出したエントリを、書き込まずに中断として完了させ、未達を記録することの確認
+// [サブ手順参照 名前=potrSendThreadTcpTest.SetUp]
+TEST_F(potrSendThreadTcpTest, entry_after_queue_abort_is_discarded_without_writing)
+{
+    // Arrange
+    // [状態] - potr_internal_send_queue_get_failure() から POTR_ERR_CANCELED を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_get_failure(&ctx.send_queue))
+        .WillByDefault(Return(POTR_ERR_CANCELED));
+    // [状態] - potr_internal_send_queue_inspect_inflight() から、待ち合わせを指定しない送信のエントリとする値を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_send_queue_inspect_inflight(&ctx.send_queue, 1U, _, _))
+        .WillByDefault(DoAll(SetArgPointee<2>(1), SetArgPointee<3>(1)));
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 書き込みを試みないこと。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - 取り出した 1 件を POTR_ERR_CANCELED の送信失敗として完了させること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_CANCELED)).Times(1);
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadTcpTest.runOneEntry]
+    int actual_ret = runOneEntry();
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
+    EXPECT_EQ(0U, ctx.send_window.next_seq); // [確認_異常系] - 捨てた DATA の通番を消費しないこと。
+    // [確認_異常系] - 届いたことを確かめられないデータとして記録すること。
+    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 // [サブ手順参照 名前=potrSendThreadTcpTest.TearDown]
 
@@ -492,7 +525,7 @@ TEST_P(potrSendThreadTcpRecordTest, completion_records_delivery_state)
     // [確認_正常系 回数=PARAM] - 届いたことを確かめる対象の記録が param.expected_unconfirmed であること。
     EXPECT_EQ(param.expected_unconfirmed, ctx.tcp_has_unconfirmed);
     // [確認_正常系 回数=PARAM] - 届いたことを確かめられないデータの記録が param.expected_undelivered であること。
-    EXPECT_EQ(param.expected_undelivered, ctx.tcp_has_undelivered);
+    EXPECT_EQ(param.expected_undelivered, cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 // [サブ手順参照 名前=potrSendThreadTcpTest.TearDown 回数=PARAM]
 

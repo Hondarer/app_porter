@@ -141,9 +141,9 @@ TEST_F(PotrServiceCloseTraceTest, Udp_ClosesRecorderAfterFinAndThreadStop)
     ctx.recv_thread[0] = reinterpret_cast<cplat_thread *>(&thread_token);
     ctx.health_thread[0] = reinterpret_cast<cplat_thread *>(&thread_token);
     ctx.trace_recorder = recorder; // [状態] - 通信記録の recorder を持つ状態にする。
-    // [状態] - potr_internal_send_queue_wait_drained() の呼び出しを、順序の確認に残すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_send_queue_wait_drained(_))
-        .WillByDefault([this](potr_internal_send_queue *) { order.push_back("drained"); });
+    // [状態] - api_confirm_udp_delivery() の呼び出しを、順序の確認に残すように既定動作を設定する。
+    ON_CALL(mock_porter, api_confirm_udp_delivery(_))
+        .WillByDefault([this](potr_context *) { order.push_back("confirmed"); });
 
     // Pre-Assert
 
@@ -158,8 +158,8 @@ TEST_F(PotrServiceCloseTraceTest, Udp_ClosesRecorderAfterFinAndThreadStop)
     EXPECT_LT(index_of("trace_begin_close"), index_of("record_fin"));
     // [確認_正常系] - FIN の記録が、recorder の終了より前であること。
     EXPECT_LT(index_of("record_fin"), index_of("trace_close"));
-    // [確認_正常系] - ヘルス チェックのスレッドの停止が、送信キューを出し切った後であること。
-    EXPECT_LT(index_of("drained"), index_of("health_stop"));
+    // [確認_正常系] - ヘルス チェックのスレッドの停止が、最後まで届いたことを確かめる処理の後であること。
+    EXPECT_LT(index_of("confirmed"), index_of("health_stop"));
     // [確認_正常系] - ヘルス チェックのスレッドの停止が、FIN の記録より前であること。
     EXPECT_LT(index_of("health_stop"), index_of("record_fin"));
     // [確認_正常系] - 受信スレッドの停止が、recorder の終了より前であること。

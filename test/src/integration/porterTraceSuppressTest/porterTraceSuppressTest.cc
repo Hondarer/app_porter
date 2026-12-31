@@ -526,7 +526,7 @@ class porterTraceSuppressFixture : public Test
         global.udp_health_timeout = porter_test_time_setting_ms(10000U);
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
         global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+        global.close_timeout = porter_test_time_setting_ms(10000U);
         if (param.use_send_limit == 0)
         {
             global.flow_control_receive_buffer_percent = POTR_FLOW_CONTROL_DISABLED;

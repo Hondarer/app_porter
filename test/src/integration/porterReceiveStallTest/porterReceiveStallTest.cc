@@ -511,7 +511,7 @@ class porterReceiveStallTest : public TestWithParam<StallParam>
         global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kTimeoutMs));
         global.tcp_health_interval = porter_test_time_setting_ms(static_cast<uint64_t>(kIntervalMs));
         global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(30000U);
+        global.close_timeout = porter_test_time_setting_ms(30000U);
 
         // [状態] - 局が使うポートを allocateTestPorts() で 3 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
@@ -859,6 +859,9 @@ TEST_P(porterReceiveStallTest, stopped_peer_is_disconnected_at_timeout)
 {
     // Arrange
     // [サブ手順参照 名前=porterReceiveStallTest.SetUp 回数=PARAM]
+    // [状態] - 失わせたデータが届かないため、閉じる期限を 500 ミリ秒とし、後始末で長く待たないようにする。
+    global.close_timeout = porter_test_time_setting_ms(500U);
+
     // [サブ手順参照 名前=porterReceiveStallTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect());

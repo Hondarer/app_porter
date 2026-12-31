@@ -24,6 +24,7 @@
 
 #include <porter/potr_block.h>
 #include <porter/potr_context.h>
+#include <porter/potr_delivery.h>
 #include <porter/potr_peer_table.h>
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
@@ -42,6 +43,7 @@ static void group_send_fin(potr_context *ctx, potr_internal_peer_context *peer, 
 static int released_session_rejects(potr_internal_released_kind kind, cplat_monotonic_time expire_at,
                                     potr_internal_u128 max_counter, const potr_internal_u128 *full_counter,
                                     cplat_monotonic_time now);
+static void note_undelivered_on_free(potr_context *ctx, const potr_internal_peer_context *peer);
 static int deadline_reached(cplat_monotonic_time now, cplat_monotonic_time deadline);
 static potr_internal_released_session_entry *find_released_entry(potr_context *ctx, uint32_t member_id,
                                                                  uint32_t session_id, const cplat_utc_time *session_ts);
@@ -65,7 +67,8 @@ void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *
     shdr.session_id = peer->session_id;
     session_ts_to_hdr(&peer->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
 
-    if (potr_internal_packet_build_fin(&fin_pkt, &shdr) != POTR_OK)
+    if (potr_internal_packet_build_fin(&fin_pkt, &shdr, potr_internal_receive_start_fin_seq(&peer->receive_start)) !=
+        POTR_OK)
     {
         return;
     }
@@ -107,7 +110,7 @@ void potr_internal_peer_send_fin(potr_context *ctx, potr_internal_peer_context *
          * FIN は終了の通知であり、届かなくてもピアの解放を続け、相手はヘルス チェックのタイムアウトで
          * 切断を検出するため、戻り値は記録にだけ使う。
          */
-        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &peer->dest_addr[i], NULL);
+        send_result = potr_internal_udp_sendto_fin(ctx, i, wire_buf, wire_size, &peer->dest_addr[i]);
         potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_size, &peer->dest_addr[i], send_result, 0);
     }
 }
@@ -368,8 +371,9 @@ potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const c
     }
 
     /* 送受信ウィンドウを初期化する。 */
-    if (potr_internal_window_init(&peer->send_window, 0, ctx->global.window_size,
-                                  potr_internal_send_history_payload(ctx)) != POTR_OK)
+    if (potr_internal_window_send_init(&peer->send_window, 0, ctx->global.window_size,
+                                       potr_internal_send_history_payload(ctx),
+                                       is_reliable_udp_type(ctx->service.type)) != POTR_OK)
     {
         peer->active = 0;
         POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "potr_internal_peer_create: service_id=%" PRId64 " send_window init failed",
@@ -415,6 +419,7 @@ potr_internal_peer_context *potr_internal_peer_create(potr_context *ctx, const c
      */
     peer->dest_addr[path_idx] = *sender_addr;
     peer->n_paths = 1;
+    potr_internal_delivery_init(&peer->delivery, peer->send_window.next_seq);
 
     ctx->n_peers++;
 
@@ -462,6 +467,8 @@ void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "potr_internal_peer_free: service_id=%" PRId64 " peer_id=%" PRIu64 " freed",
                ctx->service.service_id, freed_peer_id);
 
+    note_undelivered_on_free(ctx, peer);
+
     /* 抑制の要求または送出上限を保持しているピアの数と妨げの記録から外す。スロットの再利用時の初期化では数を戻さないためである。 */
     potr_internal_flow_control_peer_untrack(ctx, peer);
     potr_internal_flow_control_peer_clear_blocking(ctx, peer);
@@ -488,6 +495,9 @@ void potr_internal_peer_free(potr_context *ctx, potr_internal_peer_context *peer
 
     /* 送信の速さの制限の残量を待っている送信スレッドに、宛先のピアがいなくなったことを確かめ直させる。 */
     potr_internal_send_queue_wake_flow(&ctx->send_queue);
+
+    /* 閉じる処理が、このピアの確認を待っていることがある。 */
+    potr_internal_delivery_notify(ctx);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -999,6 +1009,31 @@ const potr_internal_released_session_entry *potr_internal_group_find_blocked_rel
 }
 
 /*
+ * N:1 で、解放するピアに、届いたことを確かめていない DATA が残っていれば、未達を記録する。
+ * ピアの切断の理由は多く、すべてが potr_internal_peer_free() を通るため、ここで 1 回だけ調べる。
+ * 解放した後は、相手の番号を知る方法がない。呼び出し元は peers_mutex を保持する。
+ */
+static void note_undelivered_on_free(potr_context *ctx, const potr_internal_peer_context *peer)
+{
+    uint32_t next_seq;
+
+    if (!is_reliable_udp_type(ctx->service.type))
+    {
+        return;
+    }
+
+    cplat_local_lock_lock(peer->send_window_mutex, cplat_timespan_infinity());
+    next_seq = peer->send_window.next_seq;
+    cplat_local_lock_unlock(peer->send_window_mutex);
+
+    if (peer->delivery.confirmed_seq != next_seq)
+    {
+        potr_internal_report_undelivered(ctx, peer->peer_id, POTR_UNDELIVERED_REASON_PEER_GONE,
+                                         peer->delivery.confirmed_seq, next_seq);
+    }
+}
+
+/*
  * GROUP の相手へ、paths のビットが立っている経路で FIN を送る。is_block_fin は、閉塞を知らせる FIN の場合に 1 とする。
  * 閉塞の FIN には、最後の DATA を待たせる指定 (POTR_FLAG_FIN_TARGET_VALID) を付けない。閉塞では未送信の DATA を捨てるため、
  * 指定を付けると、相手は届かない DATA を待ち、監視の期限まで切断を通知しないことがあるためである。
@@ -1017,7 +1052,7 @@ static void group_send_fin(potr_context *ctx, potr_internal_peer_context *peer, 
     shdr.session_id = ctx->session_id;
     session_ts_to_hdr(&ctx->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
 
-    if (potr_internal_packet_build_fin(&fin_pkt, &shdr) != POTR_OK)
+    if (potr_internal_packet_build_fin(&fin_pkt, &shdr, 0U) != POTR_OK)
     {
         return;
     }
@@ -1059,7 +1094,7 @@ static void group_send_fin(potr_context *ctx, potr_internal_peer_context *peer, 
         }
         else
         {
-            send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &peer->dest_addr[i], NULL);
+            send_result = potr_internal_udp_sendto_fin(ctx, i, wire_buf, wire_size, &peer->dest_addr[i]);
         }
 
         potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_size, &peer->dest_addr[i], send_result, 0);
@@ -1184,8 +1219,9 @@ static int peer_generate_session(potr_internal_peer_context *peer)
  */
 static int init_group_peer_send_state(const potr_context *ctx, potr_internal_peer_context *peer)
 {
-    if (potr_internal_window_init(&peer->send_window, 0U, ctx->global.window_size,
-                                  potr_internal_send_history_payload(ctx)) != POTR_OK)
+    if (potr_internal_window_send_init(&peer->send_window, 0U, ctx->global.window_size,
+                                       potr_internal_send_history_payload(ctx),
+                                       is_reliable_udp_type(ctx->service.type)) != POTR_OK)
     {
         return POTR_ERR_OUT_OF_MEMORY;
     }

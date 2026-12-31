@@ -21,6 +21,7 @@
 #include <cstring>
 #include <ostream>
 #include <set>
+#include <tuple>
 #include <vector>
 
 using namespace testing;
@@ -120,6 +121,7 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
     ping_pkt.session_tv_nsec = 200;
     ping_pkt.session_id = 300U;
     ping_pkt.seq_num = 0U;
+    ping_pkt.ack_num = 256U; // [状態] - 相手の window_size を 256 とする。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
@@ -226,6 +228,7 @@ TEST(threadRecvDispatchTest, stale_ping_and_fin_and_refused_data)
     potr_packet ping = {};
     ping.flags = POTR_FLAG_PING;
     ping.session_id = 1U;
+    ping.ack_num = 256U; // [状態] - DATA と PING に載せる、相手の window_size を 256 とする。
     potr_packet fin = ping;
     fin.flags = POTR_FLAG_FIN;
     potr_packet data = ping;
@@ -303,7 +306,7 @@ struct FlowControlRecordCase
 };
 } // namespace
 
-// フロー制御パケットを、形式、セッションの順に調べて、当てはまった理由を 1 件だけ記録し、追跡中のセッションだけを処理へ渡すことの確認
+// フロー制御パケットを、形式、セッションの順に調べて、当てはまった理由を 1 件だけ記録し、追跡中のセッションからの、形式の正しいパケットだけを処理へ渡すことの確認
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST(threadRecvDispatchTest, flow_control_records_format_and_session_result)
 {
@@ -316,7 +319,7 @@ TEST(threadRecvDispatchTest, flow_control_records_format_and_session_result)
         {"different_sec", 499, 100, 200U, 1, POTR_TRACE_DISCARD_SESSION, 0, valid, {}},
         {"different_nsec", 500, 101, 200U, 1, POTR_TRACE_DISCARD_SESSION, 0, valid, {}},
         {"unknown_session", 500, 100, 200U, 0, POTR_TRACE_DISCARD_SESSION, 0, valid, {}},
-        {"malformed", 500, 100, 200U, 1, POTR_TRACE_DISCARD_MALFORMED, 1, 0U, {}},
+        {"malformed", 500, 100, 200U, 1, POTR_TRACE_DISCARD_MALFORMED, 0, 0U, {}},
         {"malformed_of_different_session", 500, 100, 201U, 1, POTR_TRACE_DISCARD_MALFORMED, 0, 0U, {}},
     };
     for (const auto &item : cases)
@@ -373,22 +376,23 @@ namespace
 struct FlowControlPayloads
 {
     static const size_t kCount = 5U;
-    uint8_t bytes[kCount][POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE] = {
+    uint8_t bytes[kCount][POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE] = {
         {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U,
          static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)},
         {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_RESUME), 0U, 0U, 0U, 1U, 0U},
-        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_MONITOR), 1U},
+        {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY), 1U},
         {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)},
         {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_UNLIMITED), 0U, 0U, 0U, 0U},
     };
-    uint16_t sizes[kCount] = {
-        static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE), static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE),
-        static_cast<uint16_t>(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE),
-        static_cast<uint16_t>(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE),
-        static_cast<uint16_t>(POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE)};
+    uint16_t sizes[kCount] = {static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE),
+                              static_cast<uint16_t>(POTR_FLOW_CONTROL_PAYLOAD_SIZE),
+                              static_cast<uint16_t>(POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE),
+                              static_cast<uint16_t>(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE),
+                              static_cast<uint16_t>(POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE)};
+    uint32_t ack_nums[kCount] = {0U, 0U, 256U, 256U, 0U}; /* 問い合わせだけが、相手の window_size を載せる */
 };
 
-/** 通信種別と役割ごとに、受け取る状態です。received の並びは、抑制の要求、解除、監視対象の一覧、問い合わせ、上限なしです。 */
+/** 通信種別と役割ごとに、受け取る状態です。received の並びは、抑制の要求、解除、受信者を載せた問い合わせ、受信者を載せない問い合わせ、上限なしです。 */
 struct FlowControlRoleCase
 {
     potr_type type;
@@ -409,9 +413,9 @@ TEST(threadRecvDispatchTest, flow_control_of_other_role_is_recorded_as_malformed
         {POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, {0, 0, 0, 1, 0}, 0},
         {POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, {0, 0, 1, 0, 0}, 0},
         {POTR_TYPE_BROADCAST, POTR_ROLE_RECEIVER, {0, 0, 1, 0, 0}, 0},
-        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, {1, 1, 0, 1, 1}, 0},
-        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, {1, 1, 0, 1, 1}, 0},
-        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, {1, 1, 0, 1, 1}, 1},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, {1, 1, 0, 1, 0}, 0},
+        {POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, {1, 1, 0, 1, 0}, 0},
+        {POTR_TYPE_UNICAST_BIDIR_N1, POTR_ROLE_RECEIVER, {1, 1, 0, 1, 0}, 1},
         {POTR_TYPE_UNICAST_RAW, POTR_ROLE_RECEIVER, {0, 0, 0, 0, 0}, 0},
         {POTR_TYPE_MULTICAST_RAW, POTR_ROLE_RECEIVER, {0, 0, 0, 0, 0}, 0},
         {POTR_TYPE_BROADCAST_RAW, POTR_ROLE_RECEIVER, {0, 0, 0, 0, 0}, 0},
@@ -452,6 +456,7 @@ TEST(threadRecvDispatchTest, flow_control_of_other_role_is_recorded_as_malformed
             pkt.session_id = 200U;
             pkt.payload = payloads.bytes[i];
             pkt.payload_size = payloads.sizes[i];
+            pkt.ack_num = payloads.ack_nums[i];
             int expected_result = static_cast<int>(POTR_TRACE_DISCARD_MALFORMED);
             if (item.received[i] != 0)
             {
@@ -463,8 +468,9 @@ TEST(threadRecvDispatchTest, flow_control_of_other_role_is_recorded_as_malformed
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &pkt, &sender,
                                                                            expected_result))
                 .Times(1);
-            // [Pre-Assert確認_正常系 回数=9*5] - 反映するかどうかを決める potr_internal_flow_control_on_packet() が、状態によらず 1 回呼び出されること。
-            EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, expected_peer, &pkt)).Times(1);
+            // [Pre-Assert確認_正常系 回数=9*5] - potr_internal_flow_control_on_packet() が、受け入れた場合だけ 1 回呼び出されること。
+            EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, expected_peer, &pkt))
+                .Times(item.received[i]);
 
             // Act
             // [手順] - パケットを振り分ける。
@@ -514,7 +520,18 @@ TEST(threadRecvDispatchTest, bidirectional_sender_records_each_control_packet_on
         const uint8_t suppress_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
             static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 0U,
             static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)};
-        if (flags == POTR_FLAG_FLOW_CONTROL)
+        const uint8_t requester[POTR_REJECT_PAYLOAD_SIZE] = {}; /* 自局のセッション (識別子と開始時刻が 0) */
+        if (flags == POTR_FLAG_PING)
+        {
+            pkt.ack_num = 256U; /* 相手の window_size */
+        }
+        else if (flags == POTR_FLAG_REJECT)
+        {
+            // REJECT は、自局のいまのセッションの求めに対するものとする。
+            pkt.payload = requester;
+            pkt.payload_size = static_cast<uint16_t>(POTR_REJECT_PAYLOAD_SIZE);
+        }
+        else if (flags == POTR_FLAG_FLOW_CONTROL)
         {
             // フロー制御パケットは、形式の正しい抑制の要求とする (通番は 0)。
             pkt.seq_num = 0U;
@@ -700,17 +717,18 @@ TEST(threadRecvDispatchTest, peer_nack_is_recorded_before_reject)
     ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
     // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&peer.send_window_mutex));
-    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&peer.send_window, 0U, 4U, 128U));
+    // [状態確認] - potr_internal_window_send_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_init(&peer.send_window, 1U, 4U, 128U, 1));
     thread_recv_slot slot = {};
     thread_recv_slot_init_peer(&slot, &ctx, &peer);
     const cplat_ipv4_endpoint sender = peer.dest_addr[0];
 
-    // [状態] - ピアの送信ウィンドウにない通番 0 の DATA に対する、送出番号 0 を載せた NACK を用意する。
+    // [状態] - 送信済みで、ピアの送信ウィンドウにない通番 0 の DATA に対する、送出番号 0 を載せた NACK を用意する。
     potr_packet nack = {};
-    const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
+    uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE] = {};
+    nack_bitmap_set(nack_payload + POTR_NACK_OFF_BITMAP, 0U);
     nack.flags = POTR_FLAG_NACK;
-    nack.payload = accepted_counter;
+    nack.payload = nack_payload;
     nack.payload_size = POTR_NACK_PAYLOAD_SIZE;
 
     // Pre-Assert
@@ -751,8 +769,10 @@ struct ServiceNackParam
     potr_role role;
     uint32_t payload_size;     // NACK のペイロードの長さ
     uint32_t accepted_counter; // NACK に載せる送出番号
+    int is_first_requested;    // ビット列の 0 番目 (先頭の番号) を求めるか
     int expected_requests;
     int expected_result; // 記録する結果
+    int padding;         // 構造体の末尾を 8 バイト境界にそろえるためのパディング
 };
 
 void PrintTo(const ServiceNackParam &, std::ostream *);
@@ -760,7 +780,8 @@ void PrintTo(const ServiceNackParam &p, std::ostream *os)
 {
     *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", role: " << static_cast<int>(p.role)
         << ", payload_size: " << p.payload_size << ", accepted_counter: " << p.accepted_counter
-        << ", expected_requests: " << p.expected_requests << ", expected_result: " << p.expected_result;
+        << ", is_first_requested: " << p.is_first_requested << ", expected_requests: " << p.expected_requests
+        << ", expected_result: " << p.expected_result;
 }
 
 } // namespace
@@ -770,7 +791,7 @@ class threadRecvDispatchServiceNackTest : public TestWithParam<ServiceNackParam>
 };
 
 // unicast_bidir では役割によらず、再送を送信スレッドへ渡し、片方向の受信者と RAW では受け取らない種別として、
-// unicast_bidir でも長さが違う NACK とまだ使っていない送出番号を示す NACK は形式の誤りとして、記録するだけであることの確認
+// unicast_bidir でも、長さが違う NACK、先頭の番号を求めない NACK、まだ使っていない送出番号を示す NACK は形式の誤りとして、記録するだけであることの確認
 // potr-req: id=POTR-DELIVERY-QUAL-003; uuid=d061a42f-9ba1-4c5a-95eb-476f5117f0a6
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
@@ -799,8 +820,8 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
     ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
-    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0U, 4U, 128U));
+    // [状態確認] - potr_internal_window_send_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_init(&ctx.send_window, 0U, 4U, 128U, 1));
     thread_recv_slot slot = {};
     thread_recv_slot_init_ctx(&slot, &ctx);
     const cplat_ipv4_endpoint sender = ctx.dest_addr[0];
@@ -808,18 +829,28 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
     potr_internal_packet_session_hdr identity = {};
     const uint8_t payload[] = {0, 0, 0, 0, 0, 1, 'C'};
     // [状態確認] - potr_internal_packet_build_packed() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&data, &identity, 0U, payload, sizeof(payload)));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&data, &identity, 0U, payload, sizeof(payload), 256U));
     // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&ctx.send_window, &data));
 
     // [状態] - 通信記録を有効にし、送信ウィンドウに保持した通番 0 の DATA に対する、長さが param.payload_size、送出番号が param.accepted_counter の NACK を用意する。
     potr_packet nack = {};
-    uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE + 1U] = {};
+    uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE + 1U] = {};
 
     /* 文字列の大きさの例外: size-minus-one - 送出番号の最下位のバイトの位置であり、文字列の長さではない。 */
-    accepted_counter[POTR_NACK_PAYLOAD_SIZE - 1U] = static_cast<uint8_t>(param.accepted_counter);
+    nack_payload[POTR_NACK_OFF_BITMAP - 1U] = static_cast<uint8_t>(param.accepted_counter);
+
+    if (param.is_first_requested != 0)
+    {
+        nack_bitmap_set(nack_payload + POTR_NACK_OFF_BITMAP, 0U);
+    }
+    else
+    {
+        nack_bitmap_set(nack_payload + POTR_NACK_OFF_BITMAP, 1U);
+    }
+
     nack.flags = POTR_FLAG_NACK;
-    nack.payload = accepted_counter;
+    nack.payload = nack_payload;
     nack.payload_size = static_cast<uint16_t>(param.payload_size);
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
 
@@ -848,24 +879,26 @@ TEST_P(threadRecvDispatchServiceNackTest, bidir_requests_resend_in_either_role)
 }
 
 INSTANTIATE_TEST_SUITE_P(Services, threadRecvDispatchServiceNackTest,
-                         Values(ServiceNackParam{"bidir_sender", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 12U, 2U, 1,
-                                                 POTR_TRACE_RESULT_OK},
-                                ServiceNackParam{"bidir_receiver", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 12U, 2U,
-                                                 1, POTR_TRACE_RESULT_OK},
-                                ServiceNackParam{"bidir_unused_counter", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 12U,
-                                                 3U, 0, POTR_TRACE_DISCARD_MALFORMED},
+                         Values(ServiceNackParam{"bidir_sender", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 44U, 2U, 1,
+                                                 1, POTR_TRACE_RESULT_OK, 0},
+                                ServiceNackParam{"bidir_receiver", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_RECEIVER, 44U, 2U,
+                                                 1, 1, POTR_TRACE_RESULT_OK, 0},
+                                ServiceNackParam{"bidir_unused_counter", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 44U,
+                                                 3U, 1, 0, POTR_TRACE_DISCARD_MALFORMED, 0},
+                                ServiceNackParam{"bidir_without_first", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 44U,
+                                                 2U, 0, 0, POTR_TRACE_DISCARD_MALFORMED, 0},
                                 ServiceNackParam{"bidir_empty_payload", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 0U,
-                                                 0U, 0, POTR_TRACE_DISCARD_MALFORMED},
-                                ServiceNackParam{"bidir_short_payload", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 11U,
-                                                 0U, 0, POTR_TRACE_DISCARD_MALFORMED},
-                                ServiceNackParam{"bidir_long_payload", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 13U,
-                                                 0U, 0, POTR_TRACE_DISCARD_MALFORMED},
-                                ServiceNackParam{"oneway_receiver", POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 12U, 2U, 0,
-                                                 POTR_TRACE_DISCARD_MALFORMED},
-                                ServiceNackParam{"multicast_receiver", POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 12U, 2U,
-                                                 0, POTR_TRACE_DISCARD_MALFORMED},
-                                ServiceNackParam{"raw_receiver", POTR_TYPE_UNICAST_RAW, POTR_ROLE_RECEIVER, 12U, 2U, 0,
-                                                 POTR_TRACE_DISCARD_MALFORMED}),
+                                                 0U, 1, 0, POTR_TRACE_DISCARD_MALFORMED, 0},
+                                ServiceNackParam{"bidir_short_payload", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 43U,
+                                                 0U, 1, 0, POTR_TRACE_DISCARD_MALFORMED, 0},
+                                ServiceNackParam{"bidir_long_payload", POTR_TYPE_UNICAST_BIDIR, POTR_ROLE_SENDER, 45U,
+                                                 0U, 1, 0, POTR_TRACE_DISCARD_MALFORMED, 0},
+                                ServiceNackParam{"oneway_receiver", POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 44U, 2U, 1,
+                                                 0, POTR_TRACE_DISCARD_MALFORMED, 0},
+                                ServiceNackParam{"multicast_receiver", POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 44U, 2U,
+                                                 1, 0, POTR_TRACE_DISCARD_MALFORMED, 0},
+                                ServiceNackParam{"raw_receiver", POTR_TYPE_UNICAST_RAW, POTR_ROLE_RECEIVER, 44U, 2U, 1,
+                                                 0, POTR_TRACE_DISCARD_MALFORMED, 0}),
                          [](const TestParamInfo<ServiceNackParam> &param_info)
                          { return std::string(param_info.param.name); });
 
@@ -936,12 +969,25 @@ TEST_P(threadRecvDispatchObserveLimitTest, observes_limit_of_adopted_session_bef
     pkt.flags = static_cast<uint16_t>(param.flags);
     pkt.session_id = param.session_id;
     pkt.max_receive_payload = 1276U;
-    const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
+    uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE] = {};
+    const uint8_t query_payload[POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE] = {
+        static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)};
+    nack_bitmap_set(nack_payload + POTR_NACK_OFF_BITMAP, 0U);
 
     if (param.flags == POTR_FLAG_NACK)
     {
-        pkt.payload = accepted_counter;
+        pkt.payload = nack_payload;
         pkt.payload_size = POTR_NACK_PAYLOAD_SIZE;
+    }
+    else
+    {
+        pkt.ack_num = 256U; /* PING と問い合わせが載せる、相手の window_size */
+
+        if (param.flags == POTR_FLAG_FLOW_CONTROL)
+        {
+            pkt.payload = query_payload;
+            pkt.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE);
+        }
     }
 
     ctx.tx_session.next_counter_lo = 1U;
@@ -1077,6 +1123,14 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
     {
         payload[POTR_FLOW_CTRL_OFF_STATE] = static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY);
     }
+    else if (param.flags == POTR_FLAG_NACK)
+    {
+        nack_bitmap_set(payload + POTR_NACK_OFF_BITMAP, 0U);
+    }
+    else
+    {
+        /* PING のペイロードは使わない。 */
+    }
 
     // [状態] - セッション param.session_id、種別 param.flags、送出番号の上位 7、下位 9 のパケットを用意する。
     potr_packet pkt = {};
@@ -1084,6 +1138,12 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
     pkt.session_id = param.session_id;
     pkt.payload = payload;
     pkt.payload_size = static_cast<uint16_t>(param.payload_size);
+
+    if (param.flags != POTR_FLAG_NACK)
+    {
+        pkt.ack_num = 256U; /* PING と問い合わせが載せる、相手の window_size */
+    }
+
     pkt.tx_counter_high = 7U;
     pkt.tx_counter = 9U;
     const potr_internal_accepted_counter &expected_place =
@@ -1113,16 +1173,16 @@ TEST_P(threadRecvDispatchAcceptedCounterTest, records_counter_of_accepted_packet
 }
 
 INSTANTIATE_TEST_SUITE_P(Packets, threadRecvDispatchAcceptedCounterTest,
-                         Values(AcceptedCounterParam{"nack", 0, POTR_FLAG_NACK, 42U, 12U, 1},
-                                AcceptedCounterParam{"nack_of_other_session", 0, POTR_FLAG_NACK, 41U, 12U, 0},
-                                AcceptedCounterParam{"malformed_nack", 0, POTR_FLAG_NACK, 42U, 11U, 0},
+                         Values(AcceptedCounterParam{"nack", 0, POTR_FLAG_NACK, 42U, 44U, 1},
+                                AcceptedCounterParam{"nack_of_other_session", 0, POTR_FLAG_NACK, 41U, 44U, 0},
+                                AcceptedCounterParam{"malformed_nack", 0, POTR_FLAG_NACK, 42U, 43U, 0},
                                 AcceptedCounterParam{"flow_control", 0, POTR_FLAG_FLOW_CONTROL, 42U, 1U, 1},
                                 AcceptedCounterParam{"flow_control_of_other_session", 0, POTR_FLAG_FLOW_CONTROL, 41U,
                                                      1U, 0},
                                 AcceptedCounterParam{"malformed_flow_control", 0, POTR_FLAG_FLOW_CONTROL, 42U, 0U, 0},
                                 AcceptedCounterParam{"ping", 0, POTR_FLAG_PING, 42U, 0U, 1},
                                 AcceptedCounterParam{"ping_of_older_session", 0, POTR_FLAG_PING, 41U, 0U, 0},
-                                AcceptedCounterParam{"n1_nack", 1, POTR_FLAG_NACK, 42U, 12U, 1},
+                                AcceptedCounterParam{"n1_nack", 1, POTR_FLAG_NACK, 42U, 44U, 1},
                                 AcceptedCounterParam{"n1_ping", 1, POTR_FLAG_PING, 42U, 0U, 1}),
                          [](const TestParamInfo<AcceptedCounterParam> &param_info)
                          { return std::string(param_info.param.name); });
@@ -1240,6 +1300,7 @@ TEST(threadRecvDispatchTest, multicast_delivery_across_sessions)
                 std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body, body_size);
                 potr_packet pkt = {};
                 pkt.flags = POTR_FLAG_DATA;
+                pkt.ack_num = 256U; /* 相手の window_size */
                 pkt.session_id = id;
                 pkt.session_tv_sec = 100;
                 if (mode == earlier_time && id == 1U)
@@ -1338,6 +1399,7 @@ void dispatchFromSender(thread_recv_slot *slot, uint32_t seq, uint16_t elem_flag
     cplat_ipv4_endpoint sender = {};
     uint8_t wire[POTR_PACKET_HEADER_SIZE + 64U] = {};
     uint8_t *elem = wire + POTR_PACKET_HEADER_SIZE;
+    const uint8_t requester[POTR_REJECT_PAYLOAD_SIZE] = {}; /* 自局のセッション (識別子と開始時刻が 0) */
     potr_packet pkt = {};
     pkt.session_id = 7U;
     pkt.session_tv_sec = 100;
@@ -1346,6 +1408,8 @@ void dispatchFromSender(thread_recv_slot *slot, uint32_t seq, uint16_t elem_flag
     {
         pkt.flags = POTR_FLAG_REJECT;
         pkt.ack_num = seq;
+        pkt.payload = requester;
+        pkt.payload_size = static_cast<uint16_t>(POTR_REJECT_PAYLOAD_SIZE);
     }
     else
     {
@@ -1357,6 +1421,7 @@ void dispatchFromSender(thread_recv_slot *slot, uint32_t seq, uint16_t elem_flag
         std::memcpy(elem + POTR_PAYLOAD_ELEM_HDR_SIZE, body, body_size);
         pkt.flags = POTR_FLAG_DATA;
         pkt.seq_num = seq;
+        pkt.ack_num = 256U; /* 相手の window_size */
         pkt.payload = elem;
         pkt.payload_size = static_cast<uint16_t>(POTR_PAYLOAD_ELEM_HDR_SIZE + body_size);
     }
@@ -1620,6 +1685,7 @@ int dispatchSessionData(thread_recv_slot *slot, uint32_t session_id, uint32_t se
     pkt.session_tv_sec = 100;
     pkt.flags = POTR_FLAG_DATA;
     pkt.seq_num = seq;
+    pkt.ack_num = 256U; /* 相手の window_size */
     pkt.payload = elem;
     pkt.payload_size = static_cast<uint16_t>(POTR_PAYLOAD_ELEM_HDR_SIZE + body.size());
 
@@ -1638,6 +1704,7 @@ int dispatchSessionPing(thread_recv_slot *slot, uint32_t session_id, uint32_t se
     pkt.session_tv_sec = 100;
     pkt.flags = POTR_FLAG_PING;
     pkt.seq_num = seq;
+    pkt.ack_num = 256U; /* 相手の window_size */
     pkt.payload = wire + POTR_PACKET_HEADER_SIZE;
     pkt.payload_size = static_cast<uint16_t>(POTR_MAX_PATH);
 
@@ -1772,3 +1839,390 @@ INSTANTIATE_TEST_SUITE_P(
         RestartParam{"unicast_bidir_disconnected", POTR_TYPE_UNICAST_BIDIR, RestartScenario::Disconnected,
                      "C a D C b c "}),
     [](const TestParamInfo<RestartParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 問い合わせを受ける、再送を行う UDP の局です。 */
+struct QueryStation
+{
+    const char *name;
+    potr_type type;
+    int is_multi_peer; /**< 相手ごとのスロットで受けるか (N 対 1 のサーバー)。 */
+};
+
+/** 問い合わせが示す番号と、再送を求めるかどうかの条件です。 */
+struct QueryGap
+{
+    const char *name;
+    uint32_t next_seq;       /**< 次に受け取る番号。 */
+    uint32_t query_seq;      /**< 問い合わせが示す、送信側が次に使う番号。 */
+    int is_addressed;        /**< 自局への問い合わせか。 */
+    int is_waiting;          /**< 順序の入れ替わりを待つ時間を 50 ミリ秒とするか。0 の場合は待たない。 */
+    uint32_t expected_count; /**< 再送を求める番号の数。 */
+    uint32_t padding;        /**< 構造体の末尾を 8 バイト境界にそろえるためのパディング。 */
+};
+
+void PrintTo(const QueryStation &, std::ostream *);
+void PrintTo(const QueryStation &p, std::ostream *os)
+{
+    *os << p.name;
+}
+
+void PrintTo(const QueryGap &, std::ostream *);
+void PrintTo(const QueryGap &p, std::ostream *os)
+{
+    *os << p.name << ", next_seq: " << p.next_seq << ", query_seq: " << p.query_seq
+        << ", is_addressed: " << p.is_addressed << ", is_waiting: " << p.is_waiting
+        << ", expected_count: " << p.expected_count;
+}
+
+const QueryStation kQueryStations[] = {{"unicast", POTR_TYPE_UNICAST, 0},
+                                       {"multicast", POTR_TYPE_MULTICAST, 0},
+                                       {"broadcast", POTR_TYPE_BROADCAST, 0},
+                                       {"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 0},
+                                       {"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1, 1}};
+
+const QueryGap kQueryGaps[] = {{"last_is_missing", 100U, 101U, 1, 0, 1U, 0U},
+                               {"all_are_missing", 100U, 104U, 1, 0, 4U, 0U},
+                               {"nothing_is_missing", 100U, 100U, 1, 0, 0U, 0U},
+                               {"older_query", 100U, 98U, 1, 0, 0U, 0U},
+                               {"waits_for_reorder", 100U, 101U, 1, 1, 0U, 0U},
+                               {"wraparound", UINT32_MAX, 1U, 1, 0, 2U, 0U},
+                               {"older_query_across_wraparound", 1U, UINT32_MAX, 1, 0, 0U, 0U}};
+
+/** 受信者を載せる種別で、自局が問い合わせに載っていない条件です。 */
+const QueryGap kUnaddressedQuery = {"not_addressed", 100U, 101U, 0, 0, 0U, 0U};
+
+} // namespace
+
+/** 追跡中の相手から問い合わせを受ける局を用意します。相手のセッションは、サービスと 2 つのピアで同じ識別子とします。 */
+class threadRecvDispatchQueryTest : public Test, public WithParamInterface<std::tuple<QueryStation, QueryGap>>
+{
+  protected:
+    // [サブ手順 名前=threadRecvDispatchQueryTest.SetUp]
+    void SetUp() override
+    {
+        const QueryStation &station = std::get<0>(GetParam());
+        ctx.role = POTR_ROLE_RECEIVER;
+        ctx.service.type = station.type;
+        ctx.is_multi_peer = station.is_multi_peer;
+        ctx.n_path = 1;
+        ctx.sock[0] = static_cast<cplat_socket>(7);
+        ctx.service.path_group[0] = 1;
+        ctx.path_logical_alive[0] = 1;
+        ctx.service.src_port = 4000U;
+        ctx.src_addr_resolved[0] = cplat_hton32(0x7F000001U);
+        ctx.dest_addr[0].address = cplat_hton32(0x7F000001U);
+        ctx.dest_addr[0].port = cplat_hton16(4000U);
+        ctx.global.window_size = 8U;
+        ctx.global.max_payload = 128U;
+        ctx.recv_payload_capacity = 128U;
+        ctx.recv_buf = recv_buf;
+        ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+        ctx.peer_session_known = 1;
+        ctx.peer_session_id = 42U;
+        potr_internal_tx_session_init(&ctx.tx_session);
+
+        // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+
+        for (potr_internal_peer_context &peer : peers)
+        {
+            peer.active = 1;
+            peer.peer_session_known = 1;
+            peer.peer_session_id = 42U;
+            peer.path_logical_alive[0] = 1;
+            peer.dest_addr[0] = ctx.dest_addr[0];
+            potr_internal_tx_session_init(&peer.tx_session);
+
+            // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+            ASSERT_EQ(POTR_OK, potr_internal_window_init(&peer.recv_window, nextSeq(), 8U, 128U));
+        }
+
+        // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, nextSeq(), 8U, 128U));
+
+        // [状態] - 時刻のナノ秒部を、待つ時間の倍数にする。(multicast と broadcast で、期限に加える分散を 0 にするため)
+        // [状態] - cplat_monotonic_time_now() から、テストが進める時刻を返すように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
+            .WillByDefault(
+                [this](cplat_monotonic_time *out)
+                {
+                    *out = now;
+                    return CPLAT_OK;
+                });
+
+        // [状態] - potr_internal_udp_sendto() から、送った再送の要求の番号を残して POTR_OK を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
+            .WillByDefault(
+                [this](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
+                {
+                    potr_packet sent = {};
+                    std::vector<uint32_t> sequences;
+                    EXPECT_EQ(POTR_OK, potr_internal_packet_parse(&sent, wire, size));
+                    EXPECT_NE(0, nack_is_well_formed(&sent));
+
+                    for (uint32_t i = 0U; i < POTR_NACK_BITMAP_BITS; i++)
+                    {
+                        if (nack_bitmap_test(sent.payload + POTR_NACK_OFF_BITMAP, i) != 0)
+                        {
+                            sequences.push_back(sent.ack_num + i);
+                        }
+                    }
+
+                    requests.push_back(sequences);
+                    return POTR_OK;
+                });
+    }
+    // [サブ手順終了]
+
+    void TearDown() override
+    {
+        potr_internal_window_dispose(&ctx.recv_window);
+
+        for (potr_internal_peer_context &peer : peers)
+        {
+            potr_internal_window_dispose(&peer.recv_window);
+        }
+
+        potr_internal_callback_mutex_dispose(&ctx);
+    }
+
+    /** 条件が示す、次に受け取る番号を返す。 */
+    static uint32_t nextSeq()
+    {
+        return std::get<1>(GetParam()).next_seq;
+    }
+
+    /** 相手の番号 (N 対 1 以外では使わない) を指定して、スロットを用意する。 */
+    thread_recv_slot slotOf(size_t peer_index)
+    {
+        thread_recv_slot slot = {};
+
+        if (ctx.is_multi_peer != 0)
+        {
+            thread_recv_slot_init_peer(&slot, &ctx, &peers[peer_index]);
+        }
+        else
+        {
+            thread_recv_slot_init_ctx(&slot, &ctx);
+        }
+
+        return slot;
+    }
+
+    /** 送信側が次に使う番号が query_seq の問い合わせを受け、最初の再送の要求を分散させる時間 (5 ミリ秒) まで処理する。 */
+    void receiveQuery(thread_recv_slot *slot, uint32_t query_seq)
+    {
+        cplat_ipv4_endpoint sender = {};
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        uint8_t payload[POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE] = {
+            static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)};
+        potr_packet query = {};
+        query.flags = POTR_FLAG_FLOW_CONTROL;
+        query.session_id = 42U;
+        query.seq_num = query_seq;
+        query.ack_num = 256U;
+        query.payload = payload;
+        query.payload_size = static_cast<uint16_t>(POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE);
+
+        if (type_uses_shared_destination(ctx.service.type))
+        {
+            payload[POTR_FLOW_CTRL_OFF_QUERY_COUNT] = 1U;
+            query.payload_size = static_cast<uint16_t>(sizeof(payload));
+        }
+
+        (void)thread_recv_dispatch_packet(slot, &query, 0, &sender, wire, sizeof(wire));
+        now.tv_nsec += 5000000;
+        thread_recv_window_check_reorder_timeout(slot);
+    }
+
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peers[2] = {};
+    uint8_t recv_buf[256] = {};
+    cplat_monotonic_time now = {1000, 0};
+    std::vector<std::vector<uint32_t>> requests; /**< 送った再送の要求ごとの、求めた番号。 */
+};
+
+INSTANTIATE_TEST_SUITE_P(Stations, threadRecvDispatchQueryTest, Combine(ValuesIn(kQueryStations), ValuesIn(kQueryGaps)),
+                         [](const TestParamInfo<std::tuple<QueryStation, QueryGap>> &p)
+                         { return std::string(std::get<0>(p.param).name) + "_" + std::get<1>(p.param).name; });
+
+INSTANTIATE_TEST_SUITE_P(NotAddressed, threadRecvDispatchQueryTest,
+                         Combine(ValuesIn(std::vector<QueryStation>(&kQueryStations[1], &kQueryStations[3])),
+                                 Values(kUnaddressedQuery)),
+                         [](const TestParamInfo<std::tuple<QueryStation, QueryGap>> &p)
+                         { return std::string(std::get<0>(p.param).name) + "_" + std::get<1>(p.param).name; });
+
+// 自局への問い合わせが示す番号より前に受け取っていない番号があれば、PING を待たずに再送を求め、欠番がない場合、古い問い合わせ、順序の入れ替わりを待つ間、自局が載っていない場合は求めないことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-011; uuid=5f4ebd3c-2656-428f-9683-340467f3b7ca
+TEST_P(threadRecvDispatchQueryTest, addressed_query_requests_missing_sequences)
+{
+    // Arrange
+    // [サブ手順参照 名前=threadRecvDispatchQueryTest.SetUp 回数=PARAM]
+    const QueryGap &gap = std::get<1>(GetParam());
+    thread_recv_slot slot = slotOf(0U);
+    std::vector<std::vector<uint32_t>> expected(gap.expected_count > 0U ? 1U : 0U);
+
+    for (uint32_t i = 0U; i < gap.expected_count; i++)
+    {
+        expected[0].push_back(gap.next_seq + i);
+    }
+
+    // [状態] - 次に受け取る番号が gap.next_seq の局で、順序の入れ替わりを待つ時間を gap.is_waiting に従って決める。
+    ctx.reorder_wait = cplat_timespan{0, (gap.is_waiting != 0) ? 50000000 : 0};
+
+    // [状態] - potr_internal_flow_control_query_is_addressed() から gap.is_addressed を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_flow_control_query_is_addressed(&ctx, _))
+        .WillByDefault(Return(gap.is_addressed));
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - 応答を返す potr_internal_flow_control_on_packet() が、再送を求める前に 1 回呼び出されること。
+    // [Pre-Assert手順] - potr_internal_flow_control_on_packet() から、再送をまだ求めていないことを確かめて戻る。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_packet(&ctx, slot.peer, _))
+        .WillOnce([this](auto...) { EXPECT_TRUE(requests.empty()); });
+
+    // Act
+    receiveQuery(&slot, gap.query_seq); // [手順] - 番号が gap.query_seq の問い合わせを受ける。
+
+    // Assert
+    EXPECT_EQ(expected, requests); // [確認_正常系 回数=PARAM] - 求めた再送の番号が、欠けている番号と一致すること。
+    // [確認_正常系 回数=PARAM] - 次に受け取る番号が変わらないこと。
+    EXPECT_EQ(gap.next_seq, slot.recv_window->next_seq);
+}
+
+/** 問い合わせの条件によらない確認に使う組です。 */
+class threadRecvDispatchQuerySingleTest : public threadRecvDispatchQueryTest
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(Server, threadRecvDispatchQuerySingleTest,
+                         Values(std::make_tuple(kQueryStations[4], kQueryGaps[0])),
+                         [](const TestParamInfo<std::tuple<QueryStation, QueryGap>> &p)
+                         { return std::string(std::get<0>(p.param).name); });
+
+// N 対 1 のサーバーで、問い合わせの番号を、問い合わせを送った相手の受信の状態とだけ比べることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-011; uuid=5f4ebd3c-2656-428f-9683-340467f3b7ca
+TEST_P(threadRecvDispatchQuerySingleTest, query_is_compared_with_own_peer_only)
+{
+    // Arrange
+    // [サブ手順参照 名前=threadRecvDispatchQueryTest.SetUp]
+    thread_recv_slot complete = slotOf(0U);
+    thread_recv_slot missing = slotOf(1U);
+    potr_internal_window_recv_reset(complete.recv_window, 101U);
+
+    // [状態] - 番号 100 を受け取った相手と、受け取っていない相手を用意し、自局への問い合わせとする。
+    ON_CALL(mock_porter, potr_internal_flow_control_query_is_addressed(&ctx, _)).WillByDefault(Return(1));
+
+    // Pre-Assert
+
+    // Act
+    receiveQuery(&complete, 101U); // [手順] - 受け取った相手から、次に使う番号が 101 の問い合わせを受ける。
+    const size_t requested_by_complete = requests.size();
+    receiveQuery(&missing, 101U); // [手順] - 受け取っていない相手から、同じ番号の問い合わせを受ける。
+
+    // Assert
+    EXPECT_EQ(0U, requested_by_complete); // [確認_正常系] - 受け取った相手には再送を求めないこと。
+    // [確認_正常系] - 受け取っていない相手にだけ、番号 100 の再送を求めること。
+    EXPECT_EQ((std::vector<std::vector<uint32_t>>{{100U}}), requests);
+    EXPECT_EQ(1, missing.recv_gap->has_sent_end);  // [確認_正常系] - 欠番があることを、その相手の状態に残すこと。
+    EXPECT_EQ(0, complete.recv_gap->has_sent_end); // [確認_正常系] - もう一方の相手の状態に残さないこと。
+}
+
+namespace
+{
+
+/** window_size を載せるパケットと、その値の条件です。 */
+struct WindowSizeParam
+{
+    const char *name;
+    potr_type type;
+    uint32_t flags;
+    uint32_t window_size;  // ack_num に載せる値
+    int expected_accepted; // 受け入れるか
+};
+
+void PrintTo(const WindowSizeParam &, std::ostream *);
+void PrintTo(const WindowSizeParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", type: " << static_cast<int>(p.type) << ", flags: " << p.flags
+        << ", window_size: " << p.window_size << ", expected_accepted: " << p.expected_accepted;
+}
+
+} // namespace
+
+class threadRecvDispatchWindowSizeTest : public TestWithParam<WindowSizeParam>
+{
+};
+
+// 相手の window_size を載せるパケットで、範囲の外の値をセッションの採用より前に破棄し、範囲の中の値は相手のセッションごとに 1 回だけ反映することの確認
+// potr-req: id=POTR-DELIVERY-FUNC-018; uuid=7ec73e14-fe88-4e9c-994a-6d8990caa4ba
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_P(threadRecvDispatchWindowSizeTest, invalid_window_size_is_discarded_and_valid_one_is_noted_once)
+{
+    // Arrange
+    const WindowSizeParam &param = GetParam();
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    cplat_ipv4_endpoint sender = {};
+    uint8_t wire[POTR_PACKET_HEADER_SIZE + 64U] = {};
+    ctx.role = POTR_ROLE_RECEIVER;
+    ctx.service.type = param.type;
+    ctx.n_path = 1;
+    ctx.global.window_size = 8U;
+    ctx.global.max_payload = 64U;
+    ctx.recv_payload_capacity = 64U;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    // [状態] - まだ追跡していない相手のセッション 42 から、ack_num が param.window_size で、中身が空のパケットを用意する。
+    potr_packet pkt = {};
+    pkt.flags = static_cast<uint16_t>(param.flags);
+    pkt.session_id = 42U;
+    pkt.ack_num = param.window_size;
+    pkt.payload = wire + POTR_PACKET_HEADER_SIZE;
+    const int expected_result = (param.expected_accepted != 0) ? static_cast<int>(POTR_TRACE_RESULT_OK)
+                                                               : static_cast<int>(POTR_TRACE_DISCARD_MALFORMED);
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_trace_point_record_recv() が、expected_result を指定して 2 回呼び出されること。
+    EXPECT_CALL(mock_porter,
+                potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), &pkt, &sender, expected_result))
+        .Times(2);
+    // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_flow_control_on_window_size() が、受け入れる場合だけ、相手のセッションと param.window_size を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_window_size(&ctx, POTR_PEER_NA, 42U, &ctx.peer_session_ts,
+                                                                       param.window_size))
+        .Times(param.expected_accepted);
+
+    // Act
+    // [手順] - 同じ相手から、同じ値のパケットを 2 回受ける。
+    (void)thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, sizeof(wire));
+    (void)thread_recv_dispatch_packet(&slot, &pkt, 0, &sender, wire, sizeof(wire));
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - 受け入れた場合だけ、相手のセッションを採用していること。
+    EXPECT_EQ(param.expected_accepted, ctx.peer_session_known);
+
+    // Cleanup
+    potr_internal_window_dispose(&ctx.recv_window);
+    potr_internal_callback_mutex_dispose(&ctx);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Packets, threadRecvDispatchWindowSizeTest,
+    Values(WindowSizeParam{"ping_zero", POTR_TYPE_UNICAST, POTR_FLAG_PING, 0U, 0},
+           WindowSizeParam{"ping_below_minimum", POTR_TYPE_MULTICAST, POTR_FLAG_PING, 1U, 0},
+           WindowSizeParam{"ping_minimum", POTR_TYPE_MULTICAST, POTR_FLAG_PING, 2U, 1},
+           WindowSizeParam{"ping_maximum", POTR_TYPE_BROADCAST, POTR_FLAG_PING, POTR_MAX_WINDOW_SIZE, 1},
+           WindowSizeParam{"ping_over_maximum", POTR_TYPE_UNICAST_BIDIR, POTR_FLAG_PING, POTR_MAX_WINDOW_SIZE + 1U, 0},
+           WindowSizeParam{"data_zero", POTR_TYPE_MULTICAST, POTR_FLAG_DATA, 0U, 0},
+           WindowSizeParam{"data_over_maximum", POTR_TYPE_UNICAST_BIDIR, POTR_FLAG_DATA, POTR_MAX_WINDOW_SIZE + 1U, 0}),
+    [](const TestParamInfo<WindowSizeParam> &param_info) { return std::string(param_info.param.name); });

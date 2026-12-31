@@ -86,6 +86,7 @@ int s_is_lose_next = 0;                         /* 次に渡す新しい DATA �
 int64_t s_lose_next_ms = 0;                     /* 次に失わせる DATA の、再送も失わせる時間 */
 int64_t s_lost = 0;                             /* 失わせた DATA の数 */
 int s_is_cut = 0;                               /* kSender が渡すパケットを、すべて失わせるか */
+int s_is_both_cut = 0;                          /* s_is_cut のとき、kReceiver が渡すパケットも失わせるか */
 int s_is_reject_lost = 0;                       /* kSender が渡す REJECT を失わせるか */
 int64_t s_cut_data = 0;                         /* s_is_cut によって失わせた DATA の数 */
 int64_t s_requests = 0;                         /* kReceiver が送った、再送の要求の数 */
@@ -210,6 +211,18 @@ int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, cons
     const uint32_t flags = packet_flags(wire, size, &seq);
     const int station = s_stations.station_of(watch);
 
+    if (station == kReceiver)
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+
+        if (s_is_cut != 0 && s_is_both_cut != 0)
+        {
+            *sent = size;
+
+            return CPLAT_OK;
+        }
+    }
+
     if (station == kReceiver && (flags & POTR_FLAG_NACK) != 0U)
     {
         std::lock_guard<std::mutex> lock(s_mutex);
@@ -279,6 +292,11 @@ void hold_receiver()
         (void)s_changed.wait_for(lock, std::chrono::milliseconds(kWaitMs), [] { return s_resends > 0; });
         s_clock->advance(s_read_step_ms);
         s_stepped_ms += s_read_step_ms;
+    }
+    else if (s_read_step_ms > 0)
+    {
+        /* 一対多の再送の要求は、最大 5 ミリ秒遅れて出る。その間にすべて読み終えないように、1 個ずつ間を空ける。 */
+        (void)s_changed.wait_for(lock, std::chrono::milliseconds(1), [] { return s_requests > 0; });
     }
 }
 
@@ -404,6 +422,7 @@ class porterResendTimeoutTest : public TestWithParam<RouteParam>
             s_is_lose_next = 0;
             s_lost = 0;
             s_is_cut = 0;
+            s_is_both_cut = 0;
             s_is_reject_lost = 0;
             s_cut_data = 0;
             s_requests = 0;
@@ -876,6 +895,7 @@ TEST_P(porterResendTimeoutFinTest, pending_fin_ends_at_deadline)
     // [サブ手順参照 名前=porterResendTimeoutTest.SetUp 回数=PARAM]
     // [サブ手順参照 名前=porterResendTimeoutTest.useClock 回数=PARAM]
     useClock();
+    global.close_timeout = porter_test_time_setting_ms(500U); // [状態] - 閉じる期限を 500 ミリ秒とする。
 
     // [サブ手順参照 名前=porterResendTimeoutTest.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
@@ -917,7 +937,9 @@ TEST_P(porterResendTimeoutFinTest, pending_fin_ends_at_deadline)
     EXPECT_EQ(POTR_OK, held_ret);  // [確認_正常系 回数=PARAM] - "held" の送信の戻り値が POTR_OK であること。
     EXPECT_TRUE(is_requested);     // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
     EXPECT_TRUE(is_ping_read);     // [確認_正常系 回数=PARAM] - 時計を進めた後の PING を kReceiver が読んだこと。
-    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系 回数=PARAM] - kSender を閉じる処理の戻り値が POTR_OK であること。
+
+    // [確認_異常系 回数=PARAM] - "lost" が届かないため、kSender を閉じる処理の戻り値が POTR_ERR_TIMEOUT であること。
+    EXPECT_EQ(POTR_ERR_TIMEOUT, close_ret);
     EXPECT_TRUE(is_fin_read);      // [確認_正常系 回数=PARAM] - kReceiver が FIN を読んだこと。
     EXPECT_FALSE(is_early);        // [確認_異常系 回数=PARAM] - 再送を待つ期限の前に、切断の通知がないこと。
 
@@ -1274,11 +1296,42 @@ class porterResendTimeoutTailTest : public porterResendTimeoutTest
   protected:
     static constexpr size_t kWarmUpCount = 16U; /* 失わせる前に送るメッセージの数。 */
     static constexpr int64_t kTailCount = 20;   /* 失わせる DATA の数。受信ウィンドウの 8 個より多い。 */
+    static constexpr int64_t kStepMs = 100;     /* 送り直すたびに時計を進める幅 */
 
-    static void setCut(int is_cut)
+    static void setCut(int is_cut, int is_both = 0)
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_is_cut = is_cut;
+        s_is_both_cut = is_both;
+    }
+
+    /* 相手が範囲を使い切っている間は送り直し、受け付けられた結果を返す。送り直すたびに時計を step_ms だけ進める。 */
+    int sendAccepted(const std::string &text, int64_t step_ms)
+    {
+        const Clock::time_point limit = Clock::now() + std::chrono::milliseconds(kWaitMs);
+        int result = send(text);
+
+        while (result == POTR_ERR_FULL && Clock::now() < limit)
+        {
+            clock.advance(step_ms);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            result = send(text);
+        }
+
+        return result;
+    }
+
+    /* kTailCount 個の DATA を失わせるまで、時計を進めながら待つ。何も届かない時間が 1 秒を過ぎると、kSender は範囲を破棄する。 */
+    bool waitTailLost()
+    {
+        const Clock::time_point limit = Clock::now() + std::chrono::milliseconds(kWaitMs);
+
+        while (!wait_for([] { return s_cut_data >= kTailCount; }, 20) && Clock::now() < limit)
+        {
+            clock.advance(kStepMs);
+        }
+
+        return wait_for([] { return s_cut_data >= kTailCount; }, 0);
     }
 
     // [サブ手順 名前=porterResendTimeoutTailTest.receiveLimit]
@@ -1289,7 +1342,7 @@ class porterResendTimeoutTailTest : public porterResendTimeoutTest
         {
             // [状態] - kReceiver が送出上限を知らせるまでに送れる数より多い、900 バイトのメッセージを 16 個送る。
             // [状態確認] - 送信の戻り値が POTR_OK であること。
-            ASSERT_EQ(POTR_OK, send(std::string(900U, 'w')));
+            ASSERT_EQ(POTR_OK, sendAccepted(std::string(900U, 'w'), 0));
         }
 
         // [状態確認] - 16 個のメッセージがすべて届くこと。
@@ -1310,17 +1363,18 @@ class porterResendTimeoutTailTest : public porterResendTimeoutTest
         // [サブ手順参照 名前=porterResendTimeoutTailTest.receiveLimit]
         // [状態確認] - receiveLimit() で致命的な失敗が発生しないこと。
         ASSERT_NO_FATAL_FAILURE(receiveLimit());
-        setCut(1); // [状態] - kSender が渡すパケットを、すべて失わせる。
+        // [状態] - 両方の局が渡すパケットを、すべて失わせる。(何も届かない kSender が、範囲を破棄して送り続けるようにするため)
+        setCut(1, 1);
 
         for (int64_t i = 0; i < kTailCount; i++)
         {
             // [状態] - 1 個のデータグラムに 1 個だけ入る、900 バイトのメッセージを 20 個送る。
             // [状態確認] - 送信の戻り値が POTR_OK であること。
-            ASSERT_EQ(POTR_OK, send(std::string(900U, 't')));
+            ASSERT_EQ(POTR_OK, sendAccepted(std::string(900U, 't'), kStepMs));
         }
 
         // [状態確認] - 20 個の DATA を失わせたこと。
-        ASSERT_TRUE(wait_for([] { return s_cut_data >= kTailCount; }));
+        ASSERT_TRUE(waitTailLost());
     }
     // [サブ手順終了]
 };
@@ -1431,13 +1485,14 @@ INSTANTIATE_TEST_SUITE_P(
            RouteParam{kClient, Protection::kNone, 0}),
     route_name);
 
-/** 送出上限まで送った DATA をすべて失わせ、空きを待つ送信が戻ることを確かめる土台です。 */
+/** 送ってよい範囲の DATA をすべて失わせ、空きを待つ送信が戻ることを確かめる土台です。 */
 class porterResendTimeoutBlockedSendTest : public porterResendTimeoutTailTest
 {
   protected:
     static constexpr int64_t kReturnMs = 30000; /* 経路を戻してから、送信が戻るまでに許す時間 */
+    static constexpr int64_t kRangeCount = 7;   /* 送ってよい範囲。両端の window_size の 8 から 1 を引いた数。 */
 
-    /* 失わせた DATA の数が増えなくなるまで待つ。受信ウィンドウより多く失わせて止まった場合に true を返す。 */
+    /* 失わせた DATA の数が増えなくなるまで待つ。送ってよい範囲のすべてを失わせて止まった場合に true を返す。 */
     static bool waitUntilBlocked()
     {
         const Clock::time_point limit = Clock::now() + std::chrono::seconds(10);
@@ -1446,7 +1501,7 @@ class porterResendTimeoutBlockedSendTest : public porterResendTimeoutTailTest
 
         while (!is_blocked && Clock::now() < limit)
         {
-            is_blocked = !wait_for([lost] { return s_cut_data > lost; }, 2000) && lost >= kTailCount;
+            is_blocked = !wait_for([lost] { return s_cut_data > lost; }, 2000) && lost == kRangeCount;
             std::lock_guard<std::mutex> lock(s_mutex);
             lost = s_cut_data;
         }
@@ -1455,7 +1510,7 @@ class porterResendTimeoutBlockedSendTest : public porterResendTimeoutTailTest
     }
 };
 
-// 送出上限まで送った DATA がすべて失われた場合に、空きを待つブロッキング送信が、経路が戻った後に戻ることの確認
+// 送ってよい範囲の DATA がすべて失われた場合も、経路が戻ると再送ですべて届き、空きを待つブロッキング送信が戻ることの確認
 // potr-req: id=POTR-DELIVERY-FUNC-048; uuid=e18fa287-858a-4a8c-bb0d-5c178bdc8c4e
 TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_window)
 {
@@ -1525,12 +1580,14 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
     const bool recovered = returned && sendUntilReceived("after"); // [手順] - "after" が届くまで、20 ミリ秒ごとに送る。
 
     // Assert
-    // [確認_正常系 回数=PARAM] - 経路が途切れている間に、受信ウィンドウより多くの DATA を失わせ、送信が止まったこと。
+    // [確認_正常系 回数=PARAM] - 経路が途切れている間に、送ってよい範囲の 7 個だけを失わせ、送信が止まったこと。
     EXPECT_TRUE(is_blocked);
     EXPECT_TRUE(returned);  // [確認_異常系 回数=PARAM] - 待っていた送信が 30 秒以内に戻ること。
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - その後に "after" が届くこと。
     std::lock_guard<std::mutex> lock(s_mutex);
-    EXPECT_EQ(1, s_logs[kReceiver].disconnected); // [確認_異常系 回数=PARAM] - 切断の通知が 1 回であること。
+
+    // [確認_正常系 回数=PARAM] - 失わせた DATA が再送で届き、切断を通知していないこと。
+    EXPECT_EQ(0, s_logs[kReceiver].disconnected);
 }
 
 INSTANTIATE_TEST_SUITE_P(Routes, porterResendTimeoutBlockedSendTest,

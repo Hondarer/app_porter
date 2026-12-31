@@ -51,7 +51,7 @@ Table: 認証・暗号化方式ごとのセキュリティ特性比較
 | 鍵の指定・確立 | 設定ファイルの `encrypt_key` (64 文字 hex または SHA-256 passphrase) | DTLS 1.2 (UDP) / TLS 1.3 (TCP) ハンドシェイク (`POTR_FLAG_HANDSHAKE`) |
 | 相手認証 | 同一 `encrypt_key` の所持確認 | X.509 証明書による相互認証 (`ca_file` + `peer_names` + 任意 `crl_file`、または `pinned_certs`) |
 | 前方秘匿性 | なし (長期固定鍵) | あり (暗号の組を ECDHE + AES-256-GCM に限定) |
-| 鍵の導出 | HKDF-SHA-256 (info 78 バイト: ラベル `porter-psk-session-v7`、版、サービス ID、送信者 ID、セッション、宛先種別、宛先 ID、鍵の世代 16 バイト) | エクス ポーターで取り出した向きごとの秘密から HKDF-SHA-256 (事前共有鍵方式と同じ項目・同じ順でラベルのみ変更。相手ごとの秘密: info 79 バイト `porter-cert-session-v7`、グループ鍵: info 80 バイト `porter-group-session-v7`) |
+| 鍵の導出 | HKDF-SHA-256 (info 78 バイト: ラベル `porter-psk-session-v8`、版、サービス ID、送信者 ID、セッション、宛先種別、宛先 ID、鍵の世代 16 バイト) | エクス ポーターで取り出した向きごとの秘密から HKDF-SHA-256 (事前共有鍵方式と同じ項目・同じ順でラベルのみ変更。相手ごとの秘密: info 79 バイト `porter-cert-session-v8`、グループ鍵: info 80 バイト `porter-group-session-v8`) |
 | 一対多 (`multicast` / `broadcast`) | 全受信者が同一 `encrypt_key` を使用 | 受信者ごとに個別ハンドシェイク後、送信者が `POTR_FLAG_KEY` でグループ鍵を配布。周期 (既定 1 時間) と `potr_service_renew_group_key()` で鍵を替え、失効した受信者を外す |
 | 認証前のパケット | — | ハンドシェイク完了まで `POTR_FLAG_HANDSHAKE` 以外のパケットを破棄し、状態を変更しない |
 
@@ -120,7 +120,7 @@ Table: 偽の小さい値の影響
 |---|---|---|
 | `unicast_bidir`、`unicast_bidir_n1`、`unicast_raw_group`、TCP | 送る大きさが小さくなり、DATA パケットの数が増えます。下限は 64 バイトで、既定の構成では最大で約 24 倍です。DATA は届きます | 正しい相手の次のパケットを受けた時点 |
 | `unicast`、`multicast`、`broadcast` の送信者 | 偽の受信者が 1 台加わり、同じく送る大きさが小さくなります | 偽のパケットが止まってから `health_timeout` の後 |
-| 小さい値を載せた偽の NACK | 送信者が REJECT を返し、受信者では切断と接続の通知が発生します | 次の DATA から受信を再開 |
+| 小さい値を載せた偽の NACK | 送信者が REJECT を返し、受信者では切断と接続の通知が発生します。送信者は未達を記録し、`potr_service_close()` は `POTR_ERR_DISCONNECTED` を返します | 次の DATA から受信を再開 |
 
 通信が止まり続けることはありません。暗号化を無効にした構成では、偽の REJECT や FIN によっても、同じように切断の通知を発生させることができます。  
 信頼できないネットワークで使う場合は、暗号化を有効にしてください。暗号化を有効にした構成では、認証と再送攻撃の検査に成功したパケットの値だけを使うため、この操作はできません。

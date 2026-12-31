@@ -127,12 +127,13 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
             .WillByDefault(
                 [this](const potr_context *, potr_peer_id id)
                 { return (id == lost_peer || id < 5U || id > 6U) ? nullptr : &peers[static_cast<size_t>(id - 5U)]; });
-        // [状態] - DATA を控えに保持するときに、送信の通番を進める。
+        // [状態] - DATA を控えに保持するときに、送信の通番を進め、送った時点で相手に届いたものとする。
         ON_CALL(mock_porter, potr_internal_window_send_push(_, _))
             .WillByDefault(
-                [](potr_internal_window *window, const potr_packet *)
+                [this](potr_internal_window *window, const potr_packet *)
                 {
                     window->next_seq++;
+                    confirm_sent(window);
                     return POTR_OK;
                 });
         prepare_queue(); // [状態] - 送信キューを模擬し、完了の記録を、記録した順に残す。
@@ -153,6 +154,22 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     }
     // [サブ手順終了]
+
+    /* 送信ウィンドウに置いた DATA が、送った時点で相手に届いたものとして記録する。 */
+    void confirm_sent(const potr_internal_window *window)
+    {
+        if (window == &ctx.send_window)
+        {
+            ctx.delivery.confirmed_seq = window->next_seq;
+        }
+        for (potr_internal_peer_context &peer : peers)
+        {
+            if (window == &peer.send_window)
+            {
+                peer.delivery.confirmed_seq = window->next_seq;
+            }
+        }
+    }
 
     void prepare_queue()
     {
@@ -1170,7 +1187,7 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_replay_is_skipped_when_retained_data_exc
             {
                 const std::vector<uint8_t> &payload = (seq == 0U) ? retained_small : retained_large;
                 const potr_internal_packet_session_hdr identity = {};
-                return potr_internal_packet_build_packed(out, &identity, seq, payload.data(), payload.size());
+                return potr_internal_packet_build_packed(out, &identity, seq, payload.data(), payload.size(), 256U);
             });
     // [状態] - 経路の切り替えにより、控えの送り直しが必要な状態とする。
     ON_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _))

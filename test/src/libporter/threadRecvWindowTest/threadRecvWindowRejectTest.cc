@@ -16,6 +16,7 @@
 #include <porter/porter_result.h>
 extern "C"
 {
+#include <porter/potr_delivery.h>
 #include <porter/potr_notify.h>
 #include <porter/potr_path_event.h>
 #include <porter/protocol/packet.h>
@@ -26,7 +27,9 @@ extern "C"
 }
 #include <algorithm>
 #include <cstring>
+#include <ostream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace testing;
@@ -70,8 +73,27 @@ PackedDataFixture makePackedDataPacket(uint32_t seq_num, uint32_t session_id, in
     return out;
 }
 
+/* 再送を求めた相手 (REJECT の宛先) のセッション識別子。既定は、試験の局のセッション (識別子 1、10 秒 20 ナノ秒) とする。 */
+struct RejectTarget
+{
+    uint8_t identity[POTR_REJECT_PAYLOAD_SIZE] = {};
+
+    explicit RejectTarget(uint32_t session_id = 1U)
+    {
+        potr_packet encoded = {};
+        const potr_internal_packet_session_hdr sender = {};
+        potr_internal_packet_session_hdr requester = {};
+        requester.session_id = session_id;
+        requester.session_tv_sec = 10;
+        requester.session_tv_nsec = 20;
+        EXPECT_EQ(POTR_OK, potr_internal_packet_build_reject(&encoded, &sender, 0U, identity, &requester));
+    }
+};
+
+/* 試験の局に宛てた REJECT を作る。 */
 potr_packet makeRejectPacket(uint32_t ack_num, uint32_t session_id, int64_t tv_sec, int32_t tv_nsec)
 {
+    static const RejectTarget own;
     potr_packet pkt = {};
     pkt.service_id = 101;
     pkt.session_tv_sec = tv_sec;
@@ -80,7 +102,8 @@ potr_packet makeRejectPacket(uint32_t ack_num, uint32_t session_id, int64_t tv_s
     pkt.seq_num = 0U;
     pkt.ack_num = ack_num;
     pkt.flags = POTR_FLAG_REJECT;
-    pkt.payload_size = 0U;
+    pkt.payload = own.identity;
+    pkt.payload_size = sizeof(own.identity);
     pkt.protocol_version = POTR_PROTOCOL_VERSION;
     return pkt;
 }
@@ -146,6 +169,10 @@ class threadRecvWindowRejectTest : public Test
         ctx.frag_buf = frag_storage.data();
         ctx.frag_buf_size = 16U;
         ctx.frag_compressed = 1;
+        ctx.frag_first_seq = 98U;
+        potr_internal_receive_start_adopt(&ctx.receive_start, 42U, &ctx.peer_session_ts, 90U);
+        potr_internal_receive_start_advance(&ctx.receive_start, 100U);
+        // [状態] - 通番 90 から受け取り始め、通番 98 から始まるメッセージの断片を結合している状態にする。
         ctx.recv_gap.pending = 1;
         ctx.recv_gap.nack_num = 100U;
 
@@ -158,8 +185,9 @@ class threadRecvWindowRejectTest : public Test
         slot.session_id = &ctx.session_id;
         slot.session_ts = &ctx.session_ts;
         slot.dest_addr = ctx.dest_addr;
-        slot.nack_dedup_buf = ctx.nack_dedup_buf;
-        slot.nack_dedup_next = &ctx.nack_dedup_next;
+        slot.reject_record = &ctx.reject_record;
+        slot.receive_start = &ctx.receive_start;
+        slot.peer_window_size = &ctx.peer_window_size;
         slot.peer_session_id = &ctx.peer_session_id;
         slot.peer_session_ts = &ctx.peer_session_ts;
         slot.peer_session_known = &ctx.peer_session_known;
@@ -170,6 +198,7 @@ class threadRecvWindowRejectTest : public Test
         slot.frag_buf_size = &ctx.frag_buf_size;
         slot.frag_packet_count = &ctx.frag_packet_count;
         slot.frag_compressed = &ctx.frag_compressed;
+        slot.frag_first_seq = &ctx.frag_first_seq;
         slot.health_alive = &ctx.health_alive;
         slot.last_recv_at = &ctx.last_recv_at;
         slot.path_last_recv_at = ctx.path_last_recv_at;
@@ -790,3 +819,189 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_resets_to_unnotified_at_
               cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 // [サブ手順参照 名前=threadRecvWindowRejectTest.TearDown]
+
+// ほかの受信者が求めた再送への REJECT を、受理として記録するだけで、何もしないことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-006; uuid=5dc200a9-d1ba-413e-8dea-f9f343c24b5d
+TEST_F(threadRecvWindowRejectTest, reject_for_another_requester_is_ignored)
+{
+    // Arrange
+    // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
+    const RejectTarget another(2U);
+    ctx.service.type = POTR_TYPE_MULTICAST;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
+    reject_pkt.payload = another.identity; // [状態] - 識別子が 2 の受信者に宛てた、通番 100 の REJECT を用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_trace_point_record_recv() が、POTR_TRACE_RESULT_OK を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
+                                                                   &reject_pkt, &sender, POTR_TRACE_RESULT_OK))
+        .Times(1);
+
+    // Act
+    // [手順] - ほかの受信者に宛てた REJECT を処理する。
+    const int state_changed =
+        thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
+
+    // Assert
+    EXPECT_EQ(0, state_changed);                // [確認_正常系] - 経路状態の変化を返さないこと。
+    EXPECT_EQ(1, ctx.peer_session_known);       // [確認_正常系] - 送信者のセッションを保つこと。
+    EXPECT_EQ(16U, ctx.frag_buf_size);          // [確認_正常系] - 結合中の断片を保つこと。
+    EXPECT_TRUE(events.empty());                // [確認_正常系] - 切断を通知しないこと。
+    EXPECT_EQ(0, ctx.receive_start.is_skipped); // [確認_正常系] - 途中のデータを渡せなかった印を付けないこと。
+}
+
+// ペイロードの長さが違う REJECT を、形の正しくないパケットとして記録し、何もしないことの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST_F(threadRecvWindowRejectTest, reject_with_wrong_payload_size_is_malformed)
+{
+    // Arrange
+    // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+    potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
+    reject_pkt.payload_size--; // [状態] - ペイロードが 1 バイト短い REJECT を用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, reject_wire, sizeof(reject_wire),
+                                                                   &reject_pkt, &sender, POTR_TRACE_DISCARD_MALFORMED))
+        .Times(1);
+
+    // Act
+    // [手順] - ペイロードが短い REJECT を処理する。
+    (void)thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
+    potr_internal_notify_stop(&ctx); // [手順] - 通知スレッドを停止して全イベントを回収する。
+
+    // Assert
+    EXPECT_EQ(1, ctx.peer_session_known); // [確認_異常系] - 送信者のセッションを保つこと。
+    EXPECT_TRUE(events.empty());          // [確認_異常系] - 切断を通知しないこと。
+}
+
+namespace
+{
+
+/** 受信の状態を作り直す原因です。 */
+enum class ResetCause
+{
+    kReject,  /**< REJECT の受信。 */
+    kOverflow /**< 通知キューの容量の超過。 */
+};
+
+/** 受信の状態を作り直すときに、渡せなかったデータを記録するかを確かめる場面です。 */
+struct LostDataCase
+{
+    const char *name;
+    ResetCause cause;
+    uint32_t fragment_size;    /**< 結合中の断片の大きさ [byte]。0 は、結合中の断片がないことを表す。 */
+    uint32_t fragment_session; /**< 受け取り始めの番号を記録した、送信者のセッション識別子。 */
+    int expected_skipped;      /**< 途中のデータを渡せなかった印。 */
+    uint64_t expected_fin_seq; /**< FIN に載せる番号。 */
+};
+
+void PrintTo(const LostDataCase &, std::ostream *);
+void PrintTo(const LostDataCase &p, std::ostream *os)
+{
+    *os << p.name;
+}
+
+const LostDataCase kLostDataCases[] = {{"reject_with_fragments", ResetCause::kReject, 16U, 42U, 1, 98U},
+                                       {"reject_without_fragments", ResetCause::kReject, 0U, 42U, 0, 0U},
+                                       {"reject_after_session_change", ResetCause::kReject, 16U, 41U, 0, 0U},
+                                       {"overflow_with_fragments", ResetCause::kOverflow, 16U, 42U, 1, 98U},
+                                       {"overflow_without_fragments", ResetCause::kOverflow, 0U, 42U, 0, 0U}};
+
+} // namespace
+
+/** 受信の状態を作り直す場面ごとに確かめる土台です。 */
+class threadRecvWindowLostDataTest : public threadRecvWindowRejectTest,
+                                     public WithParamInterface<std::tuple<potr_type, LostDataCase>>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(Cases, threadRecvWindowLostDataTest,
+                         Combine(Values(POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST,
+                                        POTR_TYPE_UNICAST_BIDIR, POTR_TYPE_UNICAST_BIDIR_N1),
+                                 ValuesIn(kLostDataCases)),
+                         [](const TestParamInfo<std::tuple<potr_type, LostDataCase>> &p)
+                         {
+                             return "type" + std::to_string(static_cast<int>(std::get<0>(p.param))) + "_" +
+                                    std::get<1>(p.param).name;
+                         });
+
+// 受信の状態を作り直すときに、結合中の断片があれば、途中のデータを渡せなかった印を付け、先頭の断片の番号を FIN に載せることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-006; uuid=5dc200a9-d1ba-413e-8dea-f9f343c24b5d
+TEST_P(threadRecvWindowLostDataTest, reset_marks_lost_fragments)
+{
+    // Arrange
+    // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp 回数=PARAM]
+    const LostDataCase &param = std::get<1>(GetParam());
+    const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
+    const PackedDataFixture data = makePackedDataPacket(100U, 42U, 1000, 500, "overflow");
+    ctx.service.type = std::get<0>(GetParam());
+    ctx.frag_buf_size = param.fragment_size;
+    ctx.receive_start.session_id = param.fragment_session;
+
+    // [状態] - thread_recv_slot_deliver_payload_elem() から、slot のフロー超過フラグを設定して戻るように既定動作を設定する。
+    ON_CALL(mock_porter, thread_recv_slot_deliver_payload_elem(_, _))
+        .WillByDefault([](thread_recv_slot *recv_slot, const potr_packet *) { recv_slot->flow_overflow = 1; });
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - REJECT の受信、または容量を超える DATA の受信により、受信の状態を作り直させる。
+    if (param.cause == ResetCause::kReject)
+    {
+        (void)thread_recv_window_on_reject(&slot, &reject_pkt, 0, &sender, reject_wire, sizeof(reject_wire));
+    }
+    else
+    {
+        (void)thread_recv_window_accept_outer(&slot, &data.packet, 0);
+    }
+
+    // Assert
+    EXPECT_EQ(0, ctx.peer_session_known); // [確認_異常系 回数=PARAM] - 受信の状態を作り直したこと。
+    EXPECT_EQ(0U, ctx.frag_buf_size);     // [確認_異常系 回数=PARAM] - 結合中の断片を捨てたこと。
+
+    // [確認_異常系 回数=PARAM] - 途中のデータを渡せなかった印が param.expected_skipped と一致すること。
+    EXPECT_EQ(param.expected_skipped, ctx.receive_start.is_skipped);
+
+    // [確認_異常系 回数=PARAM] - FIN に載せる番号が param.expected_fin_seq と一致すること。
+    EXPECT_EQ(param.expected_fin_seq, cplat_atomic_load_u64(&ctx.receive_fin_seq, CPLAT_MEMORY_ORDER_ACQUIRE));
+}
+
+// 要素の長さが正しくない DATA で、残りの要素と結合中の断片を捨て、印を付けて相手へ知らせ、続く DATA を受け取り続けることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-006; uuid=5dc200a9-d1ba-413e-8dea-f9f343c24b5d
+TEST_F(threadRecvWindowRejectTest, malformed_element_marks_lost_data_and_continues)
+{
+    // Arrange
+    // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
+    PackedDataFixture malformed = makePackedDataPacket(100U, 42U, 1000, 500, "abcd");
+    const uint32_t too_long = cplat_hton32(100U);
+    std::memcpy(malformed.packed_payload.data() + 2U, &too_long, sizeof(too_long));
+    // [状態] - 要素の長さが、残りのペイロードより長い、通番 100 の DATA を用意する。
+    const PackedDataFixture next = makePackedDataPacket(101U, 42U, 1000, 500, "next");
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - potr_internal_flow_control_on_receive_start() が、次に受け取る番号 101 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_flow_control_on_receive_start(&ctx, POTR_PEER_NA, &ctx.receive_start, 101U))
+        .Times(1);
+
+    // [Pre-Assert確認_正常系] - thread_recv_slot_deliver_payload_elem() が、続く DATA で 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_slot_deliver_payload_elem(&slot, _)).Times(1);
+
+    // Act
+    // [手順] - 要素の長さが正しくない DATA を受理する。
+    (void)thread_recv_window_accept_outer(&slot, &malformed.packet, 0);
+    const int is_skipped = ctx.receive_start.is_skipped;
+    (void)thread_recv_window_accept_outer(&slot, &next.packet, 0); // [手順] - 続けて、通番 101 の DATA を受理する。
+
+    // Assert
+    EXPECT_EQ(1, is_skipped); // [確認_異常系] - 途中のデータを渡せなかった印が付くこと。
+
+    // [確認_異常系] - FIN に載せる番号が、結合中のメッセージの先頭の断片の番号 98 であること。
+    EXPECT_EQ(98U, cplat_atomic_load_u64(&ctx.receive_fin_seq, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(0U, ctx.frag_buf_size);          // [確認_異常系] - 結合中の断片を捨てたこと。
+    EXPECT_EQ(102U, ctx.recv_window.next_seq); // [確認_正常系] - 続く DATA まで受け取ったこと。
+    EXPECT_EQ(1, ctx.peer_session_known);      // [確認_正常系] - 切断していないこと。
+}

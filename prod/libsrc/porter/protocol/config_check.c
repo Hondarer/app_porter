@@ -1811,18 +1811,6 @@ static int validate_flow_control_constraints(const potr_global_config *global, c
         }
     }
 
-    if ((disabled_err & (1U << 6U)) != 0U && has_s_err(errors, POTR_CONFIG_SFIELD_FC_FEEDBACK_PERCENT) == 0)
-    {
-        *found_err = 1;
-
-        if (report_field_issue(reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, has_service_id, service_id, service_path,
-                               "flow_control_feedback_percent",
-                               "POTR_FLOW_CONTROL_DISABLED is not allowed for this field", "0..100") != POTR_OK)
-        {
-            return POTR_ERR_OUT_OF_MEMORY;
-        }
-    }
-
     sup_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_SUPPRESS_PERCENT) ||
               has_s_err(errors, POTR_CONFIG_SFIELD_FC_SUPPRESS_PERCENT);
     res_err = has_g_err(errors, POTR_CONFIG_GFIELD_FC_RESUME_PERCENT) ||

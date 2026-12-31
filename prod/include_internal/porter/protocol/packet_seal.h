@@ -176,7 +176,7 @@ extern "C"
      *  session->counter_lock で排他するため、ほかのスレッドの封緘と並行して呼び出せます。
      */
     int potr_internal_tx_session_resolve_counter(potr_internal_tx_session *session,
-                                                 const uint8_t counter_field[POTR_NACK_PAYLOAD_SIZE],
+                                                 const uint8_t counter_field[POTR_NACK_COUNTER_SIZE],
                                                  potr_internal_u128 *counter_out);
 
     /**
@@ -184,7 +184,7 @@ extern "C"
      *  @param[in,out]  session     NACK の要求先である自セッションの送出状態。NULL は許可しません。
      *  @param[in]      nack        開封済みの NACK (payload_size はホスト バイト オーダー)。NULL は許可しません。
      *  @param[out]     counter_out 完全な送出番号の格納先。NULL は許可しません。失敗時は変更しません。
-     *  @return         成功時は POTR_OK、ペイロード長が POTR_NACK_PAYLOAD_SIZE でない場合と、
+     *  @return         成功時は POTR_OK、ペイロードの形式が正しくない場合 (nack_is_well_formed()) と、
      *                  まだ使っていない番号を示す場合は POTR_ERR_PROTOCOL を返します。
      *  @par            スレッド セーフ
      *  potr_internal_tx_session_resolve_counter() と同じです。

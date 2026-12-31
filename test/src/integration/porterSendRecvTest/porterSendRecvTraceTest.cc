@@ -347,7 +347,7 @@ TEST_F(porterSendRecvTraceTest, tcp_frames_fin_and_fin_ack_are_recorded_on_both_
     global.max_payload = 512;
     global.max_message_size = 8192;
     global.send_queue_depth = 16;
-    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+    global.close_timeout = porter_test_time_setting_ms(10000U);
     service.service_id = 7302;
     service.type = POTR_TYPE_TCP_BIDIR;
     service.dst_port = ports[0];

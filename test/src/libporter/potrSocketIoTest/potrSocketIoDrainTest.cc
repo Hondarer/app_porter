@@ -50,7 +50,7 @@ class potrSocketIoDrainFixture : public Test
         ctx.tcp_conn_generation[0] = 7U;
         ctx.tcp_send_mutex[0] = reinterpret_cast<cplat_local_lock *>(&tokens[2]);
         ctx.tcp_lifecycle_mutex[0] = reinterpret_cast<cplat_local_lock *>(&tokens[3]);
-        ctx.global.tcp_close_timeout.control = POTR_TIME_CONTROL_VALUE;
+        ctx.global.close_timeout.control = POTR_TIME_CONTROL_VALUE;
 
         // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
@@ -176,7 +176,7 @@ struct drain_case
 {
     const char *name;
     drain_end end;
-    int64_t timeout_ms;                  /* tcp_close_timeout [ms] */
+    int64_t timeout_ms;                  /* close_timeout [ms] */
     int64_t expected_receives;           /* 受信する回数 */
     std::vector<int64_t> expected_waits; /* 受信の待機に指定する時間 [ms] */
 };
@@ -209,8 +209,8 @@ class potrSocketIoDrainTest : public potrSocketIoDrainFixture, public WithParamI
 
         if (GetParam().end == drain_end::own_deadline && waits.size() == 1U)
         {
-            ctx.tcp_close_deadline_at = monotonic_ms(now_ms + 150);
-            cplat_atomic_store_i32(&ctx.tcp_close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
+            ctx.close_deadline_at = monotonic_ms(now_ms + 150);
+            cplat_atomic_store_i32(&ctx.close_deadline_active, 1, CPLAT_MEMORY_ORDER_RELEASE);
         }
 
         if (GetParam().end == drain_end::blocked)
@@ -269,8 +269,8 @@ TEST_P(potrSocketIoDrainTest, drain_reads_until_end_and_closes)
     // Arrange
     const drain_case param = GetParam();
 
-    // [状態] - tcp_close_timeout を param.timeout_ms にする。
-    ctx.global.tcp_close_timeout.value = cplat_timespan{param.timeout_ms / 1000, (param.timeout_ms % 1000) * 1000000};
+    // [状態] - close_timeout を param.timeout_ms にする。
+    ctx.global.close_timeout.value = cplat_timespan{param.timeout_ms / 1000, (param.timeout_ms % 1000) * 1000000};
     ctx.tcp_drain_fd[0] = conn_socket;
     ctx.tcp_drain_watch[0] = watch; // [状態] - 解放した接続のソケット 20 を引き継いでいるものとする。
 
@@ -325,7 +325,7 @@ TEST_P(potrSocketIoDrainTest, drain_reads_until_end_and_closes)
     EXPECT_EQ(nullptr, ctx.tcp_drain_watch[0]);
 
     // [確認_正常系 回数=PARAM] - 閉じる処理の期限による打ち切りを記録しないこと。
-    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE));
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 
 INSTANTIATE_TEST_SUITE_P(, potrSocketIoDrainTest,

@@ -49,7 +49,6 @@
 #define TYPE_1TON_EXCLUDED_MASK \
     (POTR_CONFIG_TYPE_BIT(POTR_TYPE_MULTICAST) | POTR_CONFIG_TYPE_BIT(POTR_TYPE_BROADCAST) | \
      POTR_CONFIG_TYPE_BIT(POTR_TYPE_UNICAST_BIDIR_N1))
-#define TYPE_FEEDBACK_MASK   (POTR_CONFIG_TYPE_BIT(POTR_TYPE_MULTICAST) | POTR_CONFIG_TYPE_BIT(POTR_TYPE_BROADCAST))
 #define TYPE_RCVBUF_PCT_MASK (TYPE_UDP_MASK & ~TYPE_RAW_MASK)
 
 #define TIME_CONTROL_MASK(control) ((uint32_t)1U << (unsigned int)(control))
@@ -86,9 +85,8 @@ static const potr_internal_config_field_spec s_global_schema[] = {
     {POTR_CONFIG_GFIELD_TCP_HEALTH_TIMEOUT, 0U, "tcp_health_timeout", POTR_CONFIG_VAL_TIME, 0U, 0U,
      POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
      offsetof(potr_global_config, tcp_health_timeout), "duration or disabled"},
-    {POTR_CONFIG_GFIELD_TCP_CLOSE_TIMEOUT, 0U, "tcp_close_timeout", POTR_CONFIG_VAL_TIME, 0U, 0U,
-     POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
-     offsetof(potr_global_config, tcp_close_timeout), "non-negative duration"},
+    {POTR_CONFIG_GFIELD_CLOSE_TIMEOUT, 0U, "close_timeout", POTR_CONFIG_VAL_TIME, 0U, 0U, POTR_DEFAULT_CLOSE_TIMEOUT_MS,
+     0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, close_timeout), "non-negative duration"},
     {POTR_CONFIG_GFIELD_REORDER_TIMEOUT, 0U, "reorder_timeout", POTR_CONFIG_VAL_TIME, 0U, 0U, 0U, 0, 0, TYPE_ALL,
      POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, reorder_timeout), "non-negative duration or inherit"},
     {POTR_CONFIG_GFIELD_FC_CAPACITY, 0U, "flow_control_capacity", POTR_CONFIG_VAL_U32, 0U, POTR_CONFIG_U32_MAX, 0U, 0,
@@ -114,12 +112,6 @@ static const potr_internal_config_field_spec s_global_schema[] = {
     {POTR_CONFIG_GFIELD_FC_GRACE, 0U, "flow_control_grace", POTR_CONFIG_VAL_TIME, 0U, 0U,
      POTR_DEFAULT_FLOW_CONTROL_GRACE_MS, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
      offsetof(potr_global_config, flow_control_grace), "positive duration"},
-    {POTR_CONFIG_GFIELD_FC_FEEDBACK_PERCENT, 0U, "flow_control_feedback_percent", POTR_CONFIG_VAL_U32, 0U, 100U,
-     POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT, 0, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
-     offsetof(potr_global_config, flow_control_feedback_percent), "0..100"},
-    {POTR_CONFIG_GFIELD_FC_MONITORED_RECEIVER_COUNT, 0U, "flow_control_monitored_receiver_count", POTR_CONFIG_VAL_U32,
-     0U, POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX, POTR_DEFAULT_FLOW_CONTROL_MONITORED_RECEIVER_COUNT, 0, 0, TYPE_ALL,
-     POTR_CONFIG_AUTH_ANY, offsetof(potr_global_config, flow_control_monitored_receiver_count), "0..64"},
     {POTR_CONFIG_GFIELD_FC_RECEIVE_BUFFER_PERCENT, 0U, "flow_control_receive_buffer_percent", POTR_CONFIG_VAL_U32, 0U,
      100U, POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT, 1, 0, TYPE_ALL, POTR_CONFIG_AUTH_ANY,
      offsetof(potr_global_config, flow_control_receive_buffer_percent), "-1 or 0..100"},
@@ -206,11 +198,6 @@ static const potr_internal_config_field_spec s_service_schema[] = {
     {POTR_CONFIG_SFIELD_FC_GRACE, 0U, "flow_control_grace", POTR_CONFIG_VAL_TIME, 0U, 0U, 0U, 0, 0,
      TYPE_1TON_EXCLUDED_MASK, POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, flow_control_grace),
      "positive duration or inherit"},
-    {POTR_CONFIG_SFIELD_FC_FEEDBACK_PERCENT, 0U, "flow_control_feedback_percent", POTR_CONFIG_VAL_U32, 0U, 100U, 0U, 0,
-     0, TYPE_FEEDBACK_MASK, POTR_CONFIG_AUTH_ANY, offsetof(potr_service_def, flow_control_feedback_percent), "0..100"},
-    {POTR_CONFIG_SFIELD_FC_MONITORED_RECEIVER_COUNT, 0U, "flow_control_monitored_receiver_count", POTR_CONFIG_VAL_U32,
-     0U, POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX, 0U, 1, 0, TYPE_FEEDBACK_MASK, POTR_CONFIG_AUTH_ANY,
-     offsetof(potr_service_def, flow_control_monitored_receiver_count), "-1 or 0..64"},
     {POTR_CONFIG_SFIELD_FC_RECEIVE_BUFFER_PERCENT, 0U, "flow_control_receive_buffer_percent", POTR_CONFIG_VAL_U32, 0U,
      100U, 0U, 1, 0, TYPE_RCVBUF_PCT_MASK, POTR_CONFIG_AUTH_ANY,
      offsetof(potr_service_def, flow_control_receive_buffer_percent), "-1 or 0..100"},
@@ -262,7 +249,7 @@ const potr_internal_config_time_policy *potr_internal_config_schema_time_policy(
         POTR_CONFIG_GFIELD_UDP_HEALTH_TIMEOUT,
         POTR_CONFIG_GFIELD_TCP_HEALTH_INTERVAL,
         POTR_CONFIG_GFIELD_TCP_HEALTH_TIMEOUT,
-        POTR_CONFIG_GFIELD_TCP_CLOSE_TIMEOUT,
+        POTR_CONFIG_GFIELD_CLOSE_TIMEOUT,
         POTR_CONFIG_GFIELD_REORDER_TIMEOUT,
         POTR_CONFIG_GFIELD_FC_REQUEST_INTERVAL,
         POTR_CONFIG_GFIELD_FC_REQUEST_LIFETIME,

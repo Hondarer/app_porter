@@ -132,7 +132,7 @@ inline bool porter_test_open_connected_sender(const porter_test_close_case &para
     global.max_payload = 1400U;
     global.max_message_size = 65535U;
     global.send_queue_depth = 64U;
-    global.tcp_close_timeout = porter_test_time_setting_ms(close_timeout_ms);
+    global.close_timeout = porter_test_time_setting_ms(close_timeout_ms);
     porter_test_init_service_time_settings(service);
     service.service_id = porter_test_close_service_id;
     service.type = param.type;

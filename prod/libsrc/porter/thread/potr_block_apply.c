@@ -388,7 +388,7 @@ static int build_block_fin(const potr_context *ctx, potr_packet *packet)
     header.session_id = ctx->session_id;
     session_ts_to_hdr(&ctx->session_ts, &header.session_tv_sec, &header.session_tv_nsec);
 
-    return potr_internal_packet_build_fin(packet, &header);
+    return potr_internal_packet_build_fin(packet, &header, 0U);
 }
 
 /* 片方向の UDP の送信役で、paths のビットが立っている経路へ、閉塞を知らせる FIN を送る。 */

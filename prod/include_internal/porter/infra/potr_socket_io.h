@@ -67,19 +67,19 @@ extern "C"
     } potr_internal_tcp_frame_reader;
 
     /**
-     *  @brief          TCP close の絶対期限を公開します (未公開の場合のみ)。
+     *  @brief          サービスを閉じる絶対期限を公開します (未公開の場合のみ)。
      *  @param[in,out]  ctx セッション コンテキスト。NULL は無処理。
      *
-     *  単調時刻に TCP close の設定時間幅を加えた絶対期限を一度だけ計算して公開します。\n
+     *  単調時刻に close_timeout を加えた絶対期限を一度だけ計算して公開します。\n
      *  すでに公開済みの場合は上書きせず、各段階へ同じ期限を引き継ぎます。\n
      *  ロックを取得しません。
      *
      *  @pre            サービスを閉じるスレッドだけが呼び出します。
      */
-    extern void potr_internal_tcp_close_deadline_publish(potr_context *ctx);
+    extern void potr_internal_close_deadline_publish(potr_context *ctx);
 
     /**
-     *  @brief          TCP close の絶対期限までの残り時間を取得します。
+     *  @brief          サービスを閉じる絶対期限までの残り時間を取得します。
      *  @param[in,out]  ctx              セッション コンテキスト。NULL は不可。
      *  @param[out]     has_deadline_out 期限が公開済みなら 1、未公開なら 0。NULL 可。
      *  @param[out]     remaining_out 残り時間。未期限時は無期限、期限超過時は 0。NULL 可。
@@ -89,14 +89,27 @@ extern "C"
      *  @retval         POTR_ERR_INVALID_ARGUMENT ctx が NULL です。
      *
      *  呼び出し元は、`POTR_OK` 以外を受け取った場合に、待機または書き込みを打ち切ります。\n
-     *  期限の公開後に `POTR_OK` 以外を返す場合は、打ち切りを `tcp_close_timed_out` へ記録します。
+     *  期限の公開後に `POTR_OK` 以外を返す場合は、打ち切りを `close_timed_out` へ記録します。
      *  サービスを閉じる処理は、この記録で戻り値を `POTR_ERR_TIMEOUT` にします。
      *
      *  @par            スレッド セーフ
      *  ロックを取得しないため、どのロックを保持していても、どのスレッドからも呼び出せます。
      */
-    extern int potr_internal_tcp_close_remaining(potr_context *ctx, int *has_deadline_out,
-                                                 cplat_timespan *remaining_out);
+    extern int potr_internal_close_remaining(potr_context *ctx, int *has_deadline_out, cplat_timespan *remaining_out);
+
+    /**
+     *  @brief          サービスを閉じる絶対期限を過ぎたかを返します。
+     *  @param[in]      ctx セッション コンテキスト。NULL は不可。
+     *  @return         期限を公開済みで、過ぎている場合、または期限を判定できない場合は 1、それ以外は 0。
+     *
+     *  potr_internal_close_remaining() と違い、打ち切りを `close_timed_out` へ記録しません。\n
+     *  相手ごとの送出を途中でやめるかを調べるために使います。やめた後に、届いたことの確認が済んでいれば、
+     *  期限の超過にはしないためです。
+     *
+     *  @par            スレッド セーフ
+     *  ロックを取得しないため、どのロックを保持していても、どのスレッドからも呼び出せます。
+     */
+    extern int potr_internal_close_is_expired(const potr_context *ctx);
 
     /**
      *  @brief          指定経路の TCP 接続世代へ閉じる要求を発行します。
@@ -171,7 +184,7 @@ extern "C"
      *
      *  引き継いだソケットがない場合は、何もしません。次のいずれかの場合は、相手が閉じるのを待たずに閉じます。
      *
-     *  - 呼び出しから tcp_close_timeout が経過した場合。0 秒の場合は、1 度も読まずに閉じます。
+     *  - 呼び出しから close_timeout が経過した場合。0 秒の場合は、1 度も読まずに閉じます。
      *  - 自局の閉じる処理の期限に達した場合。
      *  - 経路を閉塞した場合、またはサービスを続けられない異常が起きた場合。
      *
@@ -199,10 +212,27 @@ extern "C"
      *  閉塞の判定も同じロックの中で行うため、閉塞の記録を加えた後に始まる送出は、すべて `POTR_ERR_BLOCKED` となります。\n
      *  `CPLAT_ERR_WOULD_BLOCK` の場合は最初の試行から 100 [ms] の絶対期限内で待機と再試行を繰り返し、
      *  期限を延長しません。短い送信は `POTR_ERR_IO` とし、残りを別データグラムとして送りません。\n
+     *  サービスを閉じる期限を過ぎた後は、送信を 1 回試み、空きがなければ待たずに `POTR_ERR_TIMEOUT` を返します。
+     *  FIN の送信には、期限の後も空きを待つ potr_internal_udp_sendto_fin() を使います。\n
      *  送信の失敗と回復は、potr_internal_udp_send_refusal_note() で診断ログに残します。
      */
     extern int potr_internal_udp_sendto(potr_context *ctx, int path_idx, const void *buf, size_t size,
                                         const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out);
+
+    /**
+     *  @brief          終了を知らせる FIN のデータグラムを送信します。
+     *  @param[in,out]  ctx        セッション コンテキスト。
+     *  @param[in]      path_idx   送信経路インデックス。
+     *  @param[in]      buf        送信データ。
+     *  @param[in]      size       送信データのバイト数。
+     *  @param[in]      endpoint   送信先エンドポイント。
+     *  @return         potr_internal_udp_sendto() と同じです。
+     *
+     *  サービスを閉じる期限を過ぎた後も、potr_internal_udp_sendto() の期限の前と同じく、
+     *  1 つのデータグラムにつき最大 100 [ms] まで送信の空きを待ちます。
+     */
+    extern int potr_internal_udp_sendto_fin(potr_context *ctx, int path_idx, const void *buf, size_t size,
+                                            const cplat_ipv4_endpoint *endpoint);
 
     /**
      *  @brief          閉塞している宛先へ、閉塞を知らせる FIN のデータグラムを送信します。

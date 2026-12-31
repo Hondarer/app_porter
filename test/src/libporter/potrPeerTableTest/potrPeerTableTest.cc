@@ -9,6 +9,7 @@
 #include <porter/porter_result.h>
 #include <porter/potr_peer_table.h>
 #include <porter/protocol/packet_seal.h>
+#include <porter/potr_delivery.h>
 #include <algorithm>
 #include <cstring>
 #include <ostream>
@@ -147,6 +148,7 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
     potr_internal_group_member member = {};
     cplat_ipv4_endpoint sender = {};
     int actual_payload = -1;
+    int actual_can_resend = -1;
     int actual_recv_payload = -1;
     ctx.peers = &peer;
     ctx.max_peers = 1;
@@ -157,12 +159,13 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
     ctx.global.max_message_size = 64U;
     member.member_id =
         2U; // [状態] - 通信種別が param.type、max_payload が 64、受信容量が 1,376 のサービスと、固定の相手を用意する。
-    // [状態] - &peer.send_window を指定した potr_internal_window_init() から、max_payload を残して POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_window_init(&peer.send_window, _, _, _))
+    // [状態] - &peer.send_window を指定した potr_internal_window_send_init() から、max_payload と can_resend を残して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_send_init(&peer.send_window, _, _, _, _))
         .WillByDefault(
-            [&](potr_internal_window *, uint32_t, uint16_t, uint16_t max_payload)
+            [&](potr_internal_window *, uint32_t, uint16_t, uint16_t max_payload, int can_resend)
             {
                 actual_payload = max_payload;
+                actual_can_resend = can_resend;
                 return POTR_OK;
             });
     // [状態] - &peer.recv_window を指定した potr_internal_window_init() から、max_payload を残して POTR_OK を返すように既定動作を設定する。
@@ -188,6 +191,8 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
     EXPECT_EQ(&peer, created); // [確認_正常系] - ピアを作れること。
     // [確認_正常系] - 送信ウィンドウの max_payload が param.expected_payload であること。
     EXPECT_EQ(param.expected_payload, actual_payload);
+    // [確認_正常系] - 控えを持つ種別だけ、再送の記録の領域を求めること。
+    EXPECT_EQ((param.expected_payload != 0) ? 1 : 0, actual_can_resend);
     // [確認_正常系] - 受信ウィンドウの max_payload が、受信容量の 1,376 であること。
     EXPECT_EQ(1376, actual_recv_payload);
 
@@ -537,4 +542,170 @@ TEST(potrPeerTableTest, freed_peer_wakes_send_thread)
 
     // Assert
     EXPECT_EQ(0, active_when_woken); // [確認_正常系] - 使用中でなくなった後に起こすこと。
+}
+
+// 届いたことを確かめていない DATA が残るピアを解放したときに、未達を 1 回記録し、閉じる処理の待機を起こすことの確認
+// potr-req: id=POTR-SERVICE-FUNC-026; uuid=9eab7eff-4b7b-4ac8-8724-32ed874e2e05
+TEST(potrPeerTableTest, freed_peer_with_unconfirmed_data_is_reported)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peers[2] = {};
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.is_multi_peer = 1;
+    ctx.n_peers = 2;
+    ctx.peers = peers;
+    ctx.max_peers = 2;
+
+    // [状態] - 番号 9 まで送り、番号 4 まで届いたことを確かめたピア 7 と、すべて届いたことを確かめたピア 8 を用意する。
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        peers[i].active = 1;
+        peers[i].peer_id = 7U + i;
+        peers[i].send_window.next_seq = 10U;
+        peers[i].delivery.confirmed_seq = (i == 0U) ? 5U : 10U;
+    }
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - すべて届いたことを確かめたピア 8 では、potr_internal_report_undelivered() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_report_undelivered(_, 8U, _, _, _)).Times(0);
+    // [Pre-Assert確認_異常系] - potr_internal_report_undelivered() が、ピア 7、相手がいなくなった理由、確かめた番号の次 5、送った番号の次 10 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_report_undelivered(&ctx, 7U, POTR_UNDELIVERED_REASON_PEER_GONE, 5U, 10U))
+        .Times(1);
+    // [Pre-Assert確認_正常系] - potr_internal_delivery_notify() が、解放のたびに 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_delivery_notify(&ctx)).Times(2);
+
+    // Act
+    potr_internal_peer_free(&ctx, &peers[0]); // [手順] - 確かめていない DATA が残るピアを解放する。
+    potr_internal_peer_free(&ctx, &peers[0]); // [手順] - 同じピアを、もう一度解放する。
+    potr_internal_peer_free(&ctx, &peers[1]); // [手順] - すべて届いたことを確かめたピアを解放する。
+
+    // Assert
+    EXPECT_EQ(0, ctx.n_peers); // [確認_正常系] - 使用中のピアがないこと。
+}
+
+// 再送をしない GROUP のピアを解放しても、未達を記録しないことの確認
+// potr-req: id=POTR-SERVICE-FUNC-026; uuid=9eab7eff-4b7b-4ac8-8724-32ed874e2e05
+TEST(potrPeerTableTest, freed_group_peer_is_not_reported)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP; // [状態] - DATA を送った GROUP のピアを用意する。
+    ctx.is_multi_peer = 1;
+    ctx.n_peers = 1;
+    peer.active = 1;
+    peer.peer_id = 7U;
+    peer.send_window.next_seq = 10U;
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - potr_internal_report_undelivered() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_report_undelivered(_, _, _, _, _)).Times(0);
+
+    // Act
+    potr_internal_peer_free(&ctx, &peer); // [手順] - ピアを解放する。
+
+    // Assert
+    EXPECT_EQ(0, peer.active); // [確認_正常系] - 使用中でなくなること。
+}
+
+// ピアへの FIN に、最初に渡せなかった番号と、送った番号の次を載せることの確認
+// potr-req: id=POTR-SERVICE-FUNC-005; uuid=b556164c-2c90-4636-b4d3-1ba8d1adfd35
+TEST(potrPeerTableTest, fin_carries_received_and_sent_sequence)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peer = {};
+    uint32_t received_next = 0U;
+    uint32_t sent_next = 0U;
+    uint16_t flags = 0U;
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.sock[0] = static_cast<cplat_socket>(9);
+    peer.active = 1;
+    peer.dest_addr[0].address = cplat_hton32(0x7F000001U);
+    peer.dest_addr[0].port = cplat_hton16(5000U);
+    peer.send_window.next_seq = 40U;
+    peer.send_has_data = 1; // [状態] - 番号 39 まで DATA を送ったピアを用意する。
+    // [状態] - potr_internal_receive_start_fin_seq() から 23 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_receive_start_fin_seq(&peer.receive_start)).WillByDefault(Return(23U));
+    int recorder_token = 0;
+    ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&recorder_token);
+    // [状態] - potr_internal_trace_point_record_send() から、送ったパケットの番号とフラグを残して戻るように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_trace_point_record_send(_, _, _, _, _, _, _, _))
+        .WillByDefault(
+            [&](potr_context *, int, const potr_packet *plain_packet, const uint8_t *, size_t,
+                const cplat_ipv4_endpoint *, int, int)
+            {
+                received_next = cplat_ntoh32(plain_packet->seq_num);
+                sent_next = cplat_ntoh32(plain_packet->ack_num);
+                flags = cplat_ntoh16(plain_packet->flags);
+            });
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_peer_send_fin(&ctx, &peer); // [手順] - ピアへ FIN を送る。
+
+    // Assert
+    EXPECT_EQ(23U, received_next); // [確認_正常系] - 受け取った番号の次が 23 であること。
+    EXPECT_EQ(40U, sent_next);     // [確認_正常系] - 送った番号の次が 40 であること。
+    // [確認_正常系] - FIN と、番号が有効であることを表すフラグが付くこと。
+    EXPECT_EQ(POTR_FLAG_FIN | POTR_FLAG_FIN_TARGET_VALID, flags & (POTR_FLAG_FIN | POTR_FLAG_FIN_TARGET_VALID));
+}
+
+// 閉じる期限を過ぎた後も、使用中のすべてのピアへ、すべての経路で FIN を送ることの確認
+// potr-req: id=POTR-SERVICE-FUNC-005; uuid=b556164c-2c90-4636-b4d3-1ba8d1adfd35
+TEST(potrPeerTableTest, fin_is_sent_to_all_peers_after_close_deadline)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    potr_context ctx = {};
+    potr_internal_peer_context peers[3] = {};
+    std::vector<const cplat_ipv4_endpoint *> destinations;
+    ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+    ctx.sock[0] = static_cast<cplat_socket>(9);
+    ctx.sock[1] = static_cast<cplat_socket>(10);
+    ctx.peers = peers;
+    ctx.max_peers = 3;
+    for (size_t i = 0U; i < 3U; i++)
+    {
+        peers[i].active = (i != 1U) ? 1 : 0;
+        for (size_t path = 0U; path < 2U; path++)
+        {
+            peers[i].dest_addr[path].address = cplat_hton32(0x7F000001U);
+            peers[i].dest_addr[path].port = cplat_hton16(5000U);
+        }
+    } // [状態] - 3 個の位置のうち 2 個を使用中とし、経路を 2 本とする。
+    // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    // [状態] - potr_internal_close_is_expired() から、期限を過ぎたことを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_close_is_expired(_)).WillByDefault(Return(1));
+    // [状態] - potr_internal_udp_sendto_fin() から、宛先を残し、送信の空きがないまま待ち終えたことを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_udp_sendto_fin(_, _, _, _, _))
+        .WillByDefault(
+            [&](potr_context *, int, const void *, size_t, const cplat_ipv4_endpoint *endpoint)
+            {
+                destinations.push_back(endpoint);
+                return POTR_ERR_TIMEOUT;
+            });
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_peer_table_send_fin(&ctx); // [手順] - 全ピアへ FIN を送る。
+
+    // Assert
+    // [確認_正常系] - 使用中の 2 個のピアへ、2 本の経路で 1 回ずつ送ること。
+    EXPECT_EQ((std::vector<const cplat_ipv4_endpoint *>{&peers[0].dest_addr[0], &peers[0].dest_addr[1],
+                                                        &peers[2].dest_addr[0], &peers[2].dest_addr[1]}),
+              destinations);
 }

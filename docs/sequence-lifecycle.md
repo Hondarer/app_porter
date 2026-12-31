@@ -86,6 +86,11 @@ sequenceDiagram
     SAPP->>+CLOSE: potr_service_close(handle)
 
     CLOSE->>CLOSE: 送信キューと、渡された再送の drain 完了待機<br>(その間も PING を続ける)
+    opt 再送を行う通信種別で、DATA を送った
+        CLOSE->>UDP: 番号付きの問い合わせ<br>(確かめるまで、間隔を延ばして繰り返す)
+        UDP->>RT: 相手の範囲の通知 (最後の DATA まで受け取った)
+        RT->>CLOSE: 受け取りを確かめたことを通知
+    end
     CLOSE->>HT: 停止シグナル、終了待機
 
     CLOSE->>UDP: FIN パケット送信<br>(全パス, DATA送信済みなら FIN_TARGET_VALID + ack_num=send_window.next_seq)
@@ -108,6 +113,8 @@ sequenceDiagram
 ```
 
 Figure: 正常終了 (送信者側)
+
+再送を行う通信種別では、送信キューの排出と受け取りの確認を、`close_timeout` の期限で打ち切ります。確認の詳細は [閉じるときの受け取りの確認](sequence-data.md#閉じるときの受け取りの確認)、戻り値は [公開 API](api.md#udp-の閉じる処理と結果) を参照してください。
 
 ### 送信者側の終了 (FIN が DATA より先に到着する場合)
 
@@ -251,7 +258,7 @@ Figure: 相手の再起動 (`unicast_bidir`)
 
 ## 開始失敗の巻き戻しと停止後の共通解放
 
-通常終了では、FIN 送信、FIN_ACK 待機、送信キュー排出と各スレッドの停止を通信方式ごとの手順で実施します。  
+通常終了では、送信キュー排出、受け取りの確認、FIN 送信、FIN_ACK 待機と各スレッドの停止を通信方式ごとの手順で実施します。  
 使用する全スレッドの終了待ちを完了してから、コンテキストの共通資源を解放します。  
 共通解放処理は通信の終了手順を引き受けません。
 

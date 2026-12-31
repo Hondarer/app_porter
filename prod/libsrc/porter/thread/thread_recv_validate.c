@@ -163,7 +163,8 @@ int thread_recv_authenticate_packet(potr_context *ctx, potr_packet *pkt, const u
         key = derived_key;
     }
 
-    if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_NACK | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL)))
+    if (!(pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_NACK | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_FLOW_CONTROL |
+                        POTR_FLAG_REJECT)))
     {
         plaintext = dummy;
         capacity = sizeof(dummy);

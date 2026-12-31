@@ -51,19 +51,20 @@
  */
 #define POTR_FLAG_DATA 0x0001U /**< データ パケット (パック コンテナー) であることを示すフラグ。常に設定される。 */
 #define POTR_FLAG_NACK \
-    0x0002U /**< 再送要求パケットであることを示すフラグ。ack_num に要求通番を格納します。ペイロードは 12 [byte] で、要求する側が相手のセッションから受け入れた最大の送出番号 (96 ビット、ネットワーク バイト オーダー)。 */
+    0x0002U /**< 再送要求パケットであることを示すフラグ。ack_num に、欠けている最初の番号を格納します。ペイロードは 44 [byte] で、要求する側が相手のセッションから受け入れた最大の送出番号 (96 ビット、ネットワーク バイト オーダー) と、欠けた番号の 256 ビットのビット列。ビット列の k 番目 (先頭のバイトの最下位ビットが 0 番目) が 1 なら、ack_num + k の番号を求めます。 */
 #define POTR_FLAG_PING \
-    0x0004U /**< ヘルス チェック パケットであることを示すフラグ。ペイロードには POTR_MAX_PATH バイトのパス受信状態 (POTR_PING_STATE_*) を格納します。 */
+    0x0004U /**< ヘルス チェック パケットであることを示すフラグ。seq_num に次に使う番号、再送を行う UDP の通信種別では ack_num に送出する側の window_size を格納します。ペイロードには POTR_MAX_PATH バイトのパス受信状態 (POTR_PING_STATE_*) を格納します。 */
 #define POTR_FLAG_REJECT \
-    0x0008U /**< 再送不能通知パケットであることを示すフラグ。ack_num に再送不能な通番を格納します。 */
+    0x0008U /**< 再送不能通知パケットであることを示すフラグ。ack_num に再送不能な番号を格納します。ペイロードは 20 [byte] で、再送を求めた相手のセッション識別子。 */
 #define POTR_FLAG_FIN \
-    0x0010U /**< 正常終了通知パケットであることを示すフラグ。送信者が potr_service_close 時に送出し、受信者は即座に DISCONNECTED へ遷移します。ペイロードなし。 */
+    0x0010U /**< 正常終了通知パケットであることを示すフラグ。送信者が potr_service_close 時に送出し、受信者は即座に DISCONNECTED へ遷移します。unicast_bidir と unicast_bidir_n1 では、seq_num に次に受け取る番号 (途中のデータを利用者へ渡せなかったことがあれば、最初に渡せなかった番号) を格納します。ペイロードなし。 */
 #define POTR_FLAG_ENCRYPTED \
     0x0020U /**< AES-256-GCM 認証タグが付与されていることを示す外側パケット フラグ。\n
                                        *   POTR_FLAG_DATA と組み合わせる場合: [ヘッダー][暗号文: packed_size B][GCM 認証タグ: 16B]。\n
                                        *   POTR_FLAG_PING と組み合わせる場合: [ヘッダー][暗号文: POTR_MAX_PATH B][GCM 認証タグ: 16B]。\n
-                                       *   POTR_FLAG_NACK と組み合わせる場合: [ヘッダー][暗号文: 12B][GCM 認証タグ: 16B]。\n
-                                       *   その他 (REJECT/FIN/FIN_ACK): ペイロードなし (平文 0B) の GCM 認証タグのみ (16B)。\n
+                                       *   POTR_FLAG_NACK と組み合わせる場合: [ヘッダー][暗号文: 44B][GCM 認証タグ: 16B]。\n
+                                       *   POTR_FLAG_REJECT と組み合わせる場合: [ヘッダー][暗号文: 20B][GCM 認証タグ: 16B]。\n
+                                       *   その他 (FIN/FIN_ACK): ペイロードなし (平文 0B) の GCM 認証タグのみ (16B)。\n
                                        *   いずれの場合も 96 [byte] のヘッダー全体が AAD として認証されます。\n
                                        *   Nonce (12B) = session_id (4B NBO) + tx_counter (8B NBO)。\n
                                        *   経路ごとの複製、再送と制御パケットも送出ごとに送出番号を採番します。 */
@@ -78,9 +79,9 @@
 #define POTR_FLAG_KEY \
     0x0400U /**< 一対多通信のグループ鍵を配布するパケット。受信者の証明書を検証した後、受信者用の鍵でグループ鍵を暗号化して送ります。 */
 #define POTR_FLAG_FLOW_CONTROL \
-    0x0800U /**< フロー制御パケット。送出する側自身のセッション識別子を使い、seq_num と ack_num は 0。状態が抑制の要求 (1) と解除 (2) の場合、ペイロードは 6 [byte] で、1 [byte] の状態 (POTR_FLOW_CONTROL_STATE_*)、4 [byte] の送出上限 (ネットワーク バイト オーダー)、1 [byte] の理由 (POTR_FLOW_CONTROL_REASON_*)。状態が上限なし (5) の場合、ペイロードは 5 [byte] で、1 [byte] の状態と 4 [byte] の 0。状態が問い合わせ (4) の場合、ペイロードは 1 [byte] の状態のみ。状態が監視対象の一覧 (3) の場合は、multicast と broadcast の送信者が自身のセッション識別子で送り、ペイロードは 1 [byte] の状態、1 [byte] の台数、台数分の 20 [byte] の受信者のセッション識別子。暗号化有効時は、同じ向きの受信報告または PING と同じ方式で保護します。 */
+    0x0800U /**< フロー制御パケット。送出する側自身のセッション識別子を使います。状態が抑制の要求 (1) と解除 (2) の場合、ペイロードは 6 [byte] で、1 [byte] の状態 (POTR_FLOW_CONTROL_STATE_*)、4 [byte] の送出上限 (ネットワーク バイト オーダー)、1 [byte] の理由 (POTR_FLOW_CONTROL_REASON_*)。再送を行う UDP の通信種別では、送出上限を載せる場合、seq_num は次に受け取る番号、ack_num は受け取り始めの番号。状態が上限なし (5) の場合、TCP だけが使い、ペイロードは 5 [byte] で、1 [byte] の状態と 4 [byte] の 0。状態が問い合わせ (4) の場合、seq_num は次に使う番号、ack_num は送出する側の window_size。ペイロードは 1 [byte] の状態のみで、multicast と broadcast では、その後に 1 [byte] の受信者の数と、受信者の数だけの 20 [byte] のセッション識別子が続きます。ここに示した場合を除き、seq_num と ack_num は 0。暗号化有効時は、同じ向きの受信報告または PING と同じ方式で保護します。 */
 #define POTR_FLAG_SEND_LIMIT \
-    0x1000U /**< DATA パケットの ack_num に送出上限を載せていることを示すフラグ。unicast_bidir と unicast_bidir_n1 で送出上限を使う側が設定します。未設定時の DATA の ack_num は 0 で、受信時は無視します。 */
+    0x1000U /**< DATA パケットの ack_num に送出上限を載せていることを示すフラグ。unicast_bidir と unicast_bidir_n1 で送出上限を使う側が設定します。未設定時の DATA の ack_num は、再送を行う UDP の通信種別では送出する側の window_size、それ以外では 0 です。 */
 #define POTR_FLAG_KEY_ACK \
     0x2000U /**< グループ鍵を受け取ったことを知らせるパケット。一対多の受信者が、受け取った鍵の番号を、送信者との個別の鍵で暗号化して返します。 */
 
@@ -113,7 +114,7 @@
  *  @ingroup        POTR_PROTOCOL
  *  @{
  */
-#define POTR_PROTOCOL_VERSION         7U      /**< 現行の porter ワイヤー プロトコル バージョン。 */
+#define POTR_PROTOCOL_VERSION         8U      /**< 現行の porter ワイヤー プロトコル バージョン。 */
 #define POTR_TIME_STATE_TX_UTC_VALID  0x0001U /**< 送出 UTC 時刻が有効です。 */
 #define POTR_TIME_STATE_ELAPSED_VALID 0x0002U /**< セッション開始からの経過時間が有効です。 */
 /** @} */
@@ -126,7 +127,7 @@
  *  @ingroup        POTR_DEFAULT
  *  @{
  */
-#define POTR_DEFAULT_WINDOW_SIZE  64U   /**< デフォルト ウィンドウ サイズ (パケット数)。 */
+#define POTR_DEFAULT_WINDOW_SIZE  256U /**< デフォルト ウィンドウ サイズ (パケット数)。 */
 #define POTR_DEFAULT_MAX_PAYLOAD  1376U /**< デフォルト最大ペイロード長 [byte]。 */
 #define POTR_DEFAULT_TTL          1U    /**< デフォルト マルチキャスト TTL。 */
 #define POTR_DEFAULT_PACK_WAIT_MS 0U    /**< デフォルト パッキング待ち時間 [ms]。時間幅 0 は即時送信。 */
@@ -142,8 +143,8 @@
     10000U /**< TCP 通信種別に適用する既定ヘルス チェック送信間隔 [ms]。無効は POTR_TIME_CONTROL_DISABLED で指定します。 */
 #define POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS \
     31000U /**< TCP 通信種別に適用する既定ヘルス チェック タイムアウト [ms]。無効は POTR_TIME_CONTROL_DISABLED で指定します。 */
-#define POTR_DEFAULT_TCP_CLOSE_TIMEOUT_MS \
-    5000U /**< TCP 通信種別に適用する close 完了待機タイムアウト [ms]。時間幅 0 は各待機を即座に打ち切ります。 */
+#define POTR_DEFAULT_CLOSE_TIMEOUT_MS \
+    5000U /**< TCP と、再送を行う UDP の通信種別に適用する close 完了待機タイムアウト [ms]。時間幅 0 は各待機を即座に打ち切ります。 */
 #define POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS \
     10U /**< RAW の通信種別で reorder_timeout を省略した場合に、欠番を待つ時間 [ms]。ほかの通信種別は待ちません。 */
 #define POTR_TCP_FIRST_PKT_TIMEOUT_SCALE \
@@ -274,12 +275,10 @@ typedef enum potr_flow_control_state
 {
     POTR_FLOW_CONTROL_STATE_SUPPRESS = 1, /**< フロー制御パケットの状態: 抑制の要求。 */
     POTR_FLOW_CONTROL_STATE_RESUME = 2,   /**< フロー制御パケットの状態: 解除。 */
-    POTR_FLOW_CONTROL_STATE_MONITOR =
-        3, /**< フロー制御パケットの状態: 監視対象の一覧。multicast と broadcast の送信者が受信者へ送ります。 */
     POTR_FLOW_CONTROL_STATE_QUERY =
         4, /**< フロー制御パケットの状態: 問い合わせ。送信側が受信側へ、現在の状態と送出上限の送出を求めます。 */
     POTR_FLOW_CONTROL_STATE_UNLIMITED =
-        5 /**< フロー制御パケットの状態: 上限なし。送出上限を使わない受信側が送信側へ知らせます。 */
+        5 /**< フロー制御パケットの状態: 上限なし。TCP で、送出上限を使わない受信側が送信側へ知らせます。 */
 } potr_flow_control_state;
 static_assert(sizeof(potr_flow_control_state) == sizeof(int), "potr_flow_control_state must be int-sized");
 
@@ -289,13 +288,13 @@ static_assert(sizeof(potr_flow_control_state) == sizeof(int), "potr_flow_control
  */
 #define POTR_FLOW_CONTROL_REASON_CAPACITY 0x01U /**< 抑制の理由: 容量。通知キューの占有量に基づく抑制です。 */
 #define POTR_FLOW_CONTROL_REASON_TRACE    0x02U /**< 抑制の理由: 通信記録。未出力の記録の量に基づく抑制です。 */
+#define POTR_FLOW_CONTROL_REASON_SKIPPED \
+    0x08U /**< いまの送信者のセッションで、途中のデータを利用者へ渡せなかったことがあることを示す印。再送を行う UDP の通信種別だけが使います。抑制の理由ではありません。 */
 #define POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT \
     0x80U /**< 送出上限を運ばないことを示す印。送出上限の欄は 0 です。送信側は、保持している送出上限を変えません。 */
 
-#define POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX \
-    64U /**< multicast と broadcast の送信者が監視する受信者の台数の上限。flow_control_monitored_receiver_count の検査上限です。 */
 #define POTR_FLOW_CONTROL_DISABLED \
-    0xFFFFFFFFU /**< 「無効」を表す専用の値。サービス定義の flow_control_capacity、flow_control_monitored_receiver_count と、グローバル設定とサービス定義の flow_control_excluded_receiver_count、flow_control_excluded_receiver_percent、flow_control_receive_buffer_percent、udp_receive_buffer_size に指定できます。設定ファイルでは -1 と記載します。 */
+    0xFFFFFFFFU /**< 「無効」を表す専用の値。サービス定義の flow_control_capacity と、グローバル設定とサービス定義の flow_control_excluded_receiver_count、flow_control_excluded_receiver_percent、flow_control_receive_buffer_percent、udp_receive_buffer_size に指定できます。設定ファイルでは -1 と記載します。 */
 #define POTR_DEFAULT_FLOW_CONTROL_CAPACITY 0U /**< 通知キューの容量のデフォルト [byte]。0 = フロー制御は無効。 */
 #define POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT    80U   /**< 抑制を要求するしきい値のデフォルト [%]。 */
 #define POTR_DEFAULT_FLOW_CONTROL_RESUME_PERCENT      50U   /**< 解除するしきい値のデフォルト [%]。 */
@@ -306,10 +305,6 @@ static_assert(sizeof(potr_flow_control_state) == sizeof(int), "potr_flow_control
 #define POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT \
     10U /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限のデフォルト [%]。 */
 #define POTR_DEFAULT_FLOW_CONTROL_GRACE_MS 200U /**< 遅い相手が全体を止めてよい猶予時間のデフォルト [ms]。 */
-#define POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT \
-    5U /**< multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの数の予算のデフォルト (DATA 100 パケットあたりの数)。 */
-#define POTR_DEFAULT_FLOW_CONTROL_MONITORED_RECEIVER_COUNT \
-    4U /**< multicast と broadcast の送信側が監視する受信者の台数の下限のデフォルト [台]。受信者が 4 台以下の構成では、OS の受信バッファーの大きさによらず、全員を監視します。 */
 #define POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT \
     100U /**< OS の受信バッファーの大きさのうち、受信バッファーの幅の計算に使う割合のデフォルト [%]。 */
 /** @} */

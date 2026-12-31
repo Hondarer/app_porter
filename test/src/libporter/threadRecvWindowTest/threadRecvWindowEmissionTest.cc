@@ -46,10 +46,11 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
     potr_internal_packet_session_hdr identity = {};
     potr_packet ping = {};
     // [状態確認] - DATA の次の通番を持つ PING を作成できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 1, health, sizeof(health)));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 1, 256U, health, sizeof(health)));
     potr_packet reject = {};
+    uint8_t reject_payload[POTR_REJECT_PAYLOAD_SIZE] = {};
     // [状態確認] - 通番 5 を再送できないことを伝える REJECT を構築できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_reject(&reject, &identity, 5));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_reject(&reject, &identity, 5, reject_payload, &identity));
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [&](cplat_monotonic_time *out)
@@ -120,9 +121,10 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
         EXPECT_EQ(0, packet.elapsed_sec); // [確認_正常系 回数=8] - packet.elapsed_sec が 0 であること。
         EXPECT_EQ(expected_elapsed_nsec[i], packet.elapsed_nsec); // [確認_正常系 回数=8] - 経過時間を取得し直すこと。
         const uint32_t expected_seq_num = (i < 4) ? 1U : 0U;
-        const uint32_t expected_ack_num = (i < 4) ? 0U : 5U;
+        const uint32_t expected_ack_num = (i < 4) ? 256U : 5U;
         EXPECT_EQ(expected_seq_num, packet.seq_num); // [確認_正常系 回数=8] - PING の next_seq を保持すること。
-        EXPECT_EQ(expected_ack_num, packet.ack_num); // [確認_正常系 回数=8] - REJECT の通番を保持すること。
+        // [確認_正常系 回数=8] - PING の window_size と、REJECT の通番を保持すること。
+        EXPECT_EQ(expected_ack_num, packet.ack_num);
     }
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
@@ -171,11 +173,12 @@ TEST(threadRecvWindowEmissionTest, selected_reject_and_all_control_paths)
     potr_packet fin = {};
     potr_internal_packet_session_hdr identity = {};
     // [状態確認] - PING を構築できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 0, nullptr, 0));
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&fin, &identity)); // [状態確認] - FIN を構築できること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 0, 256U, nullptr, 0));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&fin, &identity, 0U)); // [状態確認] - FIN を構築できること。
     potr_packet reject = {};
+    uint8_t reject_payload[POTR_REJECT_PAYLOAD_SIZE] = {};
     // [状態確認] - REJECT を構築できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_reject(&reject, &identity, 99));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_reject(&reject, &identity, 99, reject_payload, &identity));
     // Pre-Assert
     // [Pre-Assert確認_正常系] - REJECT 1 経路、PING と FIN 各 2 経路の計 5 回送ること。
     // [Pre-Assert手順] - 種別ごとの送出経路を記録する。

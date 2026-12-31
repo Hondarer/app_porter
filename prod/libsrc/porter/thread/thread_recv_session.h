@@ -41,9 +41,43 @@
  *                  結合済みの長さ、断片数、圧縮フラグを 0 に戻します。
  *                  既知の組と完全に一致する場合は受理して継続し、旧入力を破棄する場合と同様に
  *                  これらの 3 項目を保持します。
+ *                  再送を行う UDP では、採用した後の最初の DATA か PING で、受け取り始める番号を記録し、
+ *                  フロー制御へ伝えます。N:1 でピアを作る処理と証明書認証の完了のように、セッションを直接
+ *                  設定した場合も、既知の組と一致する最初の DATA か PING で記録し、受信ウィンドウをその通番から始めます。
+ *                  記録した場合は、相手の window_size を不明に戻します。続けて、受けたパケットの値を反映してください。
  *                  呼び出し側は同一スロットへの並行更新を避けてください。
  */
 int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt);
+
+/**
+ *  @brief          通知キューへ入れ終えた DATA の、次に受け取る番号を記録します。
+ *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
+ *  @param[in]      next_seq        次に受け取る番号。
+ *  @note           再送を行う UDP 以外では何もしません。相手は、この番号の手前までが届いたものとして扱います。
+ *                  N:1 では peers_mutex 保護下で呼び出してください。
+ */
+void thread_recv_session_advance_receive(thread_recv_slot *slot, uint32_t next_seq);
+
+/**
+ *  @brief          受け取った番号のデータを、利用者へ渡せずに捨てたことを記録し、相手へ知らせます。
+ *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
+ *  @param[in]      lost_seq        捨てたデータの番号。分割したメッセージでは、先頭の断片が載っていた DATA の番号。
+ *  @param[in]      reason          診断出力に載せる理由。NULL は許可しません。
+ *  @note           再送を行う UDP 以外では何もしません。
+ *                  次に受け取る番号を進める前に呼んでください。相手が、捨てたデータを届いたものとして扱わないためです。
+ *                  診断出力は、送信者のセッションごとに、初めて記録したときだけ行います。
+ *                  N:1 では peers_mutex 保護下で呼び出してください。
+ */
+void thread_recv_session_note_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason);
+
+/**
+ *  @brief          受信の状態を作り直すために、結合中の断片を捨てます。
+ *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
+ *  @note           再送を行う UDP では、同じ送信者のセッションの断片を捨てたことを記録します。
+ *                  相手へは、次にセッションを採用したときに知らせます。
+ *                  N:1 では peers_mutex 保護下で呼び出してください。
+ */
+void thread_recv_session_discard_fragments(thread_recv_slot *slot);
 
 /**
  * @brief 1 経路の PING 受信状態を更新します。

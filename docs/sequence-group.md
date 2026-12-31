@@ -351,7 +351,7 @@ sequenceDiagram
 
     Note over A,B: 通信中
 
-    A->>B: PING (ack_num=0, seq_num=N)
+    A->>B: PING (seq_num=N)
     Note over B: アプリケーションが停止<br>(パケットが一切到着しなくなる)
     Note over A: health_timeout 経過<br>last_recv_ts が更新されない<br>thread_recv_health_check_service() → DISCONNECTED
     Note over A: POTR_EVENT_DISCONNECTED 発火

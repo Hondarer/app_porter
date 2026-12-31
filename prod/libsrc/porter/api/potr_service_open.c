@@ -31,6 +31,7 @@
 #include <porter/protocol/window.h>
 #include <porter/potr_block.h>
 #include <porter/potr_context.h>
+#include <porter/potr_delivery.h>
 #include <porter/potr_handle.h>
 #include <porter/potr_notify.h>
 #include <porter/potr_path_event.h>
@@ -215,8 +216,9 @@ static int alloc_context_buffers(potr_context *ctx)
 {
     int result;
 
-    result = potr_internal_window_init(&ctx->send_window, 0, ctx->global.window_size,
-                                       potr_internal_send_history_payload(ctx));
+    result = potr_internal_window_send_init(&ctx->send_window, 0, ctx->global.window_size,
+                                            potr_internal_send_history_payload(ctx),
+                                            is_reliable_udp_type(ctx->service.type));
     if (result != POTR_OK)
     {
         return result;
@@ -224,6 +226,14 @@ static int alloc_context_buffers(potr_context *ctx)
 
     /* cplat の同期資源生成 API は詳細原因を提供しないため UNKNOWN へ変換する。 */
     if (cplat_local_lock_create(&ctx->send_window_mutex) != CPLAT_OK)
+    {
+        return POTR_ERR_UNKNOWN;
+    }
+
+    potr_internal_delivery_init(&ctx->delivery, ctx->send_window.next_seq);
+
+    if (is_reliable_udp_type(ctx->service.type) && (cplat_local_lock_create(&ctx->delivery_mutex) != CPLAT_OK ||
+                                                    cplat_condvar_create(&ctx->delivery_cv) != CPLAT_OK))
     {
         return POTR_ERR_UNKNOWN;
     }
@@ -708,13 +718,13 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                "potr_service_open: service_id=%" PRId64 " type=%d window=%u max_payload=%u"
                " max_message_size=%u send_queue_depth=%u"
-               " health_interval=%ums health_timeout=%ums tcp_close_timeout=%ums",
+               " health_interval=%ums health_timeout=%ums close_timeout=%ums",
                ctx->service.service_id, (int)ctx->service.type, (unsigned)ctx->global.window_size,
                (unsigned)ctx->global.max_payload, (unsigned)ctx->global.max_message_size,
                (unsigned)ctx->global.send_queue_depth,
                (unsigned)potr_internal_time_setting_to_milliseconds(ctx->health_interval),
                (unsigned)potr_internal_time_setting_to_milliseconds(ctx->health_timeout),
-               (unsigned)potr_internal_time_setting_to_milliseconds(ctx->global.tcp_close_timeout));
+               (unsigned)potr_internal_time_setting_to_milliseconds(ctx->global.close_timeout));
 
     result = api_open_paths_by_type(ctx, role);
     if (result != POTR_OK)

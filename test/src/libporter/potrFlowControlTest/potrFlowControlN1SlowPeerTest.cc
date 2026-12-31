@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <algorithm>
 #include <cassert>
 using namespace testing;
 static cplat_timespan flow_test_timespan_from_ms(int64_t milliseconds)
@@ -83,16 +84,6 @@ static uint64_t flow_test_timespan_to_ms(cplat_timespan span)
     assert(ret == CPLAT_OK);
     (void)ret;
     return (uint64_t)milliseconds;
-}
-
-static cplat_timespan flow_test_timespan_from_units(uint64_t units)
-{
-    int64_t nanoseconds = (int64_t)(units * UINT64_C(1000000) / UINT64_C(9));
-    cplat_timespan span = {0, 0};
-    int ret = cplat_timespan_from_nanoseconds(nanoseconds, &span);
-    assert(ret == CPLAT_OK);
-    (void)ret;
-    return span;
 }
 
 static int64_t flow_test_timespan_to_nanoseconds(cplat_timespan span)
@@ -360,7 +351,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, stopping_peers_exceeding_limit_suppresses_
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
 
-// 止める状態が解けると積算が経過時間 ÷ 9 で減り、0 に戻った時点で妨げの記録が消え、再度の妨げで記録し直されることの確認
+// 止める状態が解けると積算が経過時間と同じ速さで減り、0 に戻った時点で妨げの記録が消え、再度の妨げで記録し直されることの確認
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.SetUp]
 TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_at_zero)
 {
@@ -376,16 +367,16 @@ TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_
     // Pre-Assert
     // Act
     now = flow_test_monotonic_from_ms(1100U);
-    (void)collect_slow(slow_peers, slow_accum, &next_check); // 100 [ms] 積算 (900 単位)
+    (void)collect_slow(slow_peers, slow_accum, &next_check); // 100 [ms] 積算
     set_peer_stopping(p1, false);
     (void)collect_slow(slow_peers, slow_accum,
                        &next_check); // [手順] - 時刻 1100 で解除を判定し、次の区間から減算する。
-    now = flow_test_monotonic_from_ms(1550U);
-    (void)collect_slow(slow_peers, slow_accum, &next_check); // 450 [ms] 減算 -> 450 単位 (50 [ms] 相当)
+    now = flow_test_monotonic_from_ms(1150U);
+    (void)collect_slow(slow_peers, slow_accum, &next_check); // 50 [ms] 減算 -> 残り 50 [ms]
     cplat_timespan mid_accum = p1->flow_stall_accum;
     int mid_blocking = p1->flow_blocking;
-    now = flow_test_monotonic_from_ms(2000U);
-    (void)collect_slow(slow_peers, slow_accum, &next_check); // さらに 450 [ms] 減算 -> 0 単位で妨げ記録消去
+    now = flow_test_monotonic_from_ms(1200U);
+    (void)collect_slow(slow_peers, slow_accum, &next_check); // さらに 50 [ms] 減算 -> 0 で妨げ記録消去
     cplat_timespan cleared_accum = p1->flow_stall_accum;
     int cleared_blocking = p1->flow_blocking;
     int32_t blocking_peers_after_clear = cplat_atomic_load_i32(&ctx.flow_blocking_peers, CPLAT_MEMORY_ORDER_ACQUIRE);
@@ -401,11 +392,11 @@ TEST_F(potrFlowControlN1SlowPeerTest, recovery_decays_accum_and_clears_blocking_
     size_t count_after_remark = collect_slow(slow_peers, slow_accum, &next_check);
 
     // Assert
-    // [確認_正常系] - 450 [ms] 回復後に積算が 450 単位相当であること。
-    EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(450U)),
+    // [確認_正常系] - 50 [ms] 回復後に積算が 50 [ms] であること。
+    EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_ms(50)),
               flow_test_timespan_to_nanoseconds(mid_accum));
     EXPECT_EQ(1, mid_blocking); // [確認_正常系] - 積算が残っている間は妨げの記録が維持されること。
-    // [確認_正常系] - 合計 900 [ms] 回復後に積算が 0 に戻ること。
+    // [確認_正常系] - 合計 100 [ms] 回復後に積算が 0 に戻ること。
     EXPECT_EQ(0, flow_test_timespan_to_nanoseconds(cleared_accum));
     EXPECT_EQ(0, cleared_blocking);           // [確認_正常系] - 積算が 0 に戻った時点で妨げの記録が消えること。
     EXPECT_EQ(0, blocking_peers_after_clear); // [確認_正常系] - flow_blocking_peers が 0 に戻ること。
@@ -520,7 +511,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, short_stops_accumulate_on_release_and_all_
         (void)collect_slow(slow_peers, slow_accum, &next_check);
         cycle_accum[cycle] = p1->flow_stall_accum;
     }
-    // 全体が遅い間 (同時停止 2 > 上限 1) は既存の積算 (1700 単位) を加算も減算もせず据え置く。
+    // 全体が遅い間 (同時停止 2 > 上限 1) は既存の積算 (100 [ms]) を加算も減算もせず据え置く。
     set_peer_stopping(p1, true);
     set_peer_stopping(p2, true);
     now = flow_test_monotonic_from_ms(1300U);
@@ -528,23 +519,23 @@ TEST_F(potrFlowControlN1SlowPeerTest, short_stops_accumulate_on_release_and_all_
     now = flow_test_monotonic_from_ms(1600U);
     size_t count_all_slow = collect_slow(slow_peers, slow_accum, &next_check);
     cplat_timespan accum_all_slow = p1->flow_stall_accum;
-    // ピア 20 が回復し単独停止に戻った後、残り 100 単位 (12 [ms]) で猶予時間 (1800 単位) に達する。
+    // ピア 20 が回復し単独停止に戻った後、残り 100 [ms] で猶予時間 (200 [ms]) に達する。
     set_peer_stopping(p2, false);
     now = flow_test_monotonic_from_ms(1600U);
     (void)collect_slow(slow_peers, slow_accum, &next_check);
-    now = flow_test_monotonic_from_ms(1612U);
+    now = flow_test_monotonic_from_ms(1700U);
     size_t count_at_grace = collect_slow(slow_peers, slow_accum, &next_check);
     // [手順] - 解除後の判定での停止区間加算を 5 周期確認し、全体停止による据え置き後に単独停止で猶予時間へ到達させる。
     // Assert
     for (size_t cycle = 0U; cycle < 5U; cycle++)
     {
-        // [確認_正常系] - 解除で起きた判定でも直前の 40 [ms] を加算し、1 周期で 340 単位相当ずつ増えること。(確認 5 回)
-        EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units((cycle + 1U) * (40U * 9U - 20U))),
+        // [確認_正常系] - 解除で起きた判定でも直前の 40 [ms] を加算し、1 周期で 20 [ms] ずつ増えること。(確認 5 回)
+        EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_ms((int64_t)(cycle + 1U) * (40 - 20))),
                   flow_test_timespan_to_nanoseconds(cycle_accum[cycle]));
     }
     EXPECT_EQ(0U, count_all_slow); // [確認_正常系] - 全体が遅い間は切断対象にならないこと。
     // [確認_正常系] - 全体が遅い間は既存の積算を据え置くこと。
-    EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_units(1700U)),
+    EXPECT_EQ(flow_test_timespan_to_nanoseconds(flow_test_timespan_from_ms(100)),
               flow_test_timespan_to_nanoseconds(accum_all_slow));
     ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 単独停止へ戻った後に残りの積算で切断対象になること。
     EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
@@ -961,5 +952,53 @@ TEST_F(potrFlowControlN1SlowPeerTest, request_including_capacity_accumulates_and
     EXPECT_EQ(0U, count_before);   // [確認_正常系] - 猶予時間未満では切断対象が 0 件であること。
     ASSERT_EQ(1U, count_at_grace); // [確認_正常系] - 猶予時間に達した時点で切断対象が 1 件になること。
     EXPECT_EQ(10U, slow_peers[0]); // [確認_正常系] - 切断対象がピア 10 であること。
+}
+// [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]
+
+// 一定の周期で止まるピアが、待つ割合が 50% を超えると切断対象になり、50% 以下では切断対象にならないことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-029; uuid=1a04327b-6e31-4d63-92d7-1c2b1c73edca
+// [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.SetUp]
+TEST_F(potrFlowControlN1SlowPeerTest, stopping_ratio_over_half_disconnects_and_under_half_does_not)
+{
+    // Arrange
+    const uint64_t stop_ms[3] = {60U, 50U, 40U};
+    size_t disconnect_cycle[3] = {};
+    int64_t max_accum_ms[3] = {};
+    std::vector<potr_peer_id> slow_peers;
+    std::vector<cplat_timespan> slow_accum;
+    potr_internal_optional_monotonic_time next_check = potr_internal_optional_monotonic_time_none();
+    add_peer(3, 90U);
+    add_peer(4, 91U);
+    // [状態] - 止まらないピア 2 個と、100 [ms] のうち 60、50、40 [ms] 止まるピアを順に用意する。猶予時間は 200 [ms]。
+    // Pre-Assert
+    // Act
+    for (size_t i = 0U; i < 3U; i++)
+    {
+        const potr_peer_id peer_id = (potr_peer_id)(10U + i);
+        potr_internal_peer_context *peer = add_peer(0, peer_id);
+        const cplat_monotonic_time base = flow_test_monotonic_from_ms(1000U + (uint64_t)i * 100000U);
+        for (size_t cycle = 0U; cycle < 200U && disconnect_cycle[i] == 0U; cycle++)
+        {
+            now = flow_test_monotonic_add_ms(base, (int64_t)(cycle * 100U));
+            set_peer_stopping(peer, true);
+            potr_internal_flow_control_peer_mark_blocking(&ctx, peer_id, now);
+            size_t collected = collect_slow(slow_peers, slow_accum, &next_check);
+            now = flow_test_monotonic_add_ms(base, (int64_t)(cycle * 100U + stop_ms[i]));
+            collected += collect_slow(slow_peers, slow_accum, &next_check);
+            max_accum_ms[i] = std::max(max_accum_ms[i], (int64_t)flow_test_timespan_to_ms(peer->flow_stall_accum));
+            set_peer_stopping(peer, false);
+            collected += collect_slow(slow_peers, slow_accum, &next_check);
+            disconnect_cycle[i] = (collected != 0U) ? cycle + 1U : 0U;
+        }
+        release_peer(peer);
+    }
+    // [手順] - 止まる区間と止まらない区間を最大 200 周期繰り返し、区間の境で切断対象を収集する。
+    // Assert
+    // [確認_正常系] - 60% では、1 周期に 20 [ms] ずつ積算が増え、8 周期目の 7 × 20 + 60 = 200 [ms] で切断対象になること。
+    EXPECT_EQ(8U, disconnect_cycle[0]);
+    EXPECT_EQ(0U, disconnect_cycle[1]); // [確認_正常系] - 50% では、200 周期の間に切断対象にならないこと。
+    EXPECT_EQ(0U, disconnect_cycle[2]); // [確認_正常系] - 40% では、200 周期の間に切断対象にならないこと。
+    EXPECT_EQ(50, max_accum_ms[1]);     // [確認_正常系] - 50% では、積算が 1 回の停止時間の 50 [ms] を超えないこと。
+    EXPECT_EQ(40, max_accum_ms[2]);     // [確認_正常系] - 40% では、積算が 1 回の停止時間の 40 [ms] を超えないこと。
 }
 // [サブ手順参照 名前=potrFlowControlN1SlowPeerTest.TearDown]

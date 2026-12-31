@@ -76,7 +76,6 @@ class certificateGroupKeyRenewalTest : public Test
         ctx->health_timeout.value = cplat_timespan{kHealthTimeoutSec, 0};
         ctx->group_key_renew_interval.control = POTR_TIME_CONTROL_DISABLED;
         ctx->flow_control_config.request_lifetime = cplat_timespan{60, 0};
-        ctx->flow_control_config.monitored_receiver_count = 2U;
         ctx->group_keys.current.number = 1U;
         potr_internal_tx_session_init(&ctx->tx_session);
 
@@ -126,15 +125,12 @@ class certificateGroupKeyRenewalTest : public Test
         ASSERT_NE(nullptr, receiver);                        // [状態確認] - 受信者の領域を確保できること。
         ASSERT_EQ(CPLAT_OK, cplat_monotonic_time_now(&now)); // [状態確認] - 単調時刻を取得できること。
 
-        // [状態] - 鍵を確立し、送出上限 send_limit を知らせた、監視対象の受信者を加える。
+        // [状態] - 鍵を確立し、送出上限 send_limit を知らせた受信者を加える。
         receiver->session_id = session_id;
         receiver->active = 1;
         receiver->last_report_at = now;
         receiver->flow_last_packet_at = now;
         receiver->flow_limit_received_at = now;
-        receiver->flow_monitored = 1;
-        receiver->flow_margin_known = 1;
-        receiver->flow_report_max_allowance = 42U;
         receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | static_cast<uint64_t>(send_limit);
         receiver->certificate.session = fakeSession(session_id);
         receiver->certificate.established = 1;
@@ -164,11 +160,12 @@ class certificateGroupKeyRenewalTest : public Test
     {
         cplat_monotonic_time now = {};
         size_t tracked = 0U;
+        uint32_t allowance = 0U;
         potr_internal_optional_monotonic_time until = potr_internal_optional_monotonic_time_none();
 
         (void)cplat_monotonic_time_now(&now);
 
-        return potr_internal_receiver_flow_suppressed(ctx, now, kReachedLimit, &tracked, &until);
+        return potr_internal_receiver_flow_suppressed(ctx, now, kReachedLimit, &tracked, &until, &allowance);
     }
 
     /** ロックを取って調べた条件が真になるまで、最長で 10 秒待ちます。 */
@@ -288,8 +285,11 @@ TEST_P(certificateGroupKeyReleaseTest, released_receiver_does_not_stop_sending)
     // [確認_正常系 回数=PARAM] - 残る受信者が、活動中のままであること。
     EXPECT_EQ(1, Find(kStayingSession)->active);
 
-    // [確認_正常系 回数=PARAM] - 残る受信者が、監視対象のままであること。
-    EXPECT_EQ(1, Find(kStayingSession)->flow_monitored);
+    // [確認_正常系 回数=PARAM] - 外された受信者の送出上限を捨てること。
+    EXPECT_EQ(0U, Find(kLeavingSession)->flow_send_limit);
+
+    // [確認_正常系 回数=PARAM] - 残る受信者の送出上限を保持したままであること。
+    EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | UINT64_C(1000), Find(kStayingSession)->flow_send_limit);
 }
 // [サブ手順参照 名前=certificateGroupKeyRenewalTest.TearDown 回数=PARAM]
 
@@ -361,6 +361,74 @@ TEST_F(certificateGroupKeyRenewalTest, receiver_released_by_forged_acknowledgeme
     EXPECT_EQ(1, Find(kStayingSession)->active);    // [確認_正常系] - 残る受信者が、活動中のままであること。
 }
 // [サブ手順参照 名前=certificateGroupKeyRenewalTest.TearDown]
+
+class certificateGroupKeyRestartTest : public certificateGroupKeyRenewalTest, public WithParamInterface<potr_type>
+{
+};
+
+// 送出上限に達した受信者が鍵の確立をやり直し、失敗しても、残りの受信者への送信が止まらないことの確認
+// potr-req: id=POTR-SECURITY-FUNC-017; uuid=51aa870b-c12e-43ab-967f-038b0c618785
+TEST_P(certificateGroupKeyRestartTest, failed_restart_does_not_stop_sending)
+{
+    // Arrange
+    // [サブ手順参照 名前=certificateGroupKeyRenewalTest.SetUp 回数=PARAM]
+    uint8_t client_hello[64] = {};
+    const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
+    const cplat_ipv4_endpoint sender = {};
+    ctx->service.type = GetParam(); // [状態] - 通信種別を、multicast または broadcast とする。
+
+    // [サブ手順参照 名前=certificateGroupKeyRenewalTest.AddReceiver 回数=PARAM]
+    // [状態確認] - AddReceiver() で致命的な失敗がないこと。
+    ASSERT_NO_FATAL_FAILURE(AddReceiver(kLeavingSession, kReachedLimit));
+
+    // [サブ手順参照 名前=certificateGroupKeyRenewalTest.AddReceiver 回数=PARAM]
+    // [状態確認] - AddReceiver() で致命的な失敗がないこと。
+    ASSERT_NO_FATAL_FAILURE(AddReceiver(kStayingSession, 1000U));
+    potr_internal_receiver *restarted = Find(kLeavingSession);
+
+    /* DTLS のレコードの種別 22 (ハンドシェイク) と、メッセージの種別 1 (ClientHello)。epoch は 0 のままとする。 */
+    client_hello[0] = 22U;
+    client_hello[13] = 1U;
+    potr_packet packet = {};
+    packet.service_id = 42;
+    packet.session_id = kLeavingSession;
+    packet.flags = POTR_FLAG_HANDSHAKE;
+    packet.payload = client_hello;
+    packet.payload_size = sizeof(client_hello); // [状態] - 送出上限に達した受信者からの ClientHello を用意する。
+
+    // [状態] - potr_internal_auth_session_create() から新しい認証セッションを返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
+        .WillByDefault(DoAll(SetArgPointee<3>(fakeSession(3U)), Return(POTR_OK)));
+
+    // [状態] - potr_internal_auth_session_receive() から、認証の失敗として POTR_ERR_PROTOCOL を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_auth_session_receive(fakeSession(3U), _, _, _))
+        .WillByDefault(Return(POTR_ERR_PROTOCOL));
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - 待っている送信スレッドを起こす potr_internal_send_queue_wake_flow() が 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx->send_queue)).Times(1);
+
+    // Act
+    const int suppressed_before = IsSuppressed();
+
+    // [手順] - 受信者の ClientHello を受信し、鍵の確立をやり直させて、失敗させる。
+    (void)potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
+    const int suppressed_after = IsSuppressed();
+
+    // Assert
+    EXPECT_EQ(1, suppressed_before);             // [確認_正常系 回数=PARAM] - 受信の前は、送出上限で送出を止めること。
+    EXPECT_EQ(1, restarted->certificate.failed); // [確認_異常系 回数=PARAM] - 鍵の確立のやり直しに失敗していること。
+    EXPECT_EQ(0, suppressed_after);              // [確認_異常系 回数=PARAM] - 失敗した後も、送出を止めないこと。
+    EXPECT_EQ(0U, restarted->flow_send_limit);   // [確認_異常系 回数=PARAM] - やり直した受信者の送出上限を捨てること。
+    EXPECT_EQ(1, Find(kStayingSession)->active); // [確認_正常系 回数=PARAM] - 残る受信者が、活動中のままであること。
+}
+// [サブ手順参照 名前=certificateGroupKeyRenewalTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(Types, certificateGroupKeyRestartTest, Values(POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST),
+                         [](const TestParamInfo<potr_type> &param_info)
+                         {
+                             return std::string((param_info.param == POTR_TYPE_MULTICAST) ? "multicast" : "broadcast");
+                         });
 
 class certificateGroupKeyRetryTest : public certificateGroupKeyRenewalTest, public WithParamInterface<FailureCase>
 {

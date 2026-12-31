@@ -101,5 +101,7 @@ TEST(porterSendRecvFaultTestBlockDiscardTest, blocked_sender_discards_unsent_and
     EXPECT_EQ(0U, retained.size());                 // [確認_正常系] - "first" の DATA を再送しないこと。
     EXPECT_EQ(POTR_OK, after_ret);                  // [確認_正常系] - after_ret が POTR_OK であること。
     EXPECT_NE(0U, after.size());                    // [確認_正常系] - "after" の DATA が届くこと。
-    EXPECT_EQ(POTR_OK, potr_service_close(sender)); // [確認_正常系] - sender を閉じる戻り値が POTR_OK であること。
+
+    // [確認_異常系] - "queued" を捨てたため、sender を閉じる戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, potr_service_close(sender));
 }

@@ -107,7 +107,7 @@ class porter_test_tcp_multipath : public testing::Test
         if (encrypted)
         {
             static const uint8_t label[21] = {'p', 'o', 'r', 't', 'e', 'r', '-', 'p', 's', 'k', '-',
-                                              's', 'e', 's', 's', 'i', 'o', 'n', '-', 'v', '7'};
+                                              's', 'e', 's', 's', 'i', 'o', 'n', '-', 'v', '8'};
             uint8_t info[78] = {};
             uint8_t nonce[POTR_CRYPTO_NONCE_SIZE] = {};
             uint8_t psk[POTR_CRYPTO_KEY_SIZE] = {};
@@ -230,6 +230,7 @@ class porter_test_tcp_multipath : public testing::Test
     {
         potr_global_config global = {};
         porter_test_init_global_time_settings(global);
+        global.close_timeout = porter_test_time_setting_ms(0U); /* 相手を演じる側は FIN に応答しないため、待たない。 */
         global.window_size = 16;
         global.max_payload = 512;
         global.max_message_size = 8192;
@@ -243,7 +244,7 @@ class porter_test_tcp_multipath : public testing::Test
         {
             service.type = POTR_TYPE_TCP_BIDIR;
 
-            /* tcp_close_timeout の値が 0 かつ相手 FIN 未受理のため、FIN_ACK 待機は POTR_ERR_TIMEOUT となる。 */
+            /* close_timeout の値が 0 かつ相手 FIN 未受理のため、FIN_ACK 待機は POTR_ERR_TIMEOUT となる。 */
             s_expected_close_ret = POTR_ERR_TIMEOUT;
         }
 

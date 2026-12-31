@@ -106,7 +106,7 @@ private:
         uint8_t health[POTR_MAX_PATH] = {};
         uint8_t wire[POTR_PACKET_HEADER_SIZE + POTR_MAX_PATH + POTR_CRYPTO_TAG_SIZE] = {};
         size_t size = sizeof(wire);
-        int ret = potr_internal_packet_build_ping(&ping, &identity, 0, health, sizeof(health));
+        int ret = potr_internal_packet_build_ping(&ping, &identity, 0, 0U, health, sizeof(health));
         if (ret == POTR_OK)
         {
             ret = potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &ping, wire, &size);

@@ -21,6 +21,7 @@
 #include <cstring>
 #include <ostream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -667,3 +668,272 @@ INSTANTIATE_TEST_SUITE_P(
            DroppedDataParam{"tcp_callback_queue_full", POTR_TYPE_TCP, 1, 0U, 100U, 0, 1, 1},
            DroppedDataParam{"udp_too_large", POTR_TYPE_UNICAST, 1, 0U, 513U, 1, 0, 0}),
     [](const TestParamInfo<DroppedDataParam> &param_info) { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 受信スロットへ渡すエレメント 1 個と、そのときの状態です。 */
+struct LostDataStep
+{
+    uint32_t seq;          /**< エレメントを載せた DATA の番号。 */
+    uint16_t flags;        /**< エレメントのフラグ。 */
+    uint16_t payload_size; /**< エレメントの長さ。max_message_size は 512 である。 */
+    int is_alive;          /**< 論理接続が成立している場合は 1。 */
+    int is_admitted;       /**< 通知キューの容量に収まる場合は 1。 */
+    int fatal_error;       /**< サービスを続けられない異常の結果コード。 */
+};
+
+/** 再送を行う UDP で、データを利用者へ渡せずに捨てる経路ごとの、期待する記録です。 */
+struct LostDataParam
+{
+    const char *name;
+    std::vector<LostDataStep> steps;
+    int expected_marks;    /**< 記録する回数。 */
+    uint32_t expected_seq; /**< 記録する番号。 */
+    const char *reason;    /**< 記録する理由。 */
+};
+
+void PrintTo(const LostDataParam &, std::ostream *);
+void PrintTo(const LostDataParam &p, std::ostream *os)
+{
+    *os << "name: " << p.name << ", steps: " << p.steps.size() << ", expected_marks: " << p.expected_marks
+        << ", expected_seq: " << p.expected_seq << ", reason: " << p.reason;
+}
+
+} // namespace
+
+class threadRecvSlotLostDataTest : public TestWithParam<std::tuple<potr_type, LostDataParam>>
+{
+};
+
+// 再送を行う UDP で、受け取ったデータを利用者へ渡せずに捨てた場合だけ、メッセージの先頭の番号を記録することの確認
+TEST_P(threadRecvSlotLostDataTest, lost_data_is_recorded_with_first_fragment_number)
+{
+    // Arrange
+    const potr_type type = std::get<0>(GetParam());
+    const LostDataParam &param = std::get<1>(GetParam());
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const std::vector<uint8_t> input(1000U, 0x43U);
+    std::vector<uint8_t> frag_buf(512U);
+    std::vector<uint8_t> expand_buf(512U);
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    int is_admitted = 1;
+    ctx.service.service_id = 1;
+    ctx.service.type = type; // [状態] - 通信種別を、再送を行う UDP の 1 つにする。
+    ctx.global.max_message_size = 512U;
+    ctx.frag_buf = frag_buf.data();
+    ctx.recv_compress_buf = expand_buf.data();
+    ctx.compress_buf_size = expand_buf.size();
+    ctx.callback = dummy_callback;
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    // [状態] - potr_internal_flow_control_admit() から is_admitted に応じた結果を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _))
+        .WillByDefault([&is_admitted](potr_context *, potr_peer_id, uint32_t, const cplat_utc_time *, size_t)
+                       { return (is_admitted != 0) ? POTR_OK : POTR_ERR_FULL; });
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - thread_recv_session_note_lost_data() が param.expected_seq と param.reason を指定して param.expected_marks 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_session_note_lost_data(&slot, param.expected_seq, StrEq(param.reason)))
+        .Times(param.expected_marks);
+
+    // Act
+    for (const LostDataStep &step : param.steps)
+    {
+        potr_packet elem = {};
+
+        cplat_atomic_store_i32(&ctx.health_alive, step.is_alive, CPLAT_MEMORY_ORDER_RELEASE);
+        cplat_atomic_store_i32(&ctx.fatal_error, step.fatal_error, CPLAT_MEMORY_ORDER_RELEASE);
+        is_admitted = step.is_admitted;
+        slot.packet_seq = step.seq;
+        slot.packet_expanded_size = 0U;
+        slot.packet_has_fragment = 0;
+        elem.payload = input.data();
+        elem.payload_size = step.payload_size;
+        elem.flags = step.flags;
+        // [手順] - param.steps の順に、エレメントを受信スロットへ渡す。
+        thread_recv_slot_deliver_payload_elem(&slot, &elem);
+    }
+
+    // Assert
+    // [確認_正常系 回数=PARAM] - TCP だけで使う捨てた記録が 0 のままであること。
+    EXPECT_EQ(0, ctx.tcp_recv_data_dropped);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Losses, threadRecvSlotLostDataTest,
+    Combine(
+        Values(POTR_TYPE_UNICAST, POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST, POTR_TYPE_UNICAST_BIDIR,
+               POTR_TYPE_UNICAST_BIDIR_N1),
+        Values(LostDataParam{"delivered", {{10U, 0U, 100U, 1, 1, POTR_OK}}, 0, 10U, ""},
+               LostDataParam{"not_connected", {{10U, 0U, 100U, 0, 1, POTR_OK}}, 1, 10U, "not_connected"},
+               LostDataParam{"not_connected_during_reassembly",
+                             {{10U, kFirst, 100U, 1, 1, POTR_OK}, {11U, kLast, 100U, 0, 1, POTR_OK}},
+                             1,
+                             10U,
+                             "not_connected"},
+               LostDataParam{"continuation_after_first_message",
+                             {{9U, 0U, 100U, 1, 1, POTR_OK},
+                              {10U, kMiddle, 100U, 1, 1, POTR_OK},
+                              {11U, kLast, 100U, 1, 1, POTR_OK}},
+                             0,
+                             10U,
+                             ""},
+               LostDataParam{
+                   "rest_not_sent", {{10U, kFirst, 100U, 1, 1, POTR_OK}, {11U, 0U, 100U, 1, 1, POTR_OK}}, 0, 10U, ""},
+               LostDataParam{"single_too_large", {{10U, 0U, 513U, 1, 1, POTR_OK}}, 1, 10U, "message_too_large"},
+               LostDataParam{"middle_too_large",
+                             {{10U, kFirst, 500U, 1, 1, POTR_OK},
+                              {11U, kMiddle, 500U, 1, 1, POTR_OK},
+                              {12U, kLast, 500U, 1, 1, POTR_OK}},
+                             1,
+                             10U,
+                             "message_too_large"},
+               LostDataParam{"last_too_large",
+                             {{10U, kFirst, 500U, 1, 1, POTR_OK}, {11U, kLast, 13U, 1, 1, POTR_OK}},
+                             1,
+                             10U,
+                             "message_too_large"},
+               LostDataParam{"single_decompress_failed",
+                             {{10U, POTR_FLAG_COMPRESSED, 100U, 1, 1, POTR_OK}},
+                             1,
+                             10U,
+                             "decompress_failed"},
+               LostDataParam{"fragments_decompress_failed",
+                             {{10U, static_cast<uint16_t>(kFirst | POTR_FLAG_COMPRESSED), 100U, 1, 1, POTR_OK},
+                              {11U, kLast, 100U, 1, 1, POTR_OK}},
+                             1,
+                             10U,
+                             "decompress_failed"},
+               LostDataParam{
+                   "notification_failed", {{10U, 0U, 100U, 1, 1, POTR_ERR_OUT_OF_MEMORY}}, 1, 10U, "fatal_error"},
+               LostDataParam{"capacity_exceeded_by_current_packet", {{10U, 0U, 100U, 1, 0, POTR_OK}}, 0, 10U, ""},
+               LostDataParam{"capacity_exceeded_by_fragments",
+                             {{10U, kFirst, 100U, 1, 1, POTR_OK}, {11U, kLast, 100U, 1, 0, POTR_OK}},
+                             1,
+                             10U,
+                             "capacity"})),
+    [](const TestParamInfo<std::tuple<potr_type, LostDataParam>> &param_info)
+    {
+        return std::string(std::get<1>(param_info.param).name) + "_type" +
+               std::to_string(static_cast<int>(std::get<0>(param_info.param)));
+    });
+
+namespace
+{
+
+/** 分割したメッセージの途中から受け取り始めた場合に、渡せなかったと記録するかの組です。 */
+struct JoinedParam
+{
+    const char *name;
+    potr_type type;
+    int expected_marks; /**< 記録する回数。 */
+};
+
+void PrintTo(const JoinedParam &, std::ostream *);
+void PrintTo(const JoinedParam &p, std::ostream *os)
+{
+    *os << p.name << ", expected_marks: " << p.expected_marks;
+}
+
+} // namespace
+
+class threadRecvSlotJoinedTest : public TestWithParam<JoinedParam>
+{
+};
+
+// 分割したメッセージの途中から受け取り始めると、1 対 1 の種別だけが、最初の続きの番号を 1 回記録することの確認
+// potr-req: id=POTR-DELIVERY-FUNC-006; uuid=5dc200a9-d1ba-413e-8dea-f9f343c24b5d
+TEST_P(threadRecvSlotJoinedTest, only_first_element_after_start_is_recorded)
+{
+    // Arrange
+    const JoinedParam &param = GetParam();
+    const uint16_t flags[] = {kMiddle, kLast, 0U, kLast};
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    const std::vector<uint8_t> input(100U, 0x43U);
+    std::vector<uint8_t> frag_buf(512U);
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    ctx.service.type = param.type; // [状態] - 通信種別を param.type にする。
+    ctx.global.max_message_size = 512U;
+    ctx.frag_buf = frag_buf.data();
+    ctx.callback = dummy_callback;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot_init_ctx(&slot, &ctx); // [状態] - 接続中で、まだ要素を受け取っていないスロットを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系 回数=PARAM] - 最初の続きの番号 10 を、param.expected_marks 回記録すること。
+    EXPECT_CALL(mock_porter, thread_recv_session_note_lost_data(&slot, 10U, StrEq("first_fragment_missing")))
+        .Times(param.expected_marks);
+    // [Pre-Assert確認_正常系 回数=PARAM] - 続きの後に届いた、分割していないメッセージだけを通知すること。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, 100U)).Times(1);
+
+    // Act
+    for (uint32_t i = 0U; i < 4U; i++)
+    {
+        potr_packet elem = {};
+
+        slot.packet_seq = 10U + i;
+        slot.packet_expanded_size = 0U;
+        slot.packet_has_fragment = 0;
+        elem.payload = input.data();
+        elem.payload_size = static_cast<uint16_t>(input.size());
+        elem.flags = flags[i];
+        // [手順] - 番号 10 から、途中の断片、最後の断片、分割していないメッセージ、先頭のない断片の順に渡す。
+        thread_recv_slot_deliver_payload_elem(&slot, &elem);
+    }
+
+    // Assert
+    EXPECT_EQ(0U, ctx.frag_buf_size); // [確認_正常系 回数=PARAM] - 結合中の断片が残らないこと。
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types, threadRecvSlotJoinedTest,
+    Values(JoinedParam{"unicast", POTR_TYPE_UNICAST, 1}, JoinedParam{"multicast", POTR_TYPE_MULTICAST, 0},
+           JoinedParam{"broadcast", POTR_TYPE_BROADCAST, 0}, JoinedParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 1},
+           JoinedParam{"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1, 1},
+           JoinedParam{"unicast_raw", POTR_TYPE_UNICAST_RAW, 0}),
+    [](const TestParamInfo<JoinedParam> &param_info) { return std::string(param_info.param.name); });
+
+// 接続していない間に続きを捨てた後は、結合中だった断片を次の続きとつながないことの確認
+TEST(threadRecvSlotTest, fragments_are_not_joined_across_disconnected_gap)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    NiceMock<Mock_porter> mock_porter;
+    uint8_t data[] = {'a', 'b', 'c'};
+    uint8_t buffer[8] = {};
+    potr_context ctx = {};
+    thread_recv_slot slot = {};
+    potr_packet elem = {};
+    ctx.service.type = POTR_TYPE_UNICAST;
+    ctx.frag_buf = buffer;
+    ctx.global.max_message_size = sizeof(buffer);
+    ctx.callback = dummy_callback;
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    thread_recv_slot_init_ctx(&slot, &ctx);
+    // [状態] - 接続中のスロットと、3 個に分割したメッセージを用意する。
+
+    // Pre-Assert
+    // [Pre-Assert確認_異常系] - 欠けたメッセージを利用者へ渡さないこと。
+    EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, POTR_EVENT_DATA, _, _)).Times(0);
+
+    // Act
+    elem.payload = &data[0];
+    elem.payload_size = 1U;
+    elem.flags = kFirst;
+    thread_recv_slot_deliver_payload_elem(&slot, &elem); // [手順] - 接続中に、先頭の断片を渡す。
+    cplat_atomic_store_i32(&ctx.health_alive, 0, CPLAT_MEMORY_ORDER_RELEASE);
+    elem.payload = &data[1];
+    elem.flags = kMiddle;
+    thread_recv_slot_deliver_payload_elem(&slot, &elem); // [手順] - 切断中に、途中の断片を渡す。
+    cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
+    elem.payload = &data[2];
+    elem.flags = kLast;
+    thread_recv_slot_deliver_payload_elem(&slot, &elem); // [手順] - 接続を戻し、最後の断片を渡す。
+
+    // Assert
+    EXPECT_EQ(0U, ctx.frag_buf_size); // [確認_正常系] - 結合中の断片が残らないこと。
+}

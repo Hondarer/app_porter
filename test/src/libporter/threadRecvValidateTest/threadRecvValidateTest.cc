@@ -278,6 +278,7 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
     int suppressed[3] = {};
     size_t tracked = 0U;
+    uint32_t allowance = 0U;
     potr_internal_optional_monotonic_time until = potr_internal_optional_monotonic_time_none();
     ctx.recv_crypto_buf = plaintext;
     ctx.recv_payload_capacity = sizeof(plaintext);
@@ -288,7 +289,6 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
     ctx.certificate_mutex = reinterpret_cast<cplat_local_lock *>(&certificate_lock);
     ctx.callback_mutex = reinterpret_cast<cplat_local_lock *>(&callback_lock);
     ctx.flow_control_config.request_lifetime = cplat_timespan{60, 0};
-    ctx.flow_control_config.monitored_receiver_count = 2U;
 
     for (uint32_t i = 0U; i < 2U; i++)
     {
@@ -297,9 +297,6 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
         receivers[i].last_report_at = now;
         receivers[i].flow_last_packet_at = now;
         receivers[i].flow_limit_received_at = now;
-        receivers[i].flow_monitored = 1;
-        receivers[i].flow_margin_known = 1;
-        receivers[i].flow_report_max_allowance = 42U;
         receivers[i].flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | ((i == 0U) ? 10U : 1000U);
         receivers[i].certificate.established = 1;
         potr_internal_auth_failure_init(&receivers[i].certificate.auth_failures, 2U);
@@ -338,7 +335,7 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
     EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue)).Times(1);
 
     // Act
-    suppressed[0] = potr_internal_receiver_flow_suppressed(&ctx, now, 10U, &tracked, &until);
+    suppressed[0] = potr_internal_receiver_flow_suppressed(&ctx, now, 10U, &tracked, &until, &allowance);
 
     for (int i = 1; i <= 2; i++)
     {
@@ -351,7 +348,7 @@ TEST_P(threadRecvValidateReleaseTest, receiver_released_by_failures_does_not_sto
 
         // [手順] - セッション 1 を名乗る、認証に合格しない受信報告を、2 回検査する。
         (void)thread_recv_authenticate_packet(&ctx, &packet, header, "test", -1);
-        suppressed[i] = potr_internal_receiver_flow_suppressed(&ctx, now, 10U, &tracked, &until);
+        suppressed[i] = potr_internal_receiver_flow_suppressed(&ctx, now, 10U, &tracked, &until, &allowance);
     }
 
     // Assert

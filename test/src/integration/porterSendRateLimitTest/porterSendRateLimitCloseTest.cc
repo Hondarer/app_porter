@@ -124,6 +124,8 @@ TEST_P(porterSendRateLimitCloseTest, close_delivers_queued_messages_beyond_healt
     // [状態] - PING を 50 [ms] ごとに送り、3 秒の間届かなければ切断と判定するものとする。
     global.udp_health_interval = porter_test_time_setting_ms(50U);
     global.udp_health_timeout = porter_test_time_setting_ms(3000U);
+    // [状態] - 閉じる期限を、送り終えるまでの約 6 秒より長い 30 秒とする。
+    global.close_timeout = porter_test_time_setting_ms(30000U);
     sender_service.service_id = 7405;
     sender_service.type = POTR_TYPE_UNICAST_BIDIR;
     sender_service.dst_port = ports[1];
@@ -249,7 +251,7 @@ TEST_P(porterSendRateLimitTcpCloseTest, waiting_time_is_included_in_close_timeou
     global.tcp_health_interval = porter_test_time_setting_ms(50U);
     global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
     // [状態] - 閉じる期限を param.close_timeout_ms とする。
-    global.tcp_close_timeout = porter_test_time_setting_ms(param.close_timeout_ms);
+    global.close_timeout = porter_test_time_setting_ms(param.close_timeout_ms);
     service.service_id = 7409;
     service.type = POTR_TYPE_TCP_BIDIR;
     service.dst_port = ports[0];

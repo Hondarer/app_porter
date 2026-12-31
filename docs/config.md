@@ -15,7 +15,7 @@ porter は JSONC 形式のテキスト ファイルでサービスを定義し�
 {
   // 全サービス共通の設定
   "global": {
-    "window_size": 64,
+    "window_size": 256,
   },
   "services": {
     // キーはサービス ID の十進文字列
@@ -72,7 +72,7 @@ Table: global オブジェクトの設定項目一覧
 
 | キー | 型 | 値域 | 既定値 | 説明 |
 |---|---|---|---|---|
-| `window_size` | uint16 | 2〜256 | 64 | スライディング ウィンドウ サイズ (パケット数) |
+| `window_size` | uint16 | 2〜256 | 256 | スライディング ウィンドウ サイズ (パケット数)。[window_size の影響](#window_size-の影響) を参照してください |
 | `max_payload` | uint16 | 64〜65,411 | 1,376 | 1 パケットで送るペイロードの上限バイト数 |
 | `max_message_size` | uint32 | `max_payload` 以上 (4,294,967,294 以下) | 65,535 | 1 件のメッセージの最大長 (バイト)。送信できる長さと、受信して利用側へ渡す長さの両方の上限。推奨する最小値は 1,376 |
 | `send_queue_depth` | uint32 | 2〜4,294,967,294 | 1,024 | 非同期送信キューの最大エントリ数 |
@@ -80,8 +80,8 @@ Table: global オブジェクトの設定項目一覧
 | `udp_health_timeout` | 時間幅文字列 | 正値または `disabled` | `10s` | UDP 通信種別の受信タイムアウト。`disabled` で無効化します。再送をする通信種別では、[再送を待つ期限](protocol.md#再送を待つ期限) にも使います |
 | `group_key_renew_interval` | 時間幅文字列 | 正値または `disabled` | `3600s` | 証明書方式の一対多の送信者がグループ鍵を替える周期。`disabled` で周期の処理を止めます ([グループ鍵を替える周期](#グループ鍵を替える周期)) |
 | `tcp_health_interval` | 時間幅文字列 | 正値または `disabled` | `10s` | TCP 通信種別の定周期 PING 送信間隔。`disabled` で無効化します |
-| `tcp_health_timeout` | 時間幅文字列 | 正値または `disabled`。有限値は RECEIVER 初回先読み用の 3 倍が時間幅の値域内 | `31s` | TCP 通信種別の PING 応答待機タイムアウト。RECEIVER の初回先読みは 3 倍を使用します |
-| `tcp_close_timeout` | 時間幅文字列 | 0 以上の有限値 | `5s` | TCP 通信種別の close 全体の最大待機時間。受付済み API の通信待機の回収、送信キューの排出、FIN の送信、FIN_ACK の待機で 1 つの絶対期限を共有します。期限を過ぎると、残りを破棄し、`potr_service_close()` は `POTR_ERR_TIMEOUT` を、待っているブロッキング送信は `POTR_ERR_CANCELED` を返します。`0s` は各待機を即座に打ち切ります。相手の FIN に FIN_ACK を返した後、[相手が閉じるのを待つ時間](fin-ordering.md#tcp-fin_ack-を返した側は相手が閉じるまで読んでから閉じる) の上限にも使います。この待機が期限を過ぎても、エラーにはなりません |
+| `tcp_health_timeout` | 時間幅文字列 | 正値または `disabled`。有限値は RECEIVER 初回先読み用の 3 倍が時間幅の値域内 | `31s` | TCP 通信種別で、相手の PING が届かない場合に切断するまでの時間。RECEIVER の初回先読みは 3 倍を使用します |
+| `close_timeout` | 時間幅文字列 | 0 以上の有限値 | `5s` | `potr_service_close()` が、残りの DATA を送り、受け取りを確かめるまで待つ時間の上限。再送を行う UDP の通信種別と TCP で使います。RAW モードでは使いません。[閉じる処理の期限](#閉じる処理の期限) を参照してください |
 | `reorder_timeout` | 時間幅文字列 | 0 以上の有限値または `inherit` | 種別ごと (RAW モードは `10ms`、ほかは `0s`) | 追い越されたパケットを待つ時間。値を指定した場合は、全種別でその値を使います。`inherit` は省略と同じです |
 | `flow_control_capacity` | uint32 | 0〜4,294,967,294 (0 は無効) | 0 | 受信側の通知キュー容量 (バイト)。`global` では `-1` 指定不可。0 以外では余裕が `max_message_size` 以上必要 |
 | `flow_control_suppress_percent` | uint32 | 0〜100 (0 は既定値) | 80 | 受信側が抑制を要求するしきい値 (%) |
@@ -91,8 +91,6 @@ Table: global オブジェクトの設定項目一覧
 | `flow_control_excluded_receiver_count` | uint32 | `-1`、0〜4,294,967,294 (0 は既定値) | 1 | 除外・切断する受信者 / ピア数の上限 (台)。`-1` で台数上限を無効化 |
 | `flow_control_excluded_receiver_percent` | uint32 | `-1`、0〜100 (0 は既定値) | 10 | 除外・切断する受信者 / ピア数の上限 (%)。`-1` で割合上限を無効化 |
 | `flow_control_grace` | 時間幅文字列 | 正の有限値 | `200ms` | 遅い相手が全体を止めてよい猶予時間 |
-| `flow_control_feedback_percent` | uint32 | 0〜100 (0 は既定値) | 5 | 監視対象から受けるフロー制御パケット数の予算 (DATA 100 パケットあたり) |
-| `flow_control_monitored_receiver_count` | uint32 | 0〜64 (0 は下限なし) | 4 | 監視対象として選ぶ受信者数の下限。`global` では `-1` 指定不可 |
 | `flow_control_receive_buffer_percent` | uint32 | `-1`、0〜100 (0 は既定値) | 100 | OS 受信バッファーに基づく送出上限の割合 (%)。`-1` で無効化 |
 | `udp_receive_buffer_size` | uint32 | `-1`、0〜4,294,967,294 (0 は既定値) | 4,194,304 | UDP ソケットへ要求する受信バッファーの大きさ (バイト)。`-1` で要求しない |
 | `send_rate_limit` | uint64 | 0〜1,000,000,000,000 (0 は制限しない) | 0 | 送信の速度の上限 (ビット毎秒)。`global` では `-1` 指定不可。RAW モードでは使わない |
@@ -100,17 +98,56 @@ Table: global オブジェクトの設定項目一覧
 
 ### window_size の影響
 
-ウィンドウ サイズは再送可能な過去パケット数の上限です。  
-送信側ウィンドウが満杯になると最古エントリが evict (削除) されます。  
-evict 済みの通番を受信者が NACK で要求した場合、REJECT を返します。
+ウィンドウ サイズは、再送できる過去のパケット数の上限です。送信側が、受け取りを待たずに一度に送ってよい数の上限にもなります。
 
-通信の安定性を高めるには、往復遅延時間と送信レートに応じてウィンドウ サイズを調整してください。
+送ってよい数は、「両端の `window_size` の小さいほう − 1」、受信側の [受信バッファーの幅](#os-の受信バッファーに基づく送出上限)、容量 (`flow_control_capacity`) による数のうち、最も小さいものです。送信側のウィンドウに残っている DATA だけが受け取り待ちになるため、失われた DATA を再送できます。両端の `window_size` は、同じ値でなくても構いません。
 
-既定値 (`window_size` = 64、`max_payload` = 1,376) では、送信と受信の保持領域として、セッションごとに約 190 KB (64 ビット環境で 189,696 byte) を確保します。`unicast_bidir_n1` のサーバーは、接続するピアごとに同じ領域を確保します。  
-RAW モード (`unicast_raw_group` を含む) は再送しないため、送信の保持領域を確保しません。受信の保持領域だけを確保し、大きさは上の約半分です。
+1 個の相手へ送れる速さの上限は、「送ってよい数 ÷ 往復の時間」です。送ってよい数が 255 の場合、往復 10 ミリ秒で約 25,500 件/秒、50 ミリ秒で約 5,100 件/秒です (1 パケットに 1 件を載せる場合の計算値)。往復の時間が長い回線で速さが必要な場合は、`window_size` を小さくしないでください。
 
-受信の保持領域は、相手が 1,376 バイトで送出しても受け取れるように、`max_payload` と 1,376 バイトの大きいほうで確保します。`max_payload` を 1,376 バイトより小さくしても、受信の保持領域は減りません (`window_size` が 64 の場合、セッションごとに 94,848 byte)。  
-接続する相手が多い構成での見積もりは、[サイジング](sizing.md#受信の保持領域) を参照してください。
+Table: `window_size` と保持領域の大きさ (計算値、64 ビット環境、`max_payload` が 1,376 以下)
+
+| 構成 | 64 | 256 (既定) |
+|---|---:|---:|
+| 1 つの通信 (送信と受信) | 189,696 バイト | 758,784 バイト |
+| 1 つの通信 (受信だけ。RAW モードを含む) | 94,848 バイト | 379,392 バイト |
+| 1,024 個の相手を受け持つ `unicast_bidir_n1` のサーバー | 約 194 MB | 約 777 MB |
+| 1,024 個の相手を受け持つ `unicast_raw_group` | 約 97 MB | 約 388 MB |
+
+- `unicast_bidir_n1` のサーバーは、接続するピアごとに、送信と受信の領域を確保します。
+- RAW モード (`unicast_raw_group` を含む) は再送しないため、送信の保持領域を確保しません。
+- 受信の保持領域は、相手が 1,376 バイトで送出しても受け取れるように、`max_payload` と 1,376 バイトの大きいほうで確保します。`max_payload` を 1,376 バイトより小さくしても、受信の保持領域は減りません。
+- この表は、データを残す領域の大きさです。再送を行う通信種別では、このほかに、再送を管理する領域として、1 つの送信ウィンドウにつき `window_size × 72` バイト (既定で 18,432 バイト) を確保します。1,024 個の相手を受け持つ `unicast_bidir_n1` のサーバーでは約 19 MB です。
+- 接続する相手が多い構成では、`window_size` を小さくすると、メモリを抑えられます。見積もりは、[サイジング](sizing.md#受信の保持領域) を参照してください。
+
+### 閉じる処理の期限
+
+`close_timeout` は、`potr_service_close()` を呼んだ時点から数える、1 つの期限です。再送を行う UDP の通信種別 (`unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1`) と TCP で使います。
+
+- 受け付け済みの関数が戻るのを待つ時間、送信待ちの DATA を送る時間、受け取りを確かめる時間を、すべて含みます。TCP では、FIN の送信と FIN_ACK の待機も含みます。
+- 期限を過ぎると、残りを破棄し、`potr_service_close()` は `POTR_ERR_TIMEOUT` を返します。残りを待っていたブロッキング送信は `POTR_ERR_CANCELED` を返します。
+- `0s` では待ちません。UDP では、送った DATA を確かめていなければ `POTR_ERR_TIMEOUT` を返します。1 件も送っていなければ `POTR_OK` を返します。TCP では、各待機を即座に打ち切ります。
+- 通信記録の書き出しを待つ時間 (最長 2 秒) は、期限に含みません。
+- TCP では、相手の FIN に FIN_ACK を返した後、[相手が閉じるのを待つ時間](fin-ordering.md#tcp-fin_ack-を返した側は相手が閉じるまで読んでから閉じる) の上限にも使います。この待機が期限を過ぎても、エラーにはなりません。
+- RAW モードでは使いません。RAW モードは、受信側に合わせて待つことがなく、残りをそのまま送り切るためです。
+
+次の使い方では、既定の 5 秒の間に送り切れないことがあります。`close_timeout` を長くしてください。
+
+- [送信の速さ](#送信の速さの制限) を約 2.4 Mbps 未満に制限し、最大長のパケットで送信待ちが満杯のまま閉じる。1 Mbps では、送るだけで約 12 秒かかります。
+- 容量 (`flow_control_capacity`) を設定した受信側で、1 件の処理に約 5 ミリ秒以上かかる。1,024 件が残っていると、約 5 秒かかります。
+- 送信待ちの件数 (`send_queue_depth`) を大きくしている。
+
+```jsonc
+{
+  "global": {
+    // 1 Mbps に制限した上で、送信待ちが満杯でも送り切れるようにする
+    "send_rate_limit": 1000000,
+    "send_burst_size": 65536,
+    "close_timeout": "20s"
+  }
+}
+```
+
+戻り値の意味は、[公開 API](api.md#close-と無効ハンドル) を参照してください。
 
 ### max_payload の影響
 
@@ -164,7 +201,7 @@ Table: 省略した場合の待つ時間
 | 通信種別 | 待つ時間 | 理由 |
 |---|---|---|
 | `*_raw` (`unicast_raw_group` を含む) | 10 ミリ秒 | 再送しないため、待たずに飛ばすと、後から届いたデータを失う |
-| それ以外 | 0 (待たない) | 追い越されてもデータを失わず、待たないほうが早く再送を求められる |
+| それ以外 | 0 (待たない) | 追い越されてもデータを失わず、待たないほうが早く再送を求められる。`multicast` と `broadcast` では、[NACK の分散](#マルチキャストブロードキャスト通常モードでの-nack-分散) のために最大 5 ミリ秒待つ |
 
 値を指定した場合は、全種別でその値を使います。`0s` を指定すると、RAW モードでも待ちません。  
 構造体の直接指定では、省略を `POTR_TIME_CONTROL_INHERIT` で表します。0 で初期化した構造体は `0s` の指定と同じで、RAW モードでも待ちません。
@@ -185,21 +222,22 @@ Table: 構成別の reorder_timeout 推奨設定
 
 ### マルチキャスト/ブロードキャスト通常モードでの NACK 分散
 
-`multicast` / `broadcast` の通常モードかつ `reorder_timeout > 0` の場合、複数の受信者が同一欠番を同時に NACK すると送信者への負荷が集中します (NACK implosion)。
+`multicast` と `broadcast` の通常モードでは、複数の受信者が同じ DATA を失うと、再送の要求 (NACK) が送信者へ集中します (NACK implosion)。  
+これを避けるため、受信者は、欠番に気付いてから NACK を送るまでの時間を、受信者ごとにばらつかせます。待っている間に、ほかの受信者の要求による再送が届けば、NACK を送りません。`reorder_timeout` を設定しない場合も、ばらつかせます。
 
-これを回避するため、タイマー起動時に **100%〜200%** の範囲でランダムなジッタを自動付加します。
+Table: 通信種別ごとの、最初の NACK を送るまでの時間
 
-Table: 通信種別ごとの実効並べ替えタイムアウト
+| 通信種別 | `reorder_timeout` が `0s` (既定) | `reorder_timeout` を設定 |
+|---|---|---|
+| `unicast` / `unicast_bidir` / `unicast_bidir_n1` | 待たない | `reorder_timeout` (固定) |
+| `multicast` / `broadcast` (通常モード) | 0〜5 ミリ秒 (無作為) | `reorder_timeout` 〜 `reorder_timeout × 2` (無作為) |
 
-| 通信種別 | 実効タイムアウト |
-|---|---|
-| `unicast` / `unicast_bidir` / `unicast_bidir_n1` | `reorder_timeout` (固定) |
-| `multicast` / `broadcast` (通常モード) | `reorder_timeout` 〜 `reorder_timeout × 2` (ランダム分散) |
-| `*_raw` (RAW モード全種別) | `reorder_timeout` (固定。NACK を送らないため分散しない) |
+RAW モードは、全種別で NACK を送りません。待つ時間は `reorder_timeout` のとおりで、ばらつかせません。
 
-- ジッタは monotonic クロックのナノ秒部を乱数源とするため、外部 RNG への依存はありません。
-- `reorder_timeout = "20ms"` に設定すると実際のタイマーは **20〜40 ms** の範囲に分散されます。
-- NACK が遅延する分だけ再送が遅れる可能性があるため、`reorder_timeout` の設定値には余裕を持たせてください。
+- 1 つの NACK で、欠けているすべての DATA の再送を求めます。求めた後は、10〜20 ミリ秒の間、求め直しません。
+- 無作為な時間は monotonic クロックのナノ秒の値から作るため、外部の乱数源への依存はありません。
+- `reorder_timeout = "20ms"` に設定すると、最初の NACK を送るまでの時間は **20〜40 ミリ秒** の範囲に分散されます。NACK が遅れる分だけ、再送も遅れます。
+- 経路の間の追い越しが多い構成では、遅れて届くだけの DATA の再送まで求めることがあります。`reorder_timeout` を設定してください。
 
 ### フロー制御の設定
 
@@ -208,7 +246,7 @@ Table: 通信種別ごとの実効並べ替えタイムアウト
 パケットの形式と送受信側の動作は [プロトコル仕様](protocol.md) の「フロー制御」を参照してください。
 
 通知キューの占有量に基づくフロー制御は、受信側の構成で `flow_control_capacity` を指定した場合に働きます。  
-これとは別に、`unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1` の受信側は、容量の指定によらず、OS の受信バッファーに基づく送出上限を送信側へ知らせます (既定で有効)。後述の「OS の受信バッファーに基づく送出上限」を参照してください。  
+これとは別に、`unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1` の受信側の全員が、容量の指定によらず、送出上限を送信側へ知らせます。送出上限は、両端の `window_size` と、OS の受信バッファーの大きさで決まります。後述の「OS の受信バッファーに基づく送出上限」を参照してください。  
 送信側は、自身の設定によらず、受けた抑制の要求と送出上限に常に従います。  
 RAW モード (`unicast_raw` / `multicast_raw` / `broadcast_raw` / `unicast_raw_group`) は、フロー制御を行いません。`global` に書いた値は使いません。サービスの項目に書くと、種別に合わない項目として設定エラーになります。構造体に直接指定したサービスの値は、値域だけを検査し、使いません。
 
@@ -217,21 +255,19 @@ Table: フロー制御の設定を使う側
 | 設定 | 使う側 |
 |---|---|
 | `flow_control_capacity`、`flow_control_suppress_percent`、`flow_control_resume_percent`、`flow_control_request_interval` | 受信側 (双方向の通信種別では両端) |
-| `flow_control_request_lifetime` | 送信側 (双方向の通信種別では両端)。`multicast` / `broadcast` の受信側は、監視対象の一覧の有効期限にも使います |
+| `flow_control_request_lifetime` | 送信側 (双方向の通信種別では両端)。閉じるときに、何も届かない相手を待つ時間にも使います |
 | `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_grace` | `multicast` / `broadcast` の送信側、および `unicast_bidir_n1` のサーバー |
-| `flow_control_feedback_percent`、`flow_control_monitored_receiver_count` | `multicast` / `broadcast` の送信側 |
 | `flow_control_receive_buffer_percent` | `unicast`、`multicast`、`broadcast`、`unicast_bidir`、`unicast_bidir_n1` の受信側 (双方向の通信種別では両端) |
 
 #### 値の決まり方
 
-- `global` の整数値は、そのまま使います。`flow_control_capacity` の `0` は「無効」、`flow_control_monitored_receiver_count` の `0` は「下限を指定しない」です。時間幅は文字列で指定し、正値を使います。
+- `global` の整数値は、そのまま使います。`flow_control_capacity` の `0` は「無効」です。時間幅は文字列で指定し、正値を使います。
 - サービス側の整数項目は、`0` と省略で「`global` の値を使用」します。時間幅のサービス項目は、省略または `inherit` で「`global` の値を使用」します。
-- サービス側で「無効」にする場合は、`-1` を指定します。`-1` を指定できるのは、サービス側の `flow_control_capacity`、`flow_control_monitored_receiver_count` と、`global` とサービス側の `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` です。このほかに、[送信の速さの制限](#送信の速さの制限) の `send_rate_limit` を、サービス側で外す場合に `-1` を指定できます。その他の項目は、負号付きの値を受け付けません。
+- サービス側で「無効」にする場合は、`-1` を指定します。`-1` を指定できるのは、サービス側の `flow_control_capacity` と、`global` とサービス側の `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` です。このほかに、[送信の速さの制限](#送信の速さの制限) の `send_rate_limit` を、サービス側で外す場合に `-1` を指定できます。その他の項目は、負号付きの値を受け付けません。
 - `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` は既定で有効で、`0` が「既定値を使用」(サービス側では「`global` の値を使用」) を表すため、`global` でも `-1` で無効 (要求しない) にできます。
 - `flow_control_excluded_receiver_count` と `flow_control_excluded_receiver_percent` の両方が無効の場合は、どの受信者も除外しません (送信側は、止める状態の受信者に合わせて止まり続けます)。
-- `flow_control_monitored_receiver_count` の「無効」(サービス側の `-1`、`global` の `0`) は、監視する数の下限を設けないことを表します。
 - `potr_service_def` と `potr_global_config` を直接指定する場合は、`-1` の代わりに `POTR_FLOW_CONTROL_DISABLED` を指定します。
-- `potr_global_config` を直接指定する場合、整数のしきい値、`flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_feedback_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` の `0` には既定値を使います。時間幅のメンバーは `potr_time_setting` の制御値と時間幅を指定します。ゼロ初期化した時間幅のメンバーは、制御値が `POTR_TIME_CONTROL_VALUE` で時間幅が 0 秒の指定になり、既定値や `inherit` の選択にはなりません。0 秒を受け付けない項目は、時間幅か制御値を明示します。
+- `potr_global_config` を直接指定する場合、整数のしきい値、`flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_receive_buffer_percent`、`udp_receive_buffer_size` の `0` には既定値を使います。時間幅のメンバーは `potr_time_setting` の制御値と時間幅を指定します。ゼロ初期化した時間幅のメンバーは、制御値が `POTR_TIME_CONTROL_VALUE` で時間幅が 0 秒の指定になり、既定値や `inherit` の選択にはなりません。0 秒を受け付けない項目は、時間幅か制御値を明示します。
 
 ```jsonc
 {
@@ -287,7 +323,7 @@ Table: 容量の余裕で受け止める量
 余裕が `max_message_size` 未満の構成は、検証およびサービスを開く処理が設定エラー (`POTR_ERR_INVALID_CONFIG`) を返します。フラグメントの途中にあった最大長のメッセージ 1 件が、送出上限で止まった後に完成するだけで、容量を超えるためです。  
 既定の要求のしきい値 (80%) では、容量が `max_message_size` の 5 倍以上であることに相当します。要求のしきい値を 100% にした構成は、余裕が 0 になるため、容量が 0 でない限り設定エラーになります。
 
-送出上限は、容量の超過を完全には防ぎません。圧縮した DATA、最初の送出上限が届く前の初期の幅 (4 パケット) の送出、一対多で除外された受信者、一対多で監視対象に選ばれていない受信者は、抑制の要求が働き、それでも容量を超えた場合は切断になります。  
+送出上限は、容量の超過を完全には防ぎません。圧縮した DATA、最初の送出上限が届く前の初期の幅 (4 パケット) の送出、一対多で除外された受信者では、抑制の要求が働き、それでも容量を超えた場合は切断になります。  
 余裕が不足する場合は、容量を大きくするか、`flow_control_suppress_percent` を小さくします。
 
 - 容量は、メモリ使用量の厳密な上限ではありません。占有量は DATA のバイト数だけを数え、通知ごとの管理情報は含みません。
@@ -299,8 +335,8 @@ Table: 抑制の要求の再送周期と有効期限
 
 | 設定 | 既定値 | 意味 |
 |---|---|---|
-| `flow_control_request_interval` | 200 ms | 受信側が、要求中の間に抑制の要求を再送する周期です。フロー制御が有効な受信側は、受信スレッドの待ち時間の上限をこの値にします。 |
-| `flow_control_request_lifetime` | 1,000 ms | 送信側が、受けた抑制の要求を有効とみなす時間です。送出上限で止まっている間に、相手からのパケットが途絶えたとみなして送出上限を破棄するまでの時間にも使います。 |
+| `flow_control_request_interval` | 200 ms | 受信側が、要求中の間に抑制の要求を再送する周期です。フロー制御が有効な受信側は、受信スレッドの待ち時間の上限をこの値にします。1 対 1 の通信種別の送信側が、受け取りを確かめる問い合わせを送る間隔と、問い合わせを繰り返す間隔の上限にも使います。 |
+| `flow_control_request_lifetime` | 1,000 ms | 送信側が、受けた抑制の要求を有効とみなす時間です。送出上限で止まっている間に、相手からのパケットが途絶えたとみなして送出上限を破棄するまでの時間と、閉じるときに、何も届かない相手を待つ時間にも使います。 |
 
 既定値は、要求の再送が数回続けて失われても抑制が外れず、受信側が停止した場合も約 1 秒で送信側が送出を再開する組み合わせです。
 
@@ -313,14 +349,14 @@ Table: 抑制の要求の再送周期と有効期限
 #### OS の受信バッファーに基づく送出上限
 
 UDP では、送信側が連続して送出すると、受信スレッドが読み出すより速くパケットが届き、受信側の OS の受信バッファーがあふれます。あふれた DATA の数が送信側の再送用の保持範囲 (`window_size`) を超えると、再送できずに切断になります。  
-これを防ぐため、受信側は、OS の受信バッファーに収まると見積もった DATA パケットの数 (受信バッファーの幅) を求め、送出上限の許可数をこの幅で抑えます。
+これを防ぐため、受信側は、OS の受信バッファーに収まると見積もった DATA パケットの数 (受信バッファーの幅) を求め、送出上限の許可数をこの幅で抑えます。許可数は、「両端の `window_size` の小さいほう − 1」も超えません。
 
 Table: OS の受信バッファーに基づく送出上限が働く受信側
 
 | 通信種別 | 働く受信側 |
 |---|---|
 | `unicast` | 受信者 |
-| `multicast`、`broadcast` | 受信報告を送る構成 (実効 `health_interval` が `disabled` ではない) の受信者。送出上限を知らせるのは、送信側が選んだ監視対象の受信者だけ |
+| `multicast`、`broadcast` | 受信報告を送る構成 (実効 `health_interval` が `disabled` ではない) の受信者の全員 |
 | `unicast_bidir`、`unicast_bidir_n1` | 両端 (双方向のそれぞれに働く) |
 | `tcp`、`tcp_bidir`、RAW モード | 働かない (TCP は下位の通信が受信バッファーを守り、RAW モードは再送を行わない) |
 
@@ -338,24 +374,44 @@ Table: OS の受信バッファーに基づく送出上限が働く受信側
 - 認証タグ長は、暗号化の有無によらず加えます。
 - 幅が 4 未満になる場合は、4 とします。この下限は、全体の幅に適用します。
 - `unicast_bidir_n1` のサーバーは、すべてのピアが 1 つのソケットを共有するため、全体の幅を送信中のピアの数で割ります (切り捨て)。ピアごとの幅が 4 未満になる場合は、順番に、4 パケットずつ許可します。順番の許可の規則は、[プロトコル仕様](protocol.md) の「N 対 1 サーバーの幅の配分と順番の許可」を参照してください。
-- ソケットから大きさを取得できなかった場合は、警告を診断出力に記録し、そのサービスでは OS の受信バッファーに基づく送出上限を使いません。
-- 容量 (`flow_control_capacity`) も指定した受信側は、占有量による許可数と受信バッファーの幅の小さいほうを許可数にします。
+- ソケットから大きさを取得できなかった場合は、警告を診断出力に記録し、そのサービスでは OS の受信バッファーに基づく送出上限を使いません。許可数は、両端の `window_size` と容量で決めます。
+- 容量 (`flow_control_capacity`) も指定した受信側は、占有量による許可数、受信バッファーの幅、両端の `window_size` による数のうち、最も小さい値を許可数にします。
 
 1 パケットの見積もりは、パケット 1 個が OS の受信バッファーを使う量の、安全側の見積もりです。Linux は、受信したパケットを、データの長さではなく、管理情報を含む確保済みの領域の大きさで数えます。領域は 2 のべき乗の大きさで確保されるため、最大でデータの長さの約 2 倍に管理情報を加えた量になります。Windows も同じ式を使います。
 
-Table: 受信バッファーの幅の例
+Table: 受信バッファーの幅と許可数の例 (両端の `window_size` が 256、容量なし)
 
-| 構成 | OS の受信バッファーの大きさ | 受信バッファーの幅 | 送出上限の更新 |
-|---|---|---|---|
-| 要求しない Linux (`net.core.rmem_default`)、相手が送る大きさ 1,376 | 212,992 byte | 42 パケット | 21 パケットにつき 1 個 |
-| 既定の要求 4 MiB で、Linux の `net.core.rmem_max` が既定 (212,992) のまま、相手が送る大きさ 1,376 | 425,984 byte (取得値) | 84 パケット | 42 パケットにつき 1 個 |
-| 取得値が 4 MiB、相手が送る大きさ 1,376 | 4,194,304 byte | 834 パケット | 417 パケットにつき 1 個 |
-| 要求しない Windows、相手が送る大きさ 1,376 | 65,536 byte | 13 パケット | 7 パケットにつき 1 個 |
-| 既定の要求 4 MiB のあと、Linux の `net.core.rmem_max` が既定のままの `unicast_bidir_n1` のサーバーで、送信中のピアが 4 つ | 425,984 byte (取得値) | ピアごとに 21 パケット | ピアごとに 11 パケットにつき 1 個 |
+| 構成 | OS の受信バッファーの大きさ | 受信バッファーの幅 | 許可数 | 送出上限の更新 |
+|---|---|---|---|---|
+| 要求しない Linux (`net.core.rmem_default`)、相手が送る大きさ 1,376 | 212,992 byte | 42 パケット | 42 | 21 パケットにつき 1 個 |
+| 既定の要求 4 MiB で、Linux の `net.core.rmem_max` が既定 (212,992) のまま、相手が送る大きさ 1,376 | 425,984 byte (取得値) | 84 パケット | 84 | 42 パケットにつき 1 個 |
+| 既定の要求 4 MiB で、Linux の `net.core.rmem_max` が 4 MiB 以上、相手が送る大きさ 1,376 | 8,388,608 byte (取得値) | 1,669 パケット | 255 | 128 パケットにつき 1 個 |
+| 既定の要求 4 MiB の Windows、相手が送る大きさ 1,376 | 4,194,304 byte | 834 パケット | 255 | 128 パケットにつき 1 個 |
+| 要求しない Windows、相手が送る大きさ 1,376 | 65,536 byte | 13 パケット | 13 | 7 パケットにつき 1 個 |
+| 既定の要求 4 MiB のあと、Linux の `net.core.rmem_max` が既定のままの `unicast_bidir_n1` のサーバーで、送信中のピアが 4 つ | 425,984 byte (取得値) | ピアごとに 21 パケット | 21 | ピアごとに 11 パケットにつき 1 個 |
 
-受信側は、前回知らせた範囲の半分を受信するたびに送出上限を更新するため、更新のフロー制御パケットは「受信バッファーの幅 ÷ 2」(切り上げ) パケットにつき 1 個です。幅が大きいほど更新が減り、一時的な遅れを受け止められます。あふれの回避と処理件数を両立させるには、OS の受信バッファーを大きくします。幅は、OS の受信バッファーの大きさに比例します。
+受信側は、前回知らせた範囲の半分を受信するたびに送出上限を更新するため、更新のフロー制御パケットは「許可数 ÷ 2」(切り上げ) パケットにつき 1 個です。`multicast` と `broadcast` では、受信者の全員が更新を送るため、送信側に届く数は受信者の数に比例します。許可数が大きいほど更新が減り、一時的な遅れを受け止められます。あふれの回避と処理件数を両立させるには、OS の受信バッファーを大きくします。受信バッファーの幅は、OS の受信バッファーの大きさに比例します。
 
-Linux は、`SO_RCVBUF` の設定値を 2 倍にして保持し、設定値は `net.core.rmem_max` で切り詰めます。`net.core.rmem_max` が既定 (212,992) のままの場合、4 MiB の要求は 212,992 に切り詰められ、取得値は 425,984 byte になります。要求しない場合の取得値は、`net.core.rmem_default` の 212,992 byte です。したがって、要求によって受信バッファーの幅は約 2 倍 (42 パケットから 84 パケット) になります。幅をさらに大きくするには、`net.core.rmem_max` を大きくする必要があります。`net.core.rmem_max` を 4 MiB 以上にすると、4 MiB の要求は切り詰められず、取得値は 8,388,608 byte、幅は 1,669 パケットになります。Windows では、4 MiB の要求がそのまま受け付けられ、幅は 834 パケットになります。
+Linux は、`SO_RCVBUF` の設定値を 2 倍にして保持し、設定値は `net.core.rmem_max` で切り詰めます。`net.core.rmem_max` が既定 (212,992) のままの場合、4 MiB の要求は 212,992 に切り詰められ、取得値は 425,984 byte になります。要求しない場合の取得値は、`net.core.rmem_default` の 212,992 byte です。したがって、要求によって受信バッファーの幅は約 2 倍 (42 パケットから 84 パケット) になります。幅をさらに大きくするには、`net.core.rmem_max` を大きくする必要があります。`net.core.rmem_max` を 4 MiB 以上にすると、4 MiB の要求は切り詰められず、取得値は 8,388,608 byte、幅は 1,669 パケットになります。Windows では、4 MiB の要求がそのまま受け付けられ、幅は 834 パケットになります。どちらも、既定の `window_size` では、許可数は 255 になります。
+
+得られた大きさが要求より小さい場合と、大きさを取得できない場合は、サービスを開くたびに 1 回、診断の出力に次の形の WARNING を出します。
+
+```text
+udp_receive_buffer_size[service_id=6001]: requested=4194304 actual=425984; check OS receive buffer settings (e.g. net.core.rmem_max on Linux)
+udp_receive_buffer_size[service_id=6001]: requested=4194304 actual=unknown; check OS receive buffer settings (e.g. net.core.rmem_max on Linux)
+```
+
+Linux では、`net.core.rmem_max` を 4 MiB 以上に広げてサービスを開き直すと、出なくなります。`udp_receive_buffer_size` に、得られる大きさ以下の値か、OS へ要求しない `-1` を指定しても、出なくなります。
+
+```bash
+# いまの値を確かめる
+sysctl net.core.rmem_max
+# 再起動するまで有効
+sudo sysctl -w net.core.rmem_max=4194304
+# 再起動の後も有効
+echo 'net.core.rmem_max = 4194304' | sudo tee /etc/sysctl.d/90-porter.conf
+sudo sysctl --system
+```
 
 仮想化された環境などでは、ホスト側のネットワーク アダプターの設定 (受信バッファー、受信キューなど) の見直しが必要になる場合があります。ホスト側の設定は porter の責務の外です。あふれがホスト側で起きると、porter のフロー制御では防げません。
 
@@ -366,8 +422,7 @@ Linux は、`SO_RCVBUF` の設定値を 2 倍にして保持し、設定値は `
 OS の受信バッファーに基づく送出上限は、あふれを完全には防ぎません。次の場合は、欠落が起き、保持範囲を超えると切断になります。
 
 - 一対多の送信側が、初期の幅を適用せず、受信側の最初の受信報告を処理する前に送出する場合。
-- `multicast` と `broadcast` で、監視対象に選ばれていない受信者と、除外された受信者。
-- `multicast` と `broadcast` で、監視対象に選ばれていない受信者が、臨時の受信報告、または NACK か抑制の要求による選び直しより前に遅れた場合。
+- `multicast` と `broadcast` で、除外された受信者。
 - `unicast_bidir_n1` のサーバーで、多数のピアが、最初の送出上限を受ける前に、同時に初期の幅 (4 パケット) の分を送出した場合。
 - 再送、PING など、DATA 以外のパケットが多い場合。
 
@@ -375,7 +430,7 @@ OS の受信バッファーに基づく送出上限は、あふれを完全に�
 
 これらの場合に欠落が問題になるときは、次のいずれかで避けます。
 
-- `multicast` と `broadcast` で、監視する数や除外の設定を見直す (下の「multicast と broadcast の止める判定と除外」および「multicast と broadcast の監視対象」)。
+- `multicast` と `broadcast` で、除外の設定を見直す (下の「multicast と broadcast の止める判定と除外」)。
 - 送信側の `send_queue_depth` を小さくする。
 - 受信側の OS の受信バッファーを大きくする。
 - `window_size` を大きくし、欠落からの再送が間に合う範囲を広げる。
@@ -389,12 +444,13 @@ OS の受信バッファーに基づく送出上限は、あふれを完全に�
 
 ```text
 止めていた間     : 積算 = 積算 + 経過時間
-止めていない間   : 積算 = 積算 − 経過時間 ÷ 9   (0 を下回らない)
+止めていない間   : 積算 = 積算 − 経過時間       (0 を下回らない)
 全体が遅い間     : 積算を変えない
 通信記録だけの間 : 積算を変えない   (有効な要求の理由が通信記録だけの受信者)
 積算 ≧ 猶予時間 : その受信者を除外する (除外している数が上限に達していない場合)
 ```
 
+- 1 個の受信者のために全体が半分より遅くなる状態が続くと、その受信者を除外します。止まったままの受信者は、`flow_control_grace` (既定 200 ミリ秒) で除外します。
 - 「全体が遅い間」は、止める状態の受信者の数 (除外している活動中の受信者を含む) が、除外する数の上限を超えている間です。この間は、どの受信者の積算も進めず (加算も減算もせず据え置き)、新しく除外もしません。
 - 有効な要求の理由が通信記録だけの受信者は、送出を止める判定には使いますが、送出上限に達していても、積算を進めず、除外もせず、「止める状態の受信者の数」にも含めません。
 - 前回の判定からの経過時間は、前回の判定の時点で止める状態だった受信者へ帰属させて加算します。全体が遅い間の判定も、前回の判定の時点で止める状態だった受信者の数で行います。
@@ -422,8 +478,8 @@ Table: 除外する数の上限の例
 
 - 活動中の受信者数は、受信報告が有効期限内に届いている受信者の数 (除外中を含む) です。活動中の受信者が 1 台以下の場合、除外する数の上限は 0 です。
 - `flow_control_excluded_receiver_count` と `flow_control_excluded_receiver_percent` の両方を無効 (`-1`) にした場合、除外する数の上限は 0 となり、どの受信者も除外しません。
-- 送信側は、除外した受信者の送出上限と抑制の要求を止める判定に使わず、監視対象にも選びません。除外した受信者へ特別な通知は送らず、欠落は NACK で要求し、保持範囲を超えた場合は切断になります。
-- 除外は、その受信者が活動中で、かつ受信報告に載った送出上限が送信側の次に割り当てる通番より先にある状態が、猶予時間の 10 倍の間続いた時点で解きます。
+- 送信側は、除外した受信者の送出上限と抑制の要求を止める判定に使いません。除外した受信者へ特別な通知は送りません。除外している間に、その受信者が再送を求めた場合は、送信ウィンドウに DATA が残っていても断ります。断られた受信者は切断になり、その後に届いた DATA から受け取り直します。
+- 除外は、その受信者が活動中で、かつその受信者の送出上限が送信側の次に割り当てる通番より先にある状態が、猶予時間の 10 倍の間続いた時点で解きます。
 - 除外している数は、活動中の受信者だけで数えます。除外した受信者が活動中でなくなった場合 (受信報告が有効期限の間届かない) は、その受信者の除外を解き、積算と除外解除の継続時間の計測を 0 に戻します。
 - セッションが変わった受信者は、新しい受信者として扱います。
 - 除外と除外の解除は、診断出力 (INFO) に記録します。
@@ -431,36 +487,6 @@ Table: 除外する数の上限の例
 - 未通知の状態で初期の幅 (4 パケット) で止まっている間は、相手からパケットが届いていても、止まり始めてから有効期限 (`flow_control_request_lifetime`) が経過した時点で相手がいないものとして扱います。TCP (`tcp`、`tcp_bidir`) では、セッションの採用で通知を取り消さず、接続・再接続時に未通知と要求なしへ戻します。
 - 活動中の受信者数は受信報告で把握するため、`multicast` と `broadcast` の受信側で容量を指定する場合は、実効 `health_interval` を `disabled` にしないでください。
 - 受信者が再起動すると、古いセッションの記録が `health_timeout` の間、活動中の受信者数に残ります。
-
-#### multicast と broadcast の監視対象
-
-`multicast` と `broadcast` で受信者の全員が送出上限を知らせると、送信側が受けるフロー制御パケットの数が、受信者の台数に比例します。これを避けるため、送出上限を知らせる受信者を、送信側が選んだ監視対象に限ります。  
-抑制の要求と解除は、監視対象かどうかによらず、容量を指定した受信者の全員が送ります。
-
-送信側は、除外していない活動中の受信者のうち、受信報告に載った送出上限から求めた余裕 (受信者の送出上限 − 送信側が次に割り当てる通番) と 1 以上の許可数の上限の記録があるものを候補とし、余裕が小さい (遅い) 受信者から「監視する数」の受信者を監視対象に選びます。許可数の上限が 0 の受信者は候補から外します。余裕が同じ受信者の間では、現在の監視対象を優先し、その次に監視対象でなくなってからの時間が長い受信者 (一度も監視対象になっていない受信者を最も長いものとして扱う)、それも同じ場合は管理表の順で選びます。監視対象でない受信者 (除外している受信者を除く) から NACK または抑制の要求 (理由が通信記録だけのものを除く) を受けた場合は、その受信者の余裕を 0 として扱い、次の受信報告を待たずに選び直します。  
-送信側は、監視対象の一覧を、監視対象が変わった時点と `flow_control_request_interval` の周期で、DATA と同じ宛先へ送ります。さらに、送出する DATA があるのに監視対象の送出上限で止まっている間は、問い合わせと同じ間隔 (10 ms 後から 2 倍ずつ、`flow_control_request_interval` を上限) で一覧を送出し直します。監視対象の受信者は、採用している送信者から自身を含む一覧を受けるたびに、その時点の状態と送出上限をフロー制御パケットで 1 回応答します。受信者は、一覧を `flow_control_request_lifetime` の間受け取らなかった場合、監視対象でなくなったものとして扱います。
-
-```text
-通知の見込み     = 監視対象の各受信者の「2 ÷ 許可数の上限」の合計   (DATA 1 パケットあたりのフロー制御パケットの数)
-条件             : 通知の見込み ≦ flow_control_feedback_percent ÷ 100
-監視する数       : 条件を満たす最大の数
-                   ただし、flow_control_monitored_receiver_count (下限) 以上、監視する数の上限と候補の数以下
-監視する数の上限 = 64 と「(送る大きさ − 認証タグ長 − 2) ÷ 20 (切り捨て)」の小さいほう
-```
-
-Table: 監視する数の例
-
-| 受信者の OS の受信バッファー | 許可数の上限 | 予算 5% に収まる数 | 監視する数 (既定の下限 4 台を適用) |
-|---|---|---|---|
-| 要求しない Linux (212,992 byte) | 42 | 1 | 4 (候補が 4 台未満の場合は、全員) |
-| 既定の要求後、`net.core.rmem_max` が既定の Linux (425,984 byte) | 84 | 2 | 4 (候補が 4 台未満の場合は、全員) |
-| 1 MiB | 208 | 5 | 5 |
-| 4 MiB | 834 | 20 | 20 |
-
-- `flow_control_monitored_receiver_count` は監視する数の下限です。既定値は 4 台です。受信者が 4 台以下の構成では、OS の受信バッファーの大きさによらず、全員を監視します。`0` は下限を指定しないことです。予算の条件を満たす数が、そのまま監視する数になります。
-- 予算だけで決めると、受信バッファーの幅が小さい場合に、監視する数が 1 台か 2 台になり、監視対象でない受信者が、あふれによる欠落から回復できずに、切断になることがあります。受信者が多い構成では、予算による数が下限を上回る場合に、予算による数になります。
-- 監視対象の外の健全な受信者が合図を送る間もなく遅れた場合 (OS が受信スレッドを止めた場合など) は、OS の受信バッファーがあふれ、再送で回復します。あふれを確実に防ぐ受信者を増やすには、OS の受信バッファーを大きくするか、`flow_control_monitored_receiver_count` または `flow_control_feedback_percent` を大きくします。
-- 受信者が再起動すると、古いセッションの項目が `health_timeout` の間、活動中の受信者として残ります。古い項目が監視対象に選ばれている場合、その間、監視対象の 1 台分が働きません。
 
 ### 送信の速さの制限
 
@@ -592,7 +618,7 @@ Table: `health_interval` が既定値の場合の PING の量
 #### 上限に達したときの動作
 
 - 送信スレッドが、送れる量がたまるまで送出を遅らせます。`potr_service_send()` の戻り値は変わりません。送信キューが満杯になれば、非ブロッキングの送信は `POTR_ERR_FULL` を返し、ブロッキングの送信は空きを待ちます。
-- UDP のサービスを閉じるときも、上限を守って、残りをすべて送ってから終了します。例えば、1 Mbps で、最大長のパケット 1,024 個分が残っていると、`potr_service_close()` が戻るまで約 12 秒かかります。TCP では、`tcp_close_timeout` を過ぎると、残りを破棄して終了します。
+- サービスを閉じるときも、上限を守って残りを送ります。例えば、1 Mbps で、最大長のパケット 1,024 個分が残っていると、送り切るまで約 12 秒かかります。再送を行う UDP の通信種別と TCP では、[`close_timeout`](#閉じる処理の期限) (既定 5 秒) を過ぎると、残りを破棄して終了します。上限を低くした場合は、`close_timeout` を長くしてください。
 - `unicast_bidir_n1` のサーバーは、止まっている相手がほかの相手への送信を妨げると、その相手を切断します。上限のために送信を待っている DATA がある間は、送信キューが満杯でも、妨げとは数えません。
 - フロー制御と、[未出力の記録の量による抑制](#未出力の記録の量による抑制) とは、独立に働きます。新しい DATA は、そのすべてが送出を認めたときに送ります。
 - 待ち始めたことと待った時間は、VERBOSE の診断出力に残ります。
@@ -601,15 +627,26 @@ Table: `health_interval` が既定値の場合の PING の量
 
 #### window_size との関係
 
-再送する DATA は、送信ウィンドウに残っている間だけ送り直せます。
+再送も失われた場合、送信側は、再送から数えて「3 × 経路の数」個以上後に送出したパケットが相手に届いたことを NACK で知った時点で、再送し直します。後のパケットが届いていない場合は、再送から 200 ミリ秒を過ぎた後の NACK で再送し直します。この間に、[送ってよい数](#window_size-の影響) を使い切ると、再送が届くまで新しい DATA の送出が止まります。
 
-再送も失われた場合、送信側は、再送から数えて「3 × 経路の数」個以上後に送出したパケットが相手に届いたことを NACK で知った時点で、再送し直します。後のパケットが届いていない場合は、再送から 200 ミリ秒を過ぎた後の NACK で再送し直します。この間に新しい DATA が `window_size` 個を超えて送られると、次の再送ができずに切断になります。
+上限を設定すると、200 ミリ秒の間に送る量は「`send_rate_limit` ÷ 8 × 0.2 + `send_burst_size`」以下になります。この量が「送ってよい数 × パケットの長さ × 経路の数」より小さければ、1 回の 200 ミリ秒の間には、送出が止まりません。損失のある回線で送出を止めないためには、この条件を満たすように上限を決めてください。
 
-上限を設定すると、200 ミリ秒の間に送る量は「`send_rate_limit` ÷ 8 × 0.2 + `send_burst_size`」以下になります。この量が「`window_size` × パケットの長さ × 経路の数」より小さければ、1 回の 200 ミリ秒の間には、送信ウィンドウから外れません。損失のある回線では、この条件を満たすように `window_size` を決めてください。
-
-例えば、1 経路で 1,472 バイトのパケットだけを送り、`send_burst_size` を上の目安にした場合、`window_size` が 64 では約 3.4 Mbps まで、256 では約 13.7 Mbps までが、この条件を満たします。短いメッセージを少しずつ送る場合は、パケットが短くなるため、この速度は下がります。
+例えば、1 経路で 1,472 バイトのパケットだけを送り、`send_burst_size` を上の目安にした場合、送ってよい数が 84 (Linux で `net.core.rmem_max` が既定) では約 4.4 Mbps まで、255 (`window_size` が既定で、OS の受信バッファーが十分に大きい) では約 13.6 Mbps までが、この条件を満たします。短いメッセージを少しずつ送る場合は、パケットが短くなるため、この速度は下がります。
 
 ### health_interval と health_timeout の関係
+
+再送を行う UDP の通信種別では、実効 `health_timeout` を 200 ミリ秒以上にすることを勧めます。`health_timeout` は [再送を待つ期限](protocol.md#再送を待つ期限) にも使うため、短くすると、期限までに再送を求め直せる回数が減ります。
+
+Table: `health_timeout` と、何も届かないときに期限までに求め直せる回数 (計算値)
+
+| 実効の `health_timeout` | 求め直す間隔 | 求め直せる回数 |
+|---|---|---|
+| 10 秒 (既定) | 1 秒 | 9 |
+| 200 ミリ秒 | 20 ミリ秒 | 9 |
+| 100 ミリ秒 | 10〜20 ミリ秒 | 4〜9 |
+| 40 ミリ秒 | 10〜20 ミリ秒 | 1〜3 |
+| 20 ミリ秒 | 10〜20 ミリ秒 | 0〜1 |
+| 10 ミリ秒以下 | - | 0 |
 
 グローバル設定の `udp_*` / `tcp_*` は、コードの組み込み既定値に次ぐ「サービス定義へ適用する既定値」です。最終的な動作は、通信種別に応じて選ばれたグローバル既定値に対し、`services` 内にあるサービスの `health_interval` / `health_timeout` を重ねた実効値で決まります。実効 `health_interval` が正の時間幅の場合、UDP の通信種別は設定周期で PING を送信します。`unicast`、`multicast`、`broadcast` は DATA の送信中も送信し、片方向の RAW (type 1-3) は「最後の PING または有効 DATA 送信」から本値経過時だけ送信します。TCP は実効 `health_interval` にかかわらず接続直後に bootstrap PING を送信し、正の時間幅の場合だけ定周期 PING と timeout 監視を有効にします。
 
@@ -619,9 +656,9 @@ Table: 通信モデル別のヘルス チェック動作
 |---|---|---|
 | 一方向 UDP (`unicast` / `multicast` / `broadcast` / `*_raw`) | SENDER は open 直後の即時 PING を送信せず、`health_interval` ごとに PING を送信します。RAW モードだけは、有効 `DATA` の送信中は PING を送信しません。RECEIVER は返信しません。 | RECEIVER が有効な `PING` / `DATA` の最終受信時刻を監視 |
 | GROUP (`unicast_raw_group`) | 各局が、サービスを開いた直後と、以後は `health_interval` ごとに、固定の相手と認識済みの範囲の端局へ送信します。`DATA` の送信中も送信します。受信した局は返信しません。 | 各局が、相手ごとに有効な `PING` / `DATA` の最終受信時刻を監視 |
-| 双方向 UDP (`unicast_bidir` / `unicast_bidir_n1`) | 各エンドポイント / 各ピアが周期送信し、要求には即応答します。 | 各エンドポイント / 各ピアが最終受信時刻を監視 |
-| TCP (`tcp`) | 接続直後に bootstrap PING を送信します。正の `health_interval` のときだけ SENDER が周期送信し、RECEIVER が応答します。 | 正の `health_interval` のときだけ SENDER は PING 応答待機、RECEIVER は PING 要求到着を監視 |
-| 双方向 TCP (`tcp_bidir`) | 接続直後に両端が bootstrap PING を送信します。正の `health_interval` のときだけ両端が周期送信し、要求には即応答します。 | 正の `health_interval` のときだけ両端が PING 応答待機と PING 要求到着を監視 |
+| 双方向 UDP (`unicast_bidir` / `unicast_bidir_n1`) | 各エンドポイント / 各ピアが周期送信します。経路の受信状態が変わったときは、周期を待たずに送信します。 | 各エンドポイント / 各ピアが最終受信時刻を監視 |
+| TCP (`tcp`) | `tcp_bidir` と同じく、DATA を送らない RECEIVER も含めて、両端が送信します。 | `tcp_bidir` と同じ |
+| 双方向 TCP (`tcp_bidir`) | 接続直後に両端が bootstrap PING を送信します。正の `health_interval` のときだけ両端が周期送信します。経路の受信状態が変わったときは、周期を待たずに送信します。 | 正の `health_interval` のときだけ、両端が相手の `PING` の最終受信時刻を監視 |
 
 一方向 UDP (type 1-6) の RECEIVER は、有効な `PING` または `DATA` を受信すると `health_alive` を立てて `POTR_EVENT_CONNECTED` を発火します。`health_interval` が `disabled` で PING 送信が無効でも、有効な `DATA` が到着すれば CONNECTED します。ただし、大きいパケットを受け取れない受信者は、DATA の送信中の小さい PING で送信者を知ることもできません。双方向 UDP は、PING の送受信で CONNECTED します。TCP は `health_interval` が `disabled` でも bootstrap PING の往復により CONNECTED できますが、定周期 PING と timeout 監視は無効になります。
 
@@ -634,7 +671,7 @@ Table: ヘルス チェック設定値とその効果
 | `udp_health_interval = "disabled"` | UDP 通信種別に適用する既定の PING 周期を無効にします。サービス側で `health_interval` を `inherit` にするか省略した場合、UDP サービスの実効 PING 周期は無効になります。双方向 UDP ではこの状態のまま `CONNECTED` しません。 |
 | `udp_health_timeout = "disabled"` | UDP 通信種別に適用する既定のタイムアウトを無効にします。サービス側で `health_timeout` を `inherit` にするか省略した場合、UDP サービスの実効タイムアウト監視は無効になります。[再送を待つ期限](protocol.md#再送を待つ期限) は無効にならず、10 秒になります。 |
 | `tcp_health_interval = "disabled"` | TCP 通信種別に適用する既定の定周期 PING 周期を無効にします。サービス側で `health_interval` を `inherit` にするか省略した場合、TCP サービスは bootstrap PING の往復だけで CONNECTED し、その後の定周期 PING は送信しません。 |
-| `tcp_health_timeout = "disabled"` | TCP 通信種別に適用する既定のタイムアウトを無効にします。サービス側で `health_timeout` を `inherit` にするか省略した場合、TCP サービスの PING 要求 / 応答監視は無効になります。 |
+| `tcp_health_timeout = "disabled"` | TCP 通信種別に適用する既定のタイムアウトを無効にします。サービス側で `health_timeout` を `inherit` にするか省略した場合、TCP サービスの PING の受信の監視は無効になります。 |
 | サービスの `health_interval = "disabled"` | そのサービスのヘルス チェック間隔を無効にし、グローバルの間隔を上書きします。参加者全員が送受信する構成では、実効値が正の時間幅でない場合は設定エラーです。 |
 | サービスの `health_timeout = "disabled"` | そのサービスのヘルス チェック タイムアウトを無効にし、グローバルのタイムアウトを上書きします。再送をする UDP の通信種別の [再送を待つ期限](protocol.md#再送を待つ期限) は無効にならず、10 秒になります。参加者全員が送受信する構成では、実効値が正の時間幅でない場合は設定エラーです。 |
 
@@ -686,7 +723,6 @@ Table: 通信種別ごとに使えるサービスの項目
 | `path_groupN`、`group_failback` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 | - |
 | `flow_control_capacity`、`flow_control_suppress_percent`、`flow_control_resume_percent`、`flow_control_request_interval`、`flow_control_request_lifetime` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 | - |
 | `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_grace` | - | - | 可 | - | 可 | - | - | 可 | - | - | - |
-| `flow_control_feedback_percent`、`flow_control_monitored_receiver_count` | - | - | 可 | - | 可 | - | - | - | - | - | - |
 | `flow_control_receive_buffer_percent` | 可 | - | 可 | - | 可 | - | 可 | 可 | - | - | - |
 | `udp_receive_buffer_size` | 可 | 可 | 可 | 可 | 可 | 可 | 可 | 可 | - | - | 可 |
 | `send_rate_limit`、`send_burst_size` | 可 | - | 可 | - | 可 | - | 可 | 可 | 可 | 可 | - |
@@ -843,7 +879,6 @@ Table: TCP 通信で誤りになる他種別専用項目
 | `broadcast_addr` | ブロードキャスト宛先 |
 | `max_peers` | 1 対 N / N:1 の最大ピア数 |
 | `flow_control_excluded_receiver_count`、`flow_control_excluded_receiver_percent`、`flow_control_grace` | 1 対 N / N:1 の除外設定 |
-| `flow_control_feedback_percent`、`flow_control_monitored_receiver_count` | 1 対 N の監視設定 |
 | `flow_control_receive_buffer_percent`、`udp_receive_buffer_size` | UDP 受信バッファー関連 |
 
 ### TCP マルチパス設定
@@ -1107,8 +1142,8 @@ sequenceDiagram
     Note over A: bind(src_addr1=A, src_port=PA または 0)
     Note over B: bind(dst_addr1=B, dst_port=PB)
 
-    A->>B: sendto(dst_addr1=B, dst_port=PB)<br>DATA / PING 要求 / PING 応答 / NACK / REJECT
-    B->>A: sendto(dst_addr1=A, learned or configured port)<br>DATA / PING 要求 / PING 応答 / NACK / REJECT
+    A->>B: sendto(dst_addr1=B, dst_port=PB)<br>DATA / PING / NACK / REJECT
+    B->>A: sendto(dst_addr1=A, learned or configured port)<br>DATA / PING / NACK / REJECT
 ```
 
 Figure: unicast_bidir 1:1 のソケット bind / sendto
@@ -1452,7 +1487,7 @@ Table: `porter-config-check` の終了コード
 // サンプル設定の例
 {
   "global": {
-    "window_size": 64,
+    "window_size": 256,
     "max_payload": 1376,
     "udp_health_interval": "3s",
     "udp_health_timeout": "10s"

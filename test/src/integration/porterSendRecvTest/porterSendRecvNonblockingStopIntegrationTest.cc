@@ -48,7 +48,7 @@ potr_global_config make_global()
     g.udp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
     g.tcp_health_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
     g.tcp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
-    g.tcp_close_timeout = porter_test_time_setting_ms(30000U);
+    g.close_timeout = porter_test_time_setting_ms(30000U);
     return g;
 }
 } // namespace

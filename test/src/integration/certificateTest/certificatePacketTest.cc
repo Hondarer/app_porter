@@ -123,8 +123,8 @@ TEST(certificatePacketTest, pre_shared_key_rejects_certificate_control_packets)
     EXPECT_EQ(0, context.peer_session_known);        // [確認_異常系] - 相手セッションを変更しないこと。
 }
 
-// 証明書方式の multicast で監視対象の一覧をグループ鍵で封緘・検証して受理し、別のグループ鍵の一覧を破棄することの確認
-TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_wrong_key_is_rejected)
+// 証明書方式の multicast で、受信者を載せた問い合わせをグループ鍵で封緘・検証して自局へのものと判定し、別のグループ鍵の問い合わせを破棄することの確認
+TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and_wrong_key_is_rejected)
 {
     // Arrange
     testing::NiceMock<Mock_openssl> mock_openssl;
@@ -180,7 +180,7 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     // [状態確認] - 別鍵の送信者の状態保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&wrong_sender_ctx.callback_mutex));
 
-    std::array<uint8_t, POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE> recv_crypto_buf{};
+    std::array<uint8_t, POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE> recv_crypto_buf{};
     receiver_ctx.service.type = POTR_TYPE_MULTICAST;
     receiver_ctx.service.auth = POTR_AUTH_CERT;
     receiver_ctx.service.service_id = kServiceId;
@@ -218,17 +218,10 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     receiver_ctx.recv_crypto_buf = recv_crypto_buf.data();
     receiver_ctx.recv_payload_capacity = static_cast<uint16_t>(recv_crypto_buf.size());
     receiver_ctx.global.max_payload = 100U;
-    receiver_ctx.flow_control_config.capacity = 1000U;
-    receiver_ctx.flow_control_config.suppress_percent = 80U;
-    receiver_ctx.flow_control_config.resume_percent = 60U;
-    receiver_ctx.flow_control_config.request_interval = cplat_timespan{0, 200000000};
-    receiver_ctx.flow_control_config.request_lifetime = cplat_timespan{1, 0};
     // [状態確認] - 受信者の証明書保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&receiver_ctx.certificate_mutex));
     // [状態確認] - 受信者の状態保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&receiver_ctx.callback_mutex));
-    // [状態確認] - 受信者のフロー制御資源を開始できること。
-    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&receiver_ctx));
 
     potr_internal_packet_session_hdr sender_hdr{};
     sender_hdr.service_id = kServiceId;
@@ -240,14 +233,14 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     receiver_entry.session_tv_sec = kReceiverSec;
     receiver_entry.session_tv_nsec = kReceiverNsec;
     receiver_entry.session_id = kReceiverSessionId;
-    std::array<uint8_t, POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX> payload_buf{};
-    potr_packet list_pkt{};
-    // [状態確認] - 受信者自身を含む監視対象の一覧パケットを組み立てられること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_flow_control_list(&list_pkt, &sender_hdr, payload_buf.data(),
-                                                                    &receiver_entry, 1U));
-    std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE>
+    std::array<uint8_t, POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX> payload_buf{};
+    potr_packet query_pkt{};
+    // [状態確認] - 受信者自身を載せた問い合わせのパケットを組み立てられること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_flow_control_query(&query_pkt, &sender_hdr, payload_buf.data(), 10U,
+                                                                     256U, &receiver_entry, 1U));
+    std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE>
         wrong_wire{};
-    std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE>
+    std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE>
         valid_wire{};
     size_t wrong_wire_len = wrong_wire.size();
     size_t valid_wire_len = valid_wire.size();
@@ -258,43 +251,37 @@ TEST(certificatePacketTest, monitor_list_sealed_with_group_key_is_verified_and_w
     // Pre-Assert
     // Act
     int actual_wrong_seal = potr_internal_packet_seal_for_context(&wrong_sender_ctx, &wrong_sender_ctx.tx_session,
-                                                                  &list_pkt, wrong_wire.data(), &wrong_wire_len);
+                                                                  &query_pkt, wrong_wire.data(), &wrong_wire_len);
     // [状態確認] - 別のグループ鍵で封緘したパケットを解析できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed_wrong, wrong_wire.data(), wrong_wire_len));
     int actual_wrong_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_wrong, wrong_wire.data(), "test", 0);
-    if (actual_wrong_auth == POTR_OK)
-    {
-        potr_internal_flow_control_on_packet(&receiver_ctx, nullptr, &parsed_wrong);
-    }
-    int monitored_after_wrong = receiver_ctx.flow_monitored;
-    // [手順] - 別のグループ鍵で封緘した監視対象の一覧を受信者で検証する。
+    // [手順] - 別のグループ鍵で封緘した問い合わせを受信者で検証する。
 
-    int actual_valid_seal = potr_internal_packet_seal_for_context(&sender_ctx, &sender_ctx.tx_session, &list_pkt,
+    int actual_valid_seal = potr_internal_packet_seal_for_context(&sender_ctx, &sender_ctx.tx_session, &query_pkt,
                                                                   valid_wire.data(), &valid_wire_len);
     // [状態確認] - 正しいグループ鍵で封緘したパケットを解析できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed_valid, valid_wire.data(), valid_wire_len));
     int actual_valid_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_valid, valid_wire.data(), "test", 0);
-    if (actual_valid_auth == POTR_OK)
-    {
-        potr_internal_flow_control_on_packet(&receiver_ctx, nullptr, &parsed_valid);
-    }
-    int monitored_after_valid = receiver_ctx.flow_monitored;
-    // [手順] - 正しいグループ鍵で封緘した監視対象の一覧を受信者で検証し、受理させる。
+    // [手順] - 正しいグループ鍵で封緘した問い合わせを受信者で検証し、自局へのものかを調べる。
+    int actual_is_well_formed = flow_control_is_well_formed(POTR_TYPE_MULTICAST, &parsed_valid);
+    int actual_is_addressed = potr_internal_flow_control_query_is_addressed(&receiver_ctx, &parsed_valid);
+    receiver_ctx.session_id++; // [手順] - 受信者のセッション識別子を変え、同じ問い合わせを調べる。
+    int actual_is_addressed_to_other = potr_internal_flow_control_query_is_addressed(&receiver_ctx, &parsed_valid);
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_wrong_seal); // [確認_正常系] - 別のグループ鍵でも封緘自体は成功すること。
-    // [確認_異常系] - 別のグループ鍵で封緘した監視対象の一覧は検証に失敗して破棄されること。
+    // [確認_異常系] - 別のグループ鍵で封緘した問い合わせは検証に失敗して破棄されること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_wrong_auth);
-    EXPECT_EQ(0, monitored_after_wrong);   // [確認_異常系] - 検証失敗の一覧では監視対象として受理されないこと。
-    EXPECT_EQ(POTR_OK, actual_valid_seal); // [確認_正常系] - 正しいグループ鍵で監視対象の一覧を封緘できること。
-    EXPECT_EQ(POTR_OK, actual_valid_auth); // [確認_正常系] - 正しいグループ鍵で監視対象の一覧の検証に成功すること。
+    EXPECT_EQ(POTR_OK, actual_valid_seal); // [確認_正常系] - 正しいグループ鍵で問い合わせを封緘できること。
+    EXPECT_EQ(POTR_OK, actual_valid_auth); // [確認_正常系] - 正しいグループ鍵で問い合わせの検証に成功すること。
     // [確認_正常系] - 復号後に POTR_FLAG_ENCRYPTED が外れ、POTR_FLAG_FLOW_CONTROL が残ること。
     EXPECT_EQ((uint16_t)POTR_FLAG_FLOW_CONTROL, parsed_valid.flags);
-    // [確認_正常系] - 検証に成功した監視対象の一覧を受理し、監視対象として登録されること。
-    EXPECT_EQ(1, monitored_after_valid);
+    EXPECT_NE(0, actual_is_well_formed); // [確認_正常系] - 復号した問い合わせの形式が正しいこと。
+    EXPECT_EQ(1, actual_is_addressed);   // [確認_正常系] - 自局を載せた問い合わせを、自局へのものと判定すること。
+    // [確認_正常系] - 別のセッションの受信者は、自局へのものと判定しないこと。
+    EXPECT_EQ(0, actual_is_addressed_to_other);
 
     // Cleanup
-    potr_internal_flow_control_stop(&receiver_ctx);
     cplat_local_lock_dispose(receiver_ctx.callback_mutex);
     cplat_local_lock_dispose(receiver_ctx.certificate_mutex);
     cplat_local_lock_dispose(wrong_sender_ctx.callback_mutex);

@@ -95,6 +95,28 @@ class potrRecvThreadGapTest : public TestWithParam<GapLoopParam>
     }
     // [サブ手順終了]
 
+    /* 欠番の期限を待つ状態にする。RAW では欠番を待つ期限、再送を行う種別では再送を求める時刻を deadline とする。 */
+    void start_wait(cplat_monotonic_time deadline)
+    {
+        if (is_raw_type(ctx.service.type) != 0)
+        {
+            gap->pending = 1;
+            gap->deadline = deadline;
+        }
+        else
+        {
+            gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_WAITING;
+            gap->request_at = deadline;
+            ctx.may_await_resend = 1;
+        }
+    }
+
+    void end_wait()
+    {
+        gap->pending = 0;
+        gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_IDLE;
+    }
+
     // [サブ手順 名前=potrRecvThreadGapTest.runLoop]
     // 受信待ちのたびに on_wait を呼びながら、受信スレッドを同じスレッドで実行する。on_wait が 0 を返すと終える。
     void runLoop(const std::function<int(size_t)> &on_wait)
@@ -120,6 +142,8 @@ class potrRecvThreadGapTest : public TestWithParam<GapLoopParam>
     }
     // [サブ手順終了]
 
+    static constexpr int64_t kMs = 1000000;
+
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -141,10 +165,10 @@ TEST_P(potrRecvThreadGapTest, waits_until_gap_deadline_only_while_pending)
         .WillByDefault(
             [&](thread_recv_slot *)
             {
-                checks += gap->pending;
-                if (now.tv_nsec >= gap->deadline.tv_nsec)
+                checks += potr_internal_recv_gap_has_deadline(gap);
+                if (now.tv_nsec >= 10 * kMs)
                 {
-                    gap->pending = 0;
+                    end_wait();
                 }
             });
 
@@ -157,8 +181,7 @@ TEST_P(potrRecvThreadGapTest, waits_until_gap_deadline_only_while_pending)
         {
             if (count == 1U)
             {
-                gap->pending = 1;
-                gap->deadline = cplat_monotonic_time{100, 10000000};
+                start_wait(cplat_monotonic_time{100, 10 * kMs});
                 now = cplat_monotonic_time{100, 3000000};
             } // [手順] - 1 回目の待ちの間に、期限が 7 ミリ秒後の欠番が見つかったものとする。
             else if (count == 2U)
@@ -186,7 +209,7 @@ TEST_P(potrRecvThreadGapTest, checks_gap_before_health_timeout)
 {
     // Arrange
     std::vector<std::string> calls;
-    gap->pending = 1; // [状態] - 欠番を待っている状態にする。
+    start_wait(now); // [状態] - 欠番を待っている状態にする。
     // [状態] - 欠番の期限の判定で、"gap" を calls へ残すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_window_check_reorder_timeout(_))
         .WillByDefault([&](thread_recv_slot *) { calls.emplace_back("gap"); });
@@ -208,7 +231,7 @@ TEST_P(potrRecvThreadGapTest, checks_gap_before_health_timeout)
 }
 // [サブ手順参照 名前=potrRecvThreadGapTest.TearDown]
 
-// 待たない設定では、期限の判定を行わないことの確認
+// 待っている欠番がなければ、受信待ちを縮めず、相手ごとに状態を持つ構成と RAW では期限の判定も行わないことの確認
 // [サブ手順参照 名前=potrRecvThreadGapTest.SetUp]
 TEST_P(potrRecvThreadGapTest, does_not_check_without_wait)
 {
@@ -216,8 +239,9 @@ TEST_P(potrRecvThreadGapTest, does_not_check_without_wait)
     ctx.reorder_wait = cplat_timespan{0, 0}; // [状態] - 欠番を待つ時間を 0 にする。
 
     // Pre-Assert
-    // [Pre-Assert確認_正常系] - thread_recv_window_check_reorder_timeout() が呼び出されないこと。
-    EXPECT_CALL(mock_porter, thread_recv_window_check_reorder_timeout(_)).Times(0);
+    // [Pre-Assert確認_正常系] - thread_recv_window_check_reorder_timeout() が、相手ごとに状態を持つ構成と RAW では呼び出されず、再送を行う 1 対 1 では 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_window_check_reorder_timeout(_))
+        .Times((GetParam().is_multi_peer != 0 || is_raw_type(ctx.service.type) != 0) ? 0 : 1);
 
     // Act
     runLoop([](size_t) { return 0; }); // [サブ手順参照 名前=potrRecvThreadGapTest.runLoop]
@@ -291,6 +315,7 @@ TEST_P(potrRecvThreadResendWaitTest, waits_until_retry_and_deadline_only_while_w
                     return 0;
                 }
                 gap->resend_wait.is_waiting = 0;
+                gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_IDLE;
                 return 1;
             });
 
@@ -307,13 +332,14 @@ TEST_P(potrRecvThreadResendWaitTest, waits_until_retry_and_deadline_only_while_w
             {
                 gap->resend_wait.is_waiting = 1;
                 ctx.may_await_resend = 1;
-                gap->resend_wait.retry_at = cplat_monotonic_time{100, 100000000};
+                gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_REQUESTED;
+                gap->request_retry_at = cplat_monotonic_time{100, 100000000};
                 gap->resend_wait.deadline = cplat_monotonic_time{100, 150000000};
             } // [手順] - 1 回目の待ちの間に、100 ミリ秒後に求め直し、150 ミリ秒後を期限とする再送の待ちが始まったものとする。
             else if (count == 2U)
             {
                 now = cplat_monotonic_time{100, 100000000};
-                gap->resend_wait.retry_at = cplat_monotonic_time{100, 200000000};
+                gap->request_retry_at = cplat_monotonic_time{100, 200000000};
             } // [手順] - 2 回目の待ちの間に、求め直す時刻へ達し、次に求め直す時刻が期限より後になったものとする。
             else if (count == 3U)
             {

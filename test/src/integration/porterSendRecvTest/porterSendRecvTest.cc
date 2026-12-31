@@ -110,14 +110,17 @@ static void write_packet_header(vector<uint8_t> &buf, int64_t service_id, uint32
     memset(buf.data() + 48, 0, kPacketHeaderSize - 48U); /* tx_counter、送出 UTC、経過時間の欄 */
 }
 
+/* DATA と PING の ack_num に載せる、送信役の window_size。1 対 1 の再送を行う種別の受信役は、範囲の外の値を破棄する。 */
+static const uint32_t kPeerWindowSize = 16U;
+
 static vector<uint8_t> make_plain_data_packet(int64_t service_id, uint32_t session_id, int64_t session_tv_sec,
                                               int32_t session_tv_nsec, uint32_t seq_num, const string &payload)
 {
     size_t packed_size = POTR_PAYLOAD_ELEM_HDR_SIZE + payload.size();
     vector<uint8_t> packet(kPacketHeaderSize + packed_size, 0);
 
-    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, 0U, POTR_FLAG_DATA,
-                        (uint16_t)packed_size);
+    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, kPeerWindowSize,
+                        POTR_FLAG_DATA, (uint16_t)packed_size);
     write_u16_be(packet, kPacketHeaderSize, 0U);
     write_u32_be(packet, kPacketHeaderSize + 2U, (uint32_t)payload.size());
     memcpy(packet.data() + kPacketHeaderSize + POTR_PAYLOAD_ELEM_HDR_SIZE, payload.data(), payload.size());
@@ -129,8 +132,8 @@ static vector<uint8_t> make_plain_ping_packet(int64_t service_id, uint32_t sessi
 {
     vector<uint8_t> packet(kPacketHeaderSize + POTR_MAX_PATH, ping_state);
 
-    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, 0U, POTR_FLAG_PING,
-                        POTR_MAX_PATH);
+    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, kPeerWindowSize,
+                        POTR_FLAG_PING, POTR_MAX_PATH);
     return packet;
 }
 
@@ -155,7 +158,7 @@ static vector<uint8_t> make_invalid_encrypted_ping_packet(int64_t service_id, ui
 {
     vector<uint8_t> packet(kPacketHeaderSize + POTR_CRYPTO_TAG_SIZE, 0xA5);
 
-    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, 0U,
+    write_packet_header(packet, service_id, session_id, session_tv_sec, session_tv_nsec, seq_num, kPeerWindowSize,
                         (uint16_t)(POTR_FLAG_PING | POTR_FLAG_ENCRYPTED), POTR_CRYPTO_TAG_SIZE);
     return packet;
 }

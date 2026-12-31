@@ -38,7 +38,7 @@ TEST(certificateStopTest, tcp_stop_during_certificate_exchange_completes_quickly
     testing::NiceMock<Mock_openssl> mock_openssl;
     potr_global_config global = global_configuration();
     /* 鍵の確立の期限になる監視の期限と、閉じる期限を、確かめる上限より十分に長くする。 */
-    global.tcp_close_timeout = porter_test_time_setting_ms(60000U);  // [状態] - close の期限を 60 秒とする。
+    global.close_timeout = porter_test_time_setting_ms(60000U);      // [状態] - close の期限を 60 秒とする。
     global.tcp_health_timeout = porter_test_time_setting_ms(60000U); // [状態] - 監視の期限を 60 秒とする。
 
     std::vector<uint16_t> ports;
@@ -86,7 +86,7 @@ TEST(certificateStopTest, send_and_close_do_not_wait_for_unanswered_key_establis
     testing::NiceMock<Mock_openssl> mock_openssl;
     potr_global_config global = global_configuration();
     /* 戻るまでの時間ではなく、期限と監視の期限を十分に長くしても戻ることで、待っていないことを確かめる。 */
-    global.tcp_close_timeout = porter_test_time_setting_ms(120000U);  // [状態] - close の期限を 120 秒とする。
+    global.close_timeout = porter_test_time_setting_ms(120000U);      // [状態] - close の期限を 120 秒とする。
     global.tcp_health_timeout = porter_test_time_setting_ms(120000U); // [状態] - 監視の期限を 120 秒とする。
     std::vector<uint16_t> ports;
     ASSERT_TRUE(allocateTestPorts(1U, ports)); // [状態確認] - allocateTestPorts() の戻り値が true であること。

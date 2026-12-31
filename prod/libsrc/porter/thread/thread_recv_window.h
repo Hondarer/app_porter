@@ -48,6 +48,8 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
  *  @note           RAW では POTR_TRACE_DISCARD_MALFORMED、セッションが分からない相手と旧セッションでは
  *                  POTR_TRACE_DISCARD_SESSION を記録して処理を終えます。
  *                  セッションを受理した場合は、REJECT の処理に先立って POTR_TRACE_RESULT_OK を記録します。
+ *                  ペイロードの長さが正しくない REJECT は POTR_TRACE_DISCARD_MALFORMED を記録します。
+ *                  再送を求めた相手が自局のいまのセッションでない REJECT では、記録のほかに何もしません。
  *                  REJECT の ack_num が next_seq より前または受信ウィンドウ内で受信済みの場合は無視します。
  *                  自スロットの欠番に該当する場合、pending FIN 保持中なら thread_recv_fin_fire() で即時に
  *                  FIN を発火して終了し、そうでなければ全経路を切断して受信ウィンドウと関連状態を破棄します
@@ -62,23 +64,28 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
  *  @brief          受信した NACK に応えて、送信スレッドへ再送を渡すか、REJECT を返します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @param[in]      pkt             受信した NACK。NULL は許可しません。
- *  @note           NACK 以外と、ペイロードの形式が正しくない NACK では何もしません。渡した再送をまだ送っていない通番と、
- *                  再送または REJECT から短時間の同一通番は、重複として破棄します。ただし、NACK が示す最大の送出番号から
- *                  再送または REJECT が失われたと分かる場合は、時間を待たずに応じます。
+ *  @note           NACK 以外と、ペイロードの形式が正しくない NACK では何もしません。
+ *                  求められた番号を小さい順に調べ、まだ送っていない番号を無視します。再送できない番号が 1 つでもあれば、
+ *                  その最初の番号の REJECT を 1 回だけ返し、ほかの番号も再送しません。送信ウィンドウにない番号、
+ *                  相手が受け取れない大きさの番号、待つのをやめている受信者が求めた番号が当てはまります。\n
+ *                  渡した再送をまだ送っていない番号と、再送または REJECT から短時間の同じ番号は、重複として無視します。
+ *                  ただし、NACK が示す最大の送出番号から、再送または REJECT が失われたと分かる場合は、時間を待たずに応じます。\n
+ *                  REJECT を返すときは、相手がすでに受け取ったと分かっている番号を除き、未達を記録します。
  *                  再送は送信スレッドが行うため、本関数は送出を待ちません。
- *                  send_window_mutex を取得します。所有権は移動しません。
+ *                  callback_mutex と send_window_mutex を、重ねずに取得します。所有権は移動しません。
  *                  N:1 では peers_mutex 保護下で呼び出してください。
  */
 void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt);
 
 /**
- *  @brief          PING が示す前方通番までの欠番を走査し、NACK、または RAW の欠番を飛ばす処理を行います。
+ *  @brief          PING または問い合わせが示す通番までの欠番を調べ、再送の要求、または RAW の欠番を飛ばす処理を行います。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
- *  @param[in]      pkt             受信した PING。NULL は許可しません。
+ *  @param[in]      pkt             受信した PING または問い合わせ。NULL は許可しません。
  *  @param[in]      path_idx        受信した経路番号。RAW で、欠番の後に接続を通知する経路に使います。
  *  @note           ヘルス チェック状態の更新や経路イベント発行は、呼び出し側が本関数より先に行います。
- *                  NACK は、PING の通番が受信ウィンドウより先の場合も、受信ウィンドウに入る欠番のすべてについて送ります。
- *                  通番が next_seq 以前の PING では、待機中の欠番の状態と期限を変えません。
+ *                  再送を行う種別では、欠けている番号のすべてを 1 つの NACK で求めます。通番が受信ウィンドウより先の場合は、
+ *                  受信ウィンドウに入る番号だけを求めます。multicast と broadcast では、0 から 5 ミリ秒までの乱数の時間だけ
+ *                  待ってから求めます。前に求めてから短時間の間は、求めません。
  *                  N:1 では peers_mutex 保護下で呼び出してください。所有権は移動しません。
  *                  GROUP では、欠番を飛ばして pending FIN の目標通番に到達すると FIN を発火するため、
  *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
@@ -86,11 +93,13 @@ void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt);
 void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet *pkt, int path_idx);
 
 /**
- *  @brief          欠番を待つ期限の経過を処理します。
+ *  @brief          欠番を待つ期限と、再送を求め直す時刻の経過を処理します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
- *  @note           待機中でない場合と、期限の前では何もしません。
- *                  再送する通信種別では NACK を送ります。RAW では、欠番を飛ばして切断と接続を通知し、
- *                  待たせていたデータを渡します。次の欠番があれば、改めて待つ期限を設定します。
+ *  @note           欠番がない場合と、期限の前では何もしません。
+ *                  再送する通信種別では、欠けている番号のすべてを 1 つの NACK で求めます。求めた後に何も届かない場合は、
+ *                  potr_internal_response_retry_interval() ごとに求め直します。
+ *                  RAW では、欠番を飛ばして切断と接続を通知し、待たせていたデータを渡します。次の欠番があれば、
+ *                  改めて待つ期限を設定します。
  *                  N:1 と GROUP では peers_mutex 保護下で呼び出してください。
  *                  RAW で pending FIN の目標通番に到達すると FIN を発火するため、
  *                  関数からの復帰後は slot の peer 固有メンバーを参照できません。
@@ -99,12 +108,11 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
 void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot);
 
 /**
- *  @brief          再送を求めた先頭の欠番について、再送の求め直しと、待つ期限の経過を処理します。
+ *  @brief          再送を求めた先頭の欠番について、待つ期限の経過を処理します。
  *  @param[in,out]  slot            構成済みの受信状態ビュー。NULL は許可しません。
  *  @return         双方向 UDP の経路受信状態が変化した場合は 1、それ以外は 0 を返します。
  *  @note           再送を待っていない場合は何もしません。
  *                  期限は、先頭の欠番の再送を最初に求めた時点から potr_internal_response_timeout() の時間です。
- *                  期限の前は、potr_internal_response_retry_interval() ごとに再送を求め直します。
  *                  期限を過ぎると、その時点でソケットに届いていたデータグラムを読み終えるまで待ってから、
  *                  REJECT を受けた場合と同じく、保留中の FIN を発火するか、全経路を切断して受信の状態を破棄します。
  *                  証明書方式で鍵の確立を始める側は、切断した場合に、相手との鍵の確立の状態も消します。

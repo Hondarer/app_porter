@@ -70,7 +70,7 @@ class porter_test_tcp_pair
         global.send_queue_depth = 64U;
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
         global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(30000U);
+        global.close_timeout = porter_test_time_setting_ms(30000U);
         porter_test_init_service_time_settings(service);
         service.service_id = 7331;
         service.type = bidirectional_ != 0 ? POTR_TYPE_TCP_BIDIR : POTR_TYPE_TCP;

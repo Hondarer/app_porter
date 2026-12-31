@@ -6,13 +6,15 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_tcp_close_remaining, potr_context *ctx, int *has_deadline_out,
-               cplat_timespan *remaining_out)
+MOCK_WEAK_IMPL(int, potr_internal_udp_sendto_fin, potr_context *ctx, int path_idx, const void *buf, size_t size,
+               const cplat_ipv4_endpoint *endpoint)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret = mock_call->potr_internal_tcp_close_remaining(ctx, has_deadline_out, remaining_out);
+        mock_ret = mock_call->potr_internal_udp_sendto_fin(ctx, path_idx, buf, size, endpoint);
     }
+
     return mock_ret;
 }

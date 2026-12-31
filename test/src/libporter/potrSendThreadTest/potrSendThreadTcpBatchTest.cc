@@ -593,7 +593,7 @@ TEST_F(potrSendThreadTcpBatchTest, retained_data_written_before_new_batch)
     uint8_t retained_payload[8] = {9U, 9U, 9U, 9U, 9U, 9U, 9U, 9U};
     potr_internal_packet_session_hdr shdr = {};
     potr_packet retained = {};
-    (void)potr_internal_packet_build_packed(&retained, &shdr, 0U, retained_payload, sizeof(retained_payload));
+    (void)potr_internal_packet_build_packed(&retained, &shdr, 0U, retained_payload, sizeof(retained_payload), 0U);
     ctx.send_window.base_seq = 0U; // [状態] - 通番 0 の DATA を保持しているものとする。
     ctx.send_window.next_seq = 1U;
     delegate_real_cplat_local_lock_create(&ctx.callback_mutex);

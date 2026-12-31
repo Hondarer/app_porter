@@ -193,7 +193,7 @@ class porterSendRecvFaultTestTcpSimultaneousCloseTest : public TestWithParam<sim
         global.send_queue_depth = 64U;
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
         global.tcp_health_timeout = porter_test_time_setting_ms(60000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(60000U);
+        global.close_timeout = porter_test_time_setting_ms(60000U);
         porter_test_init_service_time_settings(service);
         service.service_id = 7341;
         service.type = POTR_TYPE_TCP_BIDIR;
@@ -278,10 +278,10 @@ TEST_P(porterSendRecvFaultTestTcpSimultaneousCloseTest, both_ends_confirm_delive
     // [確認_正常系 回数=PARAM] - 待ち受ける局が、FIN を処理した経路で FIN_ACK も読んだこと。
     EXPECT_EQ(1, s_states[kReceiver].is_acked);
 
-    // [確認_正常系 回数=PARAM] - 接続する局が、tcp_close_timeout の 60 秒より前に閉じ終えること。(互いに相手が閉じるのを待たないことの確認)
+    // [確認_正常系 回数=PARAM] - 接続する局が、close_timeout の 60 秒より前に閉じ終えること。(互いに相手が閉じるのを待たないことの確認)
     EXPECT_EQ(std::future_status::ready, sender_status);
 
-    // [確認_正常系 回数=PARAM] - 待ち受ける局が、tcp_close_timeout の 60 秒より前に閉じ終えること。(互いに相手が閉じるのを待たないことの確認)
+    // [確認_正常系 回数=PARAM] - 待ち受ける局が、close_timeout の 60 秒より前に閉じ終えること。(互いに相手が閉じるのを待たないことの確認)
     EXPECT_EQ(std::future_status::ready, receiver_status);
 
     EXPECT_EQ(POTR_OK, sender_ret);   // [確認_正常系 回数=PARAM] - 接続する局の戻り値が POTR_OK であること。

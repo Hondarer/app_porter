@@ -33,7 +33,7 @@ Table: porter の主要機能一覧
 | トランスポート | UDP/IPv4、TCP/IPv4 |
 | 通信モデル | UDP: ユニキャスト (`unicast` / `unicast_bidir` / `unicast_bidir_n1` / `unicast_raw_group`)、マルチキャスト、ブロードキャスト<br>TCP: 1:1 接続型通信 (`tcp` / `tcp_bidir`) |
 | 通信モード | **通常モード**: NACK ベース再送制御・スライディング ウィンドウ (最大 256 スロット) <br>**RAW モード** (`*_raw`): 再送なし・ベスト エフォート。届かない通番だけを飛ばし、欠落の位置で DISCONNECTED と CONNECTED を発行 |
-| リオーダー吸収 | `reorder_timeout` でギャップ検出後の待機時間を設定 (省略時は RAW モードが 10 ミリ秒、ほかは 0)。待機中に追い越しパケットが到着すれば NACK / DISCONNECTED を発行しない (通常・RAW モード共通)。マルチキャスト/ブロードキャスト通常モードでは NACK 送出タイミングを 100%〜200% の範囲で自動ジッタ分散し NACK implosion を抑制 |
+| リオーダー吸収 | `reorder_timeout` でギャップ検出後の待機時間を設定 (省略時は RAW モードが 10 ミリ秒、ほかは 0)。待機中に追い越しパケットが到着すれば NACK / DISCONNECTED を発行しない (通常・RAW モード共通)。マルチキャスト/ブロードキャスト通常モードでは、省略時も、最初の NACK を送るまでの時間を受信者ごとにばらつかせ、NACK implosion を抑制 |
 | データ圧縮 | raw DEFLATE (両 OS 共通の app/zlib) |
 | フラグメント化 | 最大 65,535 バイトのメッセージを自動分割・結合 |
 | ヘルス チェック | 片方向 type 1-6 は `health_interval` ごとに PING を送信し (RAW の 3 種は DATA の送信中は送信しません)、有効な PING / DATA 受信で疎通を維持します。双方向 UDP (`unicast_bidir` / `unicast_bidir_n1`) は定周期 PING の送受信で接続を確立するため、実効 `health_interval` が 0 のままでは `CONNECTED` 状態へ遷移しません。各パスの PING 受信状態変化時には割り込み PING も送信します。 |
@@ -66,7 +66,7 @@ porter は JSONC 形式の構成ファイルでサービスを定義します。
 // 共通設定とユニキャスト サービスの例
 {
   "global": {
-    "window_size": 16,
+    "window_size": 256,
     "udp_health_interval": "3000ms",
     "udp_health_timeout": "10000ms",
   },

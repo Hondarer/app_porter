@@ -28,7 +28,8 @@ static inline potr_time_setting porter_test_time_setting_ms(uint64_t millisecond
 
 /**
  * potr_service_open() へ直接渡すグローバル設定の時間項目を、テストの基準の状態にする。
- * ヘルス チェックは無効、TCP close と欠番待ちは即時、フロー制御の時間とグループ鍵を替える周期は既定値とする。
+ * ヘルス チェックは無効、欠番待ちは即時、閉じるときの期限、フロー制御の時間、グループ鍵を替える周期は既定値とする。
+ * 閉じるときの期限を 0 にすると、送信待ちのデータを捨てて POTR_ERR_TIMEOUT を返すため、0 にするテストは明示して上書きする。
  * ゼロ初期化は時間幅 0 の指定であり既定値の選択ではないため、直接構築するテストはこの関数で初期化してから
  * 必要な項目を上書きする。
  */
@@ -38,7 +39,7 @@ static inline void porter_test_init_global_time_settings(potr_global_config &glo
     global.udp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
     global.tcp_health_interval = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
     global.tcp_health_timeout = porter_test_time_setting_ms(0U, POTR_TIME_CONTROL_DISABLED);
-    global.tcp_close_timeout = porter_test_time_setting_ms(0U);
+    global.close_timeout = porter_test_time_setting_ms(POTR_DEFAULT_CLOSE_TIMEOUT_MS);
     global.reorder_timeout = porter_test_time_setting_ms(0U);
     global.flow_control_request_interval = porter_test_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS);
     global.flow_control_request_lifetime = porter_test_time_setting_ms(POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS);
@@ -104,7 +105,7 @@ class PorterConfigBuilder
 
     PorterConfigBuilder &setTcpCloseTimeout(const std::string &value)
     {
-        tcp_close_timeout_ = value;
+        close_timeout_ = value;
         return *this;
     }
 
@@ -189,7 +190,7 @@ class PorterConfigBuilder
         cplat_fprintf(f, "\"udp_health_timeout\":\"%s\",", udp_health_timeout_.c_str());
         cplat_fprintf(f, "\"tcp_health_interval\":\"%s\",", tcp_health_interval_.c_str());
         cplat_fprintf(f, "\"tcp_health_timeout\":\"%s\",", tcp_health_timeout_.c_str());
-        cplat_fprintf(f, "\"tcp_close_timeout\":\"%s\"},\"services\":{", tcp_close_timeout_.c_str());
+        cplat_fprintf(f, "\"close_timeout\":\"%s\"},\"services\":{", close_timeout_.c_str());
         for (size_t i = 0; i < services_.size(); i++)
         {
             cplat_fprintf(f, "%s%s", i == 0 ? "" : ",", services_[i].c_str());
@@ -239,7 +240,7 @@ class PorterConfigBuilder
     }
     std::vector<std::string> services_;
     std::string tmp_path_;
-    std::string tcp_close_timeout_ = "10s";
+    std::string close_timeout_ = "10s";
 };
 
 #endif /* PORTER_TEST_HELPER_H */

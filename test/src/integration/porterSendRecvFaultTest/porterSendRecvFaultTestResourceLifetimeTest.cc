@@ -468,7 +468,7 @@ TEST_P(porterSendRecvFaultTestStartOrderTest, ping_during_other_path_start_keeps
     ASSERT_TRUE(allocateTestPorts(1U, ports));
     porter_test_tcp_peer peer(ports[0], lifetime_service_id);
     porter_test_init_service_time_settings(service);
-    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+    global.close_timeout = porter_test_time_setting_ms(10000U);
     service.service_id = lifetime_service_id;
     service.type = param.type;
     service.dst_port = ports[0];

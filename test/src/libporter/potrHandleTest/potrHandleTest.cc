@@ -12,6 +12,8 @@
 #include <chrono>
 #include <atomic>
 #include <future>
+#include <ostream>
+#include <string>
 
 using namespace testing;
 
@@ -133,16 +135,51 @@ TEST_P(potrHandleFatalErrorTest, rejects_normal_operation_but_allows_close)
 INSTANTIATE_TEST_SUITE_P(causes, potrHandleFatalErrorTest,
                          testing::Values(POTR_ERR_OUT_OF_MEMORY, POTR_ERR_IO, POTR_ERR_DISCONNECTED));
 
-// TCP で受付済み API が参照を保持したまま close 期限を超過した場合に、キュー中断と全経路の閉じる要求を発行してから参照回収を待つことの確認
-TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_all)
+namespace
+{
+
+/** 期限を過ぎたときに、受付済みの API を待つ処理が中断する対象を確かめる条件です。 */
+struct CloseDeadlineParam
+{
+    const char *name;
+    potr_type type;
+    int expected_close_all; /**< 全経路を閉じる要求の回数。 */
+};
+
+void PrintTo(const CloseDeadlineParam &, std::ostream *);
+void PrintTo(const CloseDeadlineParam &p, std::ostream *os)
+{
+    *os << p.name << ", expected_close_all: " << p.expected_close_all;
+}
+
+} // namespace
+
+class potrHandleCloseDeadlineTest : public testing::TestWithParam<CloseDeadlineParam>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(types, potrHandleCloseDeadlineTest,
+                         testing::Values(CloseDeadlineParam{"tcp", POTR_TYPE_TCP, 1},
+                                         CloseDeadlineParam{"unicast", POTR_TYPE_UNICAST, 0},
+                                         CloseDeadlineParam{"multicast", POTR_TYPE_MULTICAST, 0},
+                                         CloseDeadlineParam{"broadcast", POTR_TYPE_BROADCAST, 0},
+                                         CloseDeadlineParam{"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 0},
+                                         CloseDeadlineParam{"unicast_bidir_n1", POTR_TYPE_UNICAST_BIDIR_N1, 0}),
+                         [](const testing::TestParamInfo<CloseDeadlineParam> &p) { return std::string(p.param.name); });
+
+// 受付済み API が参照を保持したまま閉じる期限を超過した場合に、送信キューを中断し、TCP だけは全経路の閉じる要求も出してから、参照の回収を待つことの確認
+// potr-req: id=POTR-SERVICE-FUNC-006; uuid=0e5fbec0-ea7c-45a5-a2f2-6db90b4acdd5
+TEST_P(potrHandleCloseDeadlineTest, timeout_aborts_queue_before_references_return)
 {
     // Arrange
+    const CloseDeadlineParam &param = GetParam();
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
-    ctx.service.type = POTR_TYPE_TCP;
-    ctx.global.tcp_close_timeout.value = cplat_timespan{0, 50000000};
-    ctx.global.tcp_close_timeout.control = POTR_TIME_CONTROL_VALUE;
+    ctx.service.type = param.type; // [状態] - param.type の、データを送る側のサービスとする。
+    ctx.role = POTR_ROLE_SENDER;
+    ctx.global.close_timeout.value = cplat_timespan{0, 50000000};
+    ctx.global.close_timeout.control = POTR_TIME_CONTROL_VALUE;
     // [状態] - 送信キューのミューテックスを生成する。
     // [状態確認] - cplat_local_lock_create() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx.send_queue.mutex));
@@ -167,11 +204,13 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
     // [状態確認] - potr_internal_handle_acquire() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handle, &active));
 
-    std::promise<void> abort_called;
-    // [状態] - potr_internal_tcp_close_deadline_publish() から戻るように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx)).WillByDefault(Return());
-    // [状態] - potr_internal_tcp_close_remaining() から、has_out に 1、rem_out に 0 を設定して POTR_ERR_TIMEOUT を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_tcp_close_remaining(&ctx, _, _))
+    std::promise<void> wait_started;
+    std::atomic<int> abort_result{POTR_OK};
+    std::atomic<int> wait_count{0};
+    // [状態] - potr_internal_close_deadline_publish() から戻るように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_close_deadline_publish(&ctx)).WillByDefault(Return());
+    // [状態] - potr_internal_close_remaining() から、has_out に 1、rem_out に 0 を設定して POTR_ERR_TIMEOUT を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_close_remaining(&ctx, _, _))
         .WillByDefault(
             [](potr_context *, int *has_out, cplat_timespan *rem_out)
             {
@@ -186,16 +225,24 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
                 return POTR_ERR_TIMEOUT;
             });
 
+    // [状態] - cplat_condvar_wait() から、最初の呼び出しだけ、その時点の送信キューの中断の理由を残して wait_started に通知し、実関数へ渡すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _))
+        .WillByDefault(
+            [&](cplat_condvar *condvar, cplat_local_lock *lock, cplat_timespan timeout)
+            {
+                if (wait_count.fetch_add(1) == 0)
+                {
+                    abort_result.store(ctx.send_queue.failure);
+                    wait_started.set_value();
+                }
+                return delegate_real_cplat_condvar_wait(condvar, lock, timeout);
+            });
+
     // Pre-Assert
-    {
-        InSequence seq;
-        // [Pre-Assert確認_正常系] - potr_internal_tcp_close_deadline_publish() が ctx のアドレスを指定して 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_tcp_close_deadline_publish(&ctx)).Times(1);
-        // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_request_close_all() が ctx のアドレスを指定して 1 回呼び出されること。
-        // [Pre-Assert手順] - potr_internal_tcp_conn_request_close_all() から、abort_called に完了を通知して戻る。
-        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(&ctx))
-            .WillOnce([&](potr_context *) { abort_called.set_value(); });
-    }
+    // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_close_deadline_publish() が ctx のアドレスを指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_close_deadline_publish(&ctx)).Times(1);
+    // [Pre-Assert確認_正常系 回数=PARAM] - potr_internal_tcp_conn_request_close_all() が param.expected_close_all 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(&ctx)).Times(param.expected_close_all);
 
     // Act
     int close_ret = POTR_ERR_UNKNOWN;
@@ -205,17 +252,19 @@ TEST(potrHandleTest, tcp_close_deadline_timeout_aborts_queue_and_requests_close_
             potr_context *closing = nullptr;
             close_ret = potr_internal_handle_begin_close(handle, &closing);
         });
-    // [状態確認] - abort_called の完了を 10 秒以内に待てること。
-    ASSERT_EQ(std::future_status::ready, abort_called.get_future().wait_for(std::chrono::seconds(10)));
-    potr_internal_handle_release(active);
+    // [手順] - 参照の返却を待ち始めるまで待つ。
+    const std::future_status wait_status = wait_started.get_future().wait_for(std::chrono::seconds(10));
+    potr_internal_handle_release(active); // [手順] - 参照を返す。
     closer.join();
 
     // Assert
-    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
-    // [確認_異常系] - ctx.send_queue.failure が POTR_ERR_CANCELED であること。
-    EXPECT_EQ(POTR_ERR_CANCELED, ctx.send_queue.failure);
-    // [確認_正常系] - ctx.tcp_publish_stopped を読んだ cplat_atomic_load_i32() の戻り値が 1 であること。
-    EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_publish_stopped, CPLAT_MEMORY_ORDER_ACQUIRE));
+    // [確認_正常系 回数=PARAM] - 参照の返却を待ち始めたこと。
+    EXPECT_EQ(std::future_status::ready, wait_status);
+    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系 回数=PARAM] - close_ret が POTR_OK であること。
+    // [確認_異常系 回数=PARAM] - 参照の返却を待ち始める前に、送信キューを POTR_ERR_CANCELED で中断していること。
+    EXPECT_EQ(POTR_ERR_CANCELED, abort_result.load());
+    // [確認_正常系 回数=PARAM] - 新しい接続の公開を止めるのは、TCP だけであること。
+    EXPECT_EQ(param.expected_close_all, cplat_atomic_load_i32(&ctx.tcp_publish_stopped, CPLAT_MEMORY_ORDER_ACQUIRE));
 
     // Cleanup
     potr_internal_handle_end_close(&ctx);

@@ -6,6 +6,7 @@ ADD_SRCS += \
     $(MYAPP_DIR)/prod/libsrc/porter/protocol/window.c \
     $(MYAPP_DIR)/prod/libsrc/porter/protocol/seqnum.c \
     $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_session.c \
+    $(MYAPP_DIR)/prod/libsrc/porter/potr_delivery.c \
     $(MYAPP_DIR)/prod/libsrc/porter/potr_path_event.c
 ADD_SRCS += \
     $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_health.c \

@@ -192,7 +192,8 @@ void potr_internal_group_key_renewal_acknowledge_locked(potr_context *ctx, potr_
 
 /* Doxygen コメントは、宣言に記載 */
 
-void potr_internal_group_key_renewal_restart_receiver_locked(potr_context *ctx, potr_internal_certificate_state *state)
+void potr_internal_group_key_renewal_restart_receiver_locked(potr_context *ctx, potr_internal_certificate_state *state,
+                                                             potr_internal_receiver *receiver, cplat_monotonic_time now)
 {
     uint8_t is_awaited = 0U;
 
@@ -203,6 +204,12 @@ void potr_internal_group_key_renewal_restart_receiver_locked(potr_context *ctx, 
 
     potr_internal_certificate_state_dispose(state);
     state->key_awaited = is_awaited;
+
+    /* 鍵を確立し直すまでは、受信者からの範囲の通知を開封できない。古い範囲で、ほかの受信者への送信を止めないようにする。 */
+    if (receiver != NULL)
+    {
+        potr_internal_receiver_retire_locked(ctx, receiver, now);
+    }
 }
 
 /* Doxygen コメントは、宣言に記載 */

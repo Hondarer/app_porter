@@ -468,7 +468,7 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
     global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     global.tcp_health_interval = porter_test_time_setting_ms(100U);
     global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
-    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+    global.close_timeout = porter_test_time_setting_ms(10000U);
     // [状態] - 送信側だけに、毎秒 200 Mbit (失わせる場合は 4 Mbit)、集中許容量 20,000 バイトの上限を設定する。
     make_services(param, ports, services[kSender], services[kReceiver]);
     // [状態] - param.switches_group が 1 の場合は、2 経路を中継役を通してつなぎ、経路 0 を優先グループ 1、経路 1 を 2 とする。

@@ -231,7 +231,7 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
     global.udp_health_timeout = porter_test_time_setting_ms(3000U);
     global.tcp_health_interval = porter_test_time_setting_ms(kPingIntervalMs);
     global.tcp_health_timeout = porter_test_time_setting_ms(3000U);
-    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+    global.close_timeout = porter_test_time_setting_ms(10000U);
     for (potr_service_def &service : services)
     {
         porter_test_init_service_time_settings(service);

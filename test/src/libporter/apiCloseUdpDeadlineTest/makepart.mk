@@ -1,0 +1,14 @@
+TEST_SRCS := $(MYAPP_DIR)/prod/libsrc/porter/api/api_close_udp.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/potr_flow_control.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/potr_path_event.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/potr_notify.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/infra/potr_socket_io.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/infra/potr_udp_send_refusal.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/infra/potr_result.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/packet_seal.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_session.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_slot.c
+LIBS += mock_porter mock_cplat mock_libc
+INCDIR += $(MYAPP_DIR)/prod/libsrc/porter/api
+INCDIR += $(MYAPP_DIR)/prod/libsrc/porter/infra
+INCDIR += $(MYAPP_DIR)/prod/libsrc/porter/thread

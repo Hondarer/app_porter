@@ -734,9 +734,9 @@ TEST_F(certificateTest, tick_client_puts_payload_limit_in_handshake_header)
     ctx->peer_port[0] = 9000U; // [状態] - HANDSHAKE を送れる経路を 1 本用意する。
     std::vector<uint8_t> sent;
     // [状態] - potr_internal_packet_build_ping() から、渡された本文を持つパケットを設定して POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_packet_build_ping(_, _, _, _, _))
+    ON_CALL(mock_porter, potr_internal_packet_build_ping(_, _, _, _, _, _))
         .WillByDefault(
-            [](potr_packet *packet, const potr_internal_packet_session_hdr *, uint32_t, const uint8_t *body,
+            [](potr_packet *packet, const potr_internal_packet_session_hdr *, uint32_t, uint32_t, const uint8_t *body,
                uint16_t body_size)
             {
                 *packet = {};
@@ -1657,18 +1657,26 @@ TEST_F(certificateTest, restarted_receiver_is_still_awaited)
         ctx->receivers = receiver;
     }
 
-    potr_internal_certificate_state *restarted = &ctx->receivers->certificate;
+    potr_internal_receiver *restarted_receiver = ctx->receivers;
+    potr_internal_certificate_state *restarted = &restarted_receiver->certificate;
+    restarted_receiver->active = 1;
+    // [状態] - やり直す受信者が、送出上限を知らせている状態にする。
+    restarted_receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 5U;
     potr_internal_certificate_state *other = &ctx->receivers->next->certificate;
 
     // Pre-Assert
 
     // Act
     // [手順] - 一方の受信者の鍵の確立をやり直させ、もう一方の受信者の返信を反映する。
-    potr_internal_group_key_renewal_restart_receiver_locked(ctx, restarted);
+    potr_internal_group_key_renewal_restart_receiver_locked(ctx, restarted, restarted_receiver, monotonic_ms(100U));
     potr_internal_group_key_renewal_acknowledge_locked(ctx, other, 2U, monotonic_ms(100U));
 
     // Assert
     EXPECT_EQ(nullptr, restarted->session); // [確認_正常系] - やり直した受信者の、古い認証セッションを破棄すること。
+
+    // [確認_正常系] - やり直した受信者の、保持していた送出上限を捨てること。
+    EXPECT_EQ(0U, restarted_receiver->flow_send_limit);
+    EXPECT_EQ(0, restarted_receiver->active); // [確認_正常系] - やり直した受信者が、活動中でなくなること。
 
     // [確認_正常系] - いまの鍵の番号が 1 のままであること。
     EXPECT_EQ(1U, ctx->group_keys.current.number);

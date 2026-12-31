@@ -126,8 +126,9 @@ class threadRecvWindowConnectTest : public Test
         slot.session_id = &ctx.session_id;
         slot.session_ts = &ctx.session_ts;
         slot.dest_addr = ctx.dest_addr;
-        slot.nack_dedup_buf = ctx.nack_dedup_buf;
-        slot.nack_dedup_next = &ctx.nack_dedup_next;
+        slot.reject_record = &ctx.reject_record;
+        slot.receive_start = &ctx.receive_start;
+        slot.peer_window_size = &ctx.peer_window_size;
         slot.peer_session_id = &ctx.peer_session_id;
         slot.peer_session_ts = &ctx.peer_session_ts;
         slot.peer_session_known = &ctx.peer_session_known;
@@ -138,6 +139,7 @@ class threadRecvWindowConnectTest : public Test
         slot.frag_buf_size = &ctx.frag_buf_size;
         slot.frag_packet_count = &ctx.frag_packet_count;
         slot.frag_compressed = &ctx.frag_compressed;
+        slot.frag_first_seq = &ctx.frag_first_seq;
         slot.health_alive = &ctx.health_alive;
         slot.last_recv_at = &ctx.last_recv_at;
         slot.path_last_recv_at = ctx.path_last_recv_at;

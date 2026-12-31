@@ -238,7 +238,7 @@ TEST_F(potrRecvThreadTcpDataTest, flow_control_is_recorded_once_and_passed_to_ha
 }
 // [サブ手順参照 名前=potrRecvThreadTcpDataTest.TearDown]
 
-// TCP で受けたフロー制御パケットを、自分の役割で受け取る状態だけ受け入れた入力として記録することの確認
+// TCP で受けたフロー制御パケットを、自分の役割で受け取る状態だけ受け入れた入力として記録し、TCP で使わない問い合わせを受け入れないことの確認
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
 TEST_F(potrRecvThreadTcpDataTest, flow_control_of_other_role_is_recorded_as_malformed)
 {
@@ -248,27 +248,26 @@ TEST_F(potrRecvThreadTcpDataTest, flow_control_of_other_role_is_recorded_as_malf
     {
         potr_type type;
         potr_role role;
-        int expected_results[3]; // 抑制の要求、監視対象の一覧、問い合わせの順
+        int expected_results[3]; // 抑制の要求、使わない状態の値、問い合わせの順
         int padding;             // 構造体の末尾を 8 バイト境界にそろえるためのパディング
     };
     const int ok = static_cast<int>(POTR_TRACE_RESULT_OK);
     const int malformed = static_cast<int>(POTR_TRACE_DISCARD_MALFORMED);
     const Case cases[] = {
         {POTR_TYPE_TCP, POTR_ROLE_SENDER, {ok, malformed, malformed}, 0},
-        {POTR_TYPE_TCP, POTR_ROLE_RECEIVER, {malformed, malformed, ok}, 0},
-        {POTR_TYPE_TCP_BIDIR, POTR_ROLE_SENDER, {ok, malformed, ok}, 0},
-        {POTR_TYPE_TCP_BIDIR, POTR_ROLE_RECEIVER, {ok, malformed, ok}, 0},
+        {POTR_TYPE_TCP, POTR_ROLE_RECEIVER, {malformed, malformed, malformed}, 0},
+        {POTR_TYPE_TCP_BIDIR, POTR_ROLE_SENDER, {ok, malformed, malformed}, 0},
+        {POTR_TYPE_TCP_BIDIR, POTR_ROLE_RECEIVER, {ok, malformed, malformed}, 0},
     };
     const uint8_t suppress[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {
         static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_SUPPRESS), 0U, 0U, 0U, 1U,
         static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_CAPACITY)};
-    const uint8_t monitor[POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE] = {
-        static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_MONITOR), 1U};
+    const uint8_t unused[POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE] = {3U};
     const uint8_t query[POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE] = {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)};
-    const uint8_t *const payloads[3] = {suppress, monitor, query};
-    const size_t sizes[3] = {sizeof(suppress), sizeof(monitor), sizeof(query)};
+    const uint8_t *const payloads[3] = {suppress, unused, query};
+    const size_t sizes[3] = {sizeof(suppress), sizeof(unused), sizeof(query)};
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
-    // [状態] - 通信記録を有効にし、TCP の 4 通りの通信種別と役割について、形式の正しい 3 種の状態のパケットを用意する。
+    // [状態] - 通信記録を有効にし、TCP の 4 通りの通信種別と役割について、TCP で使う抑制の要求と、TCP では使わない 2 種の状態のパケットを用意する。
     for (const auto &item : cases)
     {
         for (size_t i = 0U; i < 3U; i++)

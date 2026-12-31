@@ -91,7 +91,7 @@ TEST(potrTcpControlTest, tcp_locks_cover_fin_and_fin_ack)
     // Act
     potr_packet control = {};
     potr_internal_packet_session_hdr identity = {};
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity)); // [状態確認] - FIN を構築できること。
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity, 0U)); // [状態確認] - FIN を構築できること。
     int actual_ret_fin = potr_internal_tcp_send_control_packet(&ctx, &control);
     // [状態確認] - FIN_ACK を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin_ack(&control, &identity, 1));
@@ -158,7 +158,7 @@ TEST_P(potrTcpControlSealFailureTest, result_depends_on_whether_any_path_was_sen
     potr_internal_tx_session_init(&ctx.tx_session); // [状態] - 暗号化した 2 経路の TCP のサービスを用意する。
 
     // [状態確認] - FIN を構築できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&control, &identity, 0U));
 
     // Pre-Assert
     // [Pre-Assert確認_異常系 回数=PARAM] - cplat_crypto_encrypt() が、失敗する回まで呼び出されること。

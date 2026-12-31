@@ -152,7 +152,8 @@ class packet_sender
         potr_internal_tx_session_init(&transmission);
         transmission.next_counter_lo = seq_num;
 
-        return potr_internal_packet_build_packed(&packet, &header, seq_num, payload, sizeof(payload)) == POTR_OK &&
+        return potr_internal_packet_build_packed(&packet, &header, seq_num, payload, sizeof(payload), 256U) ==
+                   POTR_OK &&
                potr_internal_packet_seal_derived(&transmission, &packet, &key, wire, &wire_size) == POTR_OK &&
                cplat_socket_sendto(socket_, wire, wire_size, &destination_, &sent, nullptr) == CPLAT_OK &&
                sent == wire_size;

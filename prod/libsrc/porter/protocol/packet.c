@@ -116,11 +116,8 @@ static_assert(POTR_PAYLOAD_ELEM_HDR_SIZE == 6U, "porter: payload element header 
 /* フロー制御パケットのペイロードの形式を確かめる。 */
 static_assert(POTR_FLOW_CONTROL_PAYLOAD_SIZE == 6U && POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE == 5U,
               "porter: flow control payload must be 6 bytes, or 5 bytes without reasons");
-static_assert(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE == 2U, "porter: monitor list header must be 2 bytes");
-static_assert(POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE == POTR_IDENTITY_SIZE,
-              "porter: monitor list entry must hold a session identity");
-static_assert(POTR_FLOW_CONTROL_MONITOR_PAYLOAD_MAX <= POTR_DEFAULT_MAX_PAYLOAD,
-              "porter: monitor list payload must fit in the default max payload");
+static_assert(POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX <= POTR_DEFAULT_MAX_PAYLOAD,
+              "porter: flow control query payload must fit in the default max payload");
 
 /**
  *  @brief          64 ビット値をホスト バイト オーダーからネットワーク バイト オーダーへ変換します。
@@ -154,19 +151,22 @@ static uint64_t ntoh64(uint64_t v);
 static void fill_session_hdr(potr_packet *packet, const potr_internal_packet_session_hdr *shdr);
 
 static void put_network_order(uint8_t *destination, uint64_t value, size_t size);
+static void put_session_identity(uint8_t *destination, const potr_internal_packet_session_hdr *session);
 
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
-                                    uint32_t nack_num, uint8_t *payload, uint32_t counter_high, uint64_t counter_low)
+                                    uint32_t nack_num, uint8_t *payload, uint32_t counter_high, uint64_t counter_low,
+                                    const uint8_t *bitmap)
 {
-    if (packet == NULL || shdr == NULL || payload == NULL)
+    if (packet == NULL || shdr == NULL || payload == NULL || bitmap == NULL || nack_bitmap_test(bitmap, 0U) == 0)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
     put_network_order(payload, counter_high, POTR_PKT_SIZE_TX_COUNTER_HIGH);
     put_network_order(payload + POTR_PKT_SIZE_TX_COUNTER_HIGH, counter_low, POTR_PKT_SIZE_TX_COUNTER);
+    memcpy(payload + POTR_NACK_OFF_BITMAP, bitmap, POTR_NACK_BITMAP_SIZE);
 
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
     packet->payload = payload;
@@ -183,7 +183,7 @@ int potr_internal_packet_build_nack(potr_packet *packet, const potr_internal_pac
 
 int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
                                             uint8_t *payload, potr_flow_control_state state, uint32_t send_limit,
-                                            uint8_t reasons)
+                                            uint8_t reasons, uint32_t received_next, uint32_t received_first)
 {
     uint16_t payload_size;
 
@@ -192,7 +192,7 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (state == POTR_FLOW_CONTROL_STATE_QUERY || state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
+    if (state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
     {
         if (send_limit != 0U || reasons != 0U)
         {
@@ -213,33 +213,26 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
 
     payload[POTR_FLOW_CTRL_OFF_STATE] = (uint8_t)state;
 
-    if (state == POTR_FLOW_CONTROL_STATE_QUERY)
+    /* 送出上限はネットワーク バイト オーダーで格納する。解析側の flow_control_payload_decode() と対称にする。 */
+    payload[POTR_FLOW_CTRL_OFF_LIMIT] = (uint8_t)(send_limit >> 24);
+    payload[POTR_FLOW_CTRL_OFF_LIMIT + 1U] = (uint8_t)(send_limit >> 16);
+    payload[POTR_FLOW_CTRL_OFF_LIMIT + 2U] = (uint8_t)(send_limit >> 8);
+    payload[POTR_FLOW_CTRL_OFF_LIMIT + 3U] = (uint8_t)send_limit;
+
+    if (state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
     {
-        payload_size = (uint16_t)POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
+        payload_size = (uint16_t)POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE;
     }
     else
     {
-        /* 送出上限はネットワーク バイト オーダーで格納する。解析側の flow_control_payload_decode() と対称にする。 */
-        payload[POTR_FLOW_CTRL_OFF_LIMIT] = (uint8_t)(send_limit >> 24);
-        payload[POTR_FLOW_CTRL_OFF_LIMIT + 1U] = (uint8_t)(send_limit >> 16);
-        payload[POTR_FLOW_CTRL_OFF_LIMIT + 2U] = (uint8_t)(send_limit >> 8);
-        payload[POTR_FLOW_CTRL_OFF_LIMIT + 3U] = (uint8_t)send_limit;
-
-        if (state == POTR_FLOW_CONTROL_STATE_UNLIMITED)
-        {
-            payload_size = (uint16_t)POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE;
-        }
-        else
-        {
-            payload[POTR_FLOW_CTRL_OFF_REASONS] = reasons;
-            payload_size = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE;
-        }
+        payload[POTR_FLOW_CTRL_OFF_REASONS] = reasons;
+        payload_size = (uint16_t)POTR_FLOW_CONTROL_PAYLOAD_SIZE;
     }
 
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
     fill_session_hdr(packet, shdr);
-    packet->seq_num = 0;
-    packet->ack_num = 0;
+    packet->seq_num = cplat_hton32(received_next);
+    packet->ack_num = cplat_hton32(received_first);
     packet->flags = cplat_hton16(POTR_FLAG_FLOW_CONTROL);
     packet->payload = payload;
     packet->payload_size = cplat_hton16(payload_size);
@@ -249,41 +242,39 @@ int potr_internal_packet_build_flow_control(potr_packet *packet, const potr_inte
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_packet_build_flow_control_list(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
-                                                 uint8_t *payload, const potr_internal_packet_session_hdr *receivers,
-                                                 size_t count)
+int potr_internal_packet_build_flow_control_query(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
+                                                  uint8_t *payload, uint32_t next_seq, uint32_t window_size,
+                                                  const potr_internal_packet_session_hdr *receivers, size_t count)
 {
+    size_t payload_size = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
     size_t i;
 
-    if (packet == NULL || shdr == NULL || payload == NULL || receivers == NULL || count < 1U ||
-        count > POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX)
+    if (packet == NULL || shdr == NULL || payload == NULL || !packet_window_size_is_valid(window_size) ||
+        count > POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX || (count != 0U && receivers == NULL))
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    /* 受信者のセッション識別子は、ヘッダーと同じ並びとし、解析側の flow_control_monitor_entry() と対称にする。 */
-    payload[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
-    payload[1] = (uint8_t)count;
+    payload[POTR_FLOW_CTRL_OFF_STATE] = (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY;
 
-    for (i = 0U; i < count; i++)
+    if (count != 0U)
     {
-        uint8_t *entry = payload + POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * i;
+        payload[POTR_FLOW_CTRL_OFF_QUERY_COUNT] = (uint8_t)count;
+        payload_size = POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE * count;
 
-        put_network_order(entry + POTR_IDENTITY_UTC_SEC_OFF, (uint64_t)receivers[i].session_tv_sec,
-                          POTR_IDENTITY_UTC_SEC_SIZE);
-        put_network_order(entry + POTR_IDENTITY_ID_OFF, (uint64_t)receivers[i].session_id, POTR_IDENTITY_ID_SIZE);
-        put_network_order(entry + POTR_IDENTITY_UTC_NSEC_OFF, (uint64_t)receivers[i].session_tv_nsec,
-                          POTR_IDENTITY_UTC_NSEC_SIZE);
+        for (i = 0U; i < count; i++)
+        {
+            put_session_identity(payload + POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE * i, &receivers[i]);
+        }
     }
 
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
     fill_session_hdr(packet, shdr);
-    packet->seq_num = 0;
-    packet->ack_num = 0;
+    packet->seq_num = cplat_hton32(next_seq);
+    packet->ack_num = cplat_hton32(window_size);
     packet->flags = cplat_hton16(POTR_FLAG_FLOW_CONTROL);
     packet->payload = payload;
-    packet->payload_size =
-        cplat_hton16((uint16_t)(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE * count));
+    packet->payload_size = cplat_hton16((uint16_t)payload_size);
 
     return POTR_OK;
 }
@@ -291,7 +282,7 @@ int potr_internal_packet_build_flow_control_list(potr_packet *packet, const potr
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
-                                    const uint8_t *health_payload, uint16_t health_payload_size)
+                                    uint32_t window_size, const uint8_t *health_payload, uint16_t health_payload_size)
 {
     if (packet == NULL || shdr == NULL)
     {
@@ -301,7 +292,7 @@ int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_pac
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
     fill_session_hdr(packet, shdr);
     packet->seq_num = cplat_hton32(seq_num);
-    packet->ack_num = 0;
+    packet->ack_num = cplat_hton32(window_size);
     packet->flags = cplat_hton16(POTR_FLAG_PING);
 
     if (health_payload != NULL)
@@ -321,27 +312,31 @@ int potr_internal_packet_build_ping(potr_packet *packet, const potr_internal_pac
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_reject(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
-                                      uint32_t seq_num)
+                                      uint32_t seq_num, uint8_t *payload,
+                                      const potr_internal_packet_session_hdr *requester)
 {
-    if (packet == NULL || shdr == NULL)
+    if (packet == NULL || shdr == NULL || payload == NULL || requester == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
+    put_session_identity(payload, requester);
+
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
-    packet->payload = NULL;
+    packet->payload = payload;
     fill_session_hdr(packet, shdr);
     packet->seq_num = 0;
     packet->ack_num = cplat_hton32(seq_num);
     packet->flags = cplat_hton16(POTR_FLAG_REJECT);
-    packet->payload_size = 0;
+    packet->payload_size = cplat_hton16((uint16_t)POTR_REJECT_PAYLOAD_SIZE);
 
     return POTR_OK;
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_packet_build_fin(potr_packet *packet, const potr_internal_packet_session_hdr *shdr)
+int potr_internal_packet_build_fin(potr_packet *packet, const potr_internal_packet_session_hdr *shdr,
+                                   uint32_t received_next)
 {
     if (packet == NULL || shdr == NULL)
     {
@@ -351,7 +346,7 @@ int potr_internal_packet_build_fin(potr_packet *packet, const potr_internal_pack
     memset(packet, 0, POTR_PACKET_HEADER_SIZE);
     packet->payload = NULL;
     fill_session_hdr(packet, shdr);
-    packet->seq_num = 0;
+    packet->seq_num = cplat_hton32(received_next);
     packet->ack_num = 0;
     packet->flags = cplat_hton16(POTR_FLAG_FIN);
     packet->payload_size = 0;
@@ -383,7 +378,7 @@ int potr_internal_packet_build_fin_ack(potr_packet *packet, const potr_internal_
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_packet_build_packed(potr_packet *out, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
-                                      const void *packed_payload, size_t payload_size)
+                                      const void *packed_payload, size_t payload_size, uint32_t window_size)
 {
     if (out == NULL || shdr == NULL || packed_payload == NULL || payload_size == 0 || payload_size > POTR_MAX_PAYLOAD)
     {
@@ -393,7 +388,7 @@ int potr_internal_packet_build_packed(potr_packet *out, const potr_internal_pack
     memset(out, 0, POTR_PACKET_HEADER_SIZE);
     fill_session_hdr(out, shdr);
     out->seq_num = cplat_hton32(seq_num);
-    out->ack_num = 0;
+    out->ack_num = cplat_hton32(window_size);
     out->flags = cplat_hton16(POTR_FLAG_DATA);
     out->payload_size = cplat_hton16((uint16_t)payload_size);
 
@@ -595,4 +590,14 @@ static void put_network_order(uint8_t *destination, uint64_t value, size_t size)
     {
         destination[i] = (uint8_t)(value >> (8U * (size - 1U - i)));
     }
+}
+
+/* セッション識別子を、ヘッダーと同じ並びで書き込む。解析側の session_identity_decode() と対称にする。 */
+static void put_session_identity(uint8_t *destination, const potr_internal_packet_session_hdr *session)
+{
+    put_network_order(destination + POTR_IDENTITY_UTC_SEC_OFF, (uint64_t)session->session_tv_sec,
+                      POTR_IDENTITY_UTC_SEC_SIZE);
+    put_network_order(destination + POTR_IDENTITY_UTC_NSEC_OFF, (uint64_t)session->session_tv_nsec,
+                      POTR_IDENTITY_UTC_NSEC_SIZE);
+    put_network_order(destination + POTR_IDENTITY_ID_OFF, (uint64_t)session->session_id, POTR_IDENTITY_ID_SIZE);
 }

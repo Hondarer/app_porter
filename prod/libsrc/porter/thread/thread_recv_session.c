@@ -19,6 +19,8 @@
 #include <porter/protocol/packet.h>
 #include <porter/protocol/packet_seal.h>
 #include <porter/protocol/window.h>
+#include <porter/potr_delivery.h>
+#include <porter/potr_flow_control.h>
 #include <porter/potr_path_event.h>
 #include <porter/infra/potr_trace.h>
 #include <cplat/clock/monotonic_time.h>
@@ -34,6 +36,11 @@ static void slot_notify_restart(thread_recv_slot *slot);
 static void slot_clear_pending_data(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
 static void slot_forget_resends(thread_recv_slot *slot);
+static void start_receive(thread_recv_slot *slot);
+static void start_receive_if_needed(thread_recv_slot *slot, const potr_packet *pkt);
+static int is_receive_started(const thread_recv_slot *slot);
+static void publish_receive_fin_seq(thread_recv_slot *slot);
+static void mark_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason);
 static uint32_t first_window_seq(const potr_context *ctx, const potr_packet *pkt);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -83,6 +90,12 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
          */
         (void)potr_internal_window_init(slot->recv_window, first_window_seq(ctx, pkt), ctx->global.window_size,
                                         ctx->recv_payload_capacity);
+
+        if ((pkt->flags & POTR_FLAG_FIN) == 0)
+        {
+            start_receive(slot);
+        }
+
         return 1;
     }
 
@@ -128,7 +141,9 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
          */
         if (pkt->session_id == *slot->peer_session_id)
         {
-            return 1; /* 同一セッション: 採用済みのため再初期化不要 */
+            /* 同一セッション: 採用済みのため、受け取り始める番号の記録がない場合のほかは、再初期化しない。 */
+            start_receive_if_needed(slot, pkt);
+            return 1;
         }
         else
         {
@@ -167,7 +182,140 @@ int thread_recv_session_adopt(thread_recv_slot *slot, const potr_packet *pkt)
     (void)potr_internal_window_init(slot->recv_window, first_window_seq(ctx, pkt), ctx->global.window_size,
                                     ctx->recv_payload_capacity);
 
+    if ((pkt->flags & POTR_FLAG_FIN) == 0)
+    {
+        start_receive(slot);
+    }
+
     return 1;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void thread_recv_session_advance_receive(thread_recv_slot *slot, uint32_t next_seq)
+{
+    if (is_reliable_udp_type(slot->ctx->service.type))
+    {
+        potr_internal_receive_start_advance(slot->receive_start, next_seq);
+        publish_receive_fin_seq(slot);
+    }
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void thread_recv_session_note_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason)
+{
+    if (!is_reliable_udp_type(slot->ctx->service.type))
+    {
+        return;
+    }
+
+    mark_lost_data(slot, lost_seq, reason);
+    potr_internal_flow_control_on_receive_start(slot->ctx, slot->peer_id, slot->receive_start,
+                                                slot->recv_window->next_seq);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+void thread_recv_session_discard_fragments(thread_recv_slot *slot)
+{
+    if (*slot->frag_buf_size > 0U && is_reliable_udp_type(slot->ctx->service.type))
+    {
+        mark_lost_data(slot, *slot->frag_first_seq, "reassembly_aborted");
+    }
+
+    thread_recv_slot_clear_fragments(slot);
+}
+
+/*
+ * 採用したセッションの DATA を受け取り始める番号を記録し、フロー制御へ伝える。再送を行う UDP 以外では何もしない。
+ * セッションと受信ウィンドウを設定し終えてから呼ぶ。相手の window_size を不明に戻すため、呼び出し元は、続けて、
+ * 受けたパケットの値を反映する。
+ */
+static void start_receive(thread_recv_slot *slot)
+{
+    potr_internal_receive_start *start = slot->receive_start;
+
+    if (!is_reliable_udp_type(slot->ctx->service.type))
+    {
+        return;
+    }
+
+    potr_internal_receive_start_adopt(start, *slot->peer_session_id, slot->peer_session_ts,
+                                      slot->recv_window->next_seq);
+    publish_receive_fin_seq(slot);
+    *slot->peer_window_size = 0U;
+    potr_internal_flow_control_on_receive_start(slot->ctx, slot->peer_id, start, slot->recv_window->next_seq);
+}
+
+/*
+ * すでに採用しているセッションで、受け取り始める番号をまだ記録していなければ、最初の DATA か PING で記録する。
+ * N:1 でピアを作る処理 (証明書認証の完了を含む) は、受信スレッドの採用の判定を通らずにセッションを設定する。
+ * 1:1 では、FIN を先に受けて採用した場合に、ここで記録する。記録しないと、捨てたデータの印と FIN に載せる番号が
+ * 正しくならない。
+ */
+static void start_receive_if_needed(thread_recv_slot *slot, const potr_packet *pkt)
+{
+    potr_context *ctx = slot->ctx;
+
+    if (!is_reliable_udp_type(ctx->service.type) || (pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0 ||
+        is_receive_started(slot) != 0)
+    {
+        return;
+    }
+
+    /*
+     * ピアを作った時点では、相手が続きから送る番号が分からないため、受信ウィンドウもここで合わせる。
+     * FIN の目標通番を待っている間は、目標までの欠番を埋めている途中のため、変えない。
+     */
+    if (slot->peer != NULL && *slot->pending_fin == 0)
+    {
+        /* ピアを作る時点で同じ大きさを確保しており、再確保が起きないため、戻り値は明示的に破棄する。 */
+        (void)potr_internal_window_init(slot->recv_window, first_window_seq(ctx, pkt), ctx->global.window_size,
+                                        ctx->recv_payload_capacity);
+    }
+
+    start_receive(slot);
+}
+
+/* いま受信している送信者のセッションで、受け取り始める番号を記録しているかを返す。 */
+static int is_receive_started(const thread_recv_slot *slot)
+{
+    const potr_internal_receive_start *start = slot->receive_start;
+
+    return start->is_known != 0 && start->session_id == *slot->peer_session_id &&
+           session_ts_compare(&start->session_ts, slot->peer_session_ts) == 0;
+}
+
+/*
+ * いま受信している送信者のセッションで、データを利用者へ渡せなかったことを記録する。
+ * 送信者のセッションが替わった後に、前のセッションの断片を捨てる場合は、知らせる相手がいないため記録しない。
+ */
+static void mark_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason)
+{
+    if (is_receive_started(slot) == 0 || potr_internal_receive_start_mark_lost(slot->receive_start, lost_seq) == 0)
+    {
+        return;
+    }
+
+    publish_receive_fin_seq(slot);
+    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+               "recv[service_id=%" PRId64 "]: peer_id=%" PRIu64 " received data lost, reason=%s seq=%u",
+               slot->ctx->service.service_id, slot->peer_id, reason, (unsigned)lost_seq);
+}
+
+/*
+ * 1:1 の双方向で、FIN に載せる番号を、受信スレッドと並行して FIN を送る閉じる処理へ渡す。
+ * N:1 では、FIN を送る処理が peers_mutex の下で受信の状態を直接読む。
+ */
+static void publish_receive_fin_seq(thread_recv_slot *slot)
+{
+    if (slot->peer == NULL)
+    {
+        cplat_atomic_store_u64(&slot->ctx->receive_fin_seq,
+                               (uint64_t)potr_internal_receive_start_fin_seq(slot->receive_start),
+                               CPLAT_MEMORY_ORDER_RELEASE);
+    }
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -431,9 +579,7 @@ static void slot_clear_pending_data(thread_recv_slot *slot)
 
     if (!is_tcp_type(slot->ctx->service.type))
     {
-        *slot->frag_buf_size = 0U;
-        *slot->frag_packet_count = 0U;
-        *slot->frag_compressed = 0;
+        thread_recv_session_discard_fragments(slot);
     }
 }
 
@@ -454,6 +600,7 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
 
     if (slot->peer != NULL)
     {
+        slot->peer->delivery.is_peer_closed = 0;
         cplat_local_lock_lock(slot->peer->send_window_mutex, cplat_timespan_infinity());
         next_seq = slot->peer->send_window.next_seq;
         cplat_local_lock_unlock(slot->peer->send_window_mutex);
@@ -473,6 +620,10 @@ static void slot_forget_flow_control(thread_recv_slot *slot)
     {
         return;
     }
+
+    cplat_local_lock_lock(slot->ctx->callback_mutex, cplat_timespan_infinity());
+    slot->ctx->delivery.is_peer_closed = 0;
+    cplat_local_lock_unlock(slot->ctx->callback_mutex);
 
     cplat_local_lock_lock(slot->ctx->send_window_mutex, cplat_timespan_infinity());
     next_seq = slot->ctx->send_window.next_seq;
@@ -508,8 +659,15 @@ static void slot_forget_resends(thread_recv_slot *slot)
  * 採用したセッションの受信ウィンドウを始める通番を返す。
  * TCP の送信側は、接続のたびに 0 から番号を付ける。複数の経路では、後の番号が先に届くことがあるため、最初に届いた番号から
  * 始めると、その前のデータを受け取ったものとして扱う。ほかの種別は、送信者の現在の位置から始める。
+ * 双方向 UDP の FIN の seq_num は、相手が自局から次に受け取る番号であり、相手が送る番号ではないため使わない。
  */
 static uint32_t first_window_seq(const potr_context *ctx, const potr_packet *pkt)
 {
-    return is_tcp_type(ctx->service.type) ? 0U : pkt->seq_num;
+    if (is_tcp_type(ctx->service.type) ||
+        (is_bidirectional_udp_type(ctx->service.type) && (pkt->flags & POTR_FLAG_FIN) != 0))
+    {
+        return 0U;
+    }
+
+    return pkt->seq_num;
 }

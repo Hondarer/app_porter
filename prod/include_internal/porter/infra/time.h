@@ -188,4 +188,27 @@ static inline bool potr_internal_optional_monotonic_time_get(const potr_internal
     return true;
 }
 
+/**
+ *  @brief          複数の局の送出の時機をずらすための乱数を、単調時刻から作ります。
+ *  @param[in]      now     現在の単調時刻です。
+ *  @param[in]      salt    局ごとに違う値です。自局のセッション識別子を渡します。
+ *  @param[in]      count   値の個数です。1 以上を指定します。
+ *  @return         0 以上 count 未満の値です。
+ *
+ *  時計の刻みが 1 ナノ秒より粗い環境では、ナノ秒の値の下位の桁が変わりません。
+ *  刻みの粗さが結果に出ないように、ナノ秒の値を salt と混ぜてから使います。\n
+ *  暗号の用途には使えません。
+ */
+static inline uint32_t potr_internal_spread_value(cplat_monotonic_time now, uint32_t salt, uint32_t count)
+{
+    uint64_t mixed = (uint64_t)now.tv_sec * UINT64_C(1000000000) + (uint64_t)now.tv_nsec;
+
+    mixed ^= (uint64_t)salt << 32;
+    mixed = (mixed ^ (mixed >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+    mixed = (mixed ^ (mixed >> 27)) * UINT64_C(0x94D049BB133111EB);
+    mixed ^= mixed >> 31;
+
+    return (uint32_t)(mixed % (uint64_t)count);
+}
+
 #endif /* PORTER_INFRA_TIME_H */

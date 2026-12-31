@@ -12,7 +12,9 @@
  *  相手は、N:1 モードではピアごと、それ以外ではハンドルの通信相手 1 つです。\n
  *  再送を行う UDP の通信種別の受信側は、容量の設定によらず、OS の受信バッファーに収まると見積もった
  *  DATA パケットの数 (受信バッファーの幅) で送出上限の許可数を抑えます。\n
- *  multicast と broadcast では、送出上限を知らせる受信者を、送信者が選んだ監視対象に限ります。
+ *  さらに、両端の window_size の小さいほうから 1 を引いた数を超えて許可しません。送信側に控えがない番号と、
+ *  受信側が受け取れない番号を送らせないためです。\n
+ *  multicast と broadcast でも、受信者の全員が送出上限を知らせます。
  *******************************************************************************
  */
 #ifndef POTR_FLOW_CONTROL_H
@@ -24,7 +26,6 @@
 #include <string.h>
 #include <cplat/clock/monotonic_time.h>
 #include <cplat/clock/timespan.h>
-#include <cplat/clock/timespan.h>
 #include <porter/porter_const.h>
 #include <porter/infra/time.h>
 #include <porter/potr_type_properties.h>
@@ -33,7 +34,7 @@
 /**
  *  送信側が保持する送出上限の状態を表す上位 32 ビットのマスクと値。
  *  1 つの 64 ビット値にまとめるのは、受信スレッドの書き込みと送信スレッドの読み取りをアトミックに 1 回で行うためである。
- *  - 未通知 (0): 下位 32 ビットは基準通番 (最初に割り当てた通番)。有効な上限は「基準通番 + POTR_FLOW_INITIAL_WIDTH」。
+ *  - 未通知 (0): 下位 32 ビットは基準通番 (最初に割り当てた通番)。有効な上限は「基準通番 + 初期の幅」(flow_initial_width())。
  *  - 上限あり (1): 下位 32 ビットは相手から受けた送出上限。
  *  - 上限なし (2): 相手から「上限なし」を受けた。相手のセッションが変わるまで制限しない。
  *  - 相手なし (3): 止まったまま有効期限の間、相手から何も届かなかった。制限しないが、パケットが届いたら未通知へ戻す。
@@ -44,13 +45,13 @@
 #define POTR_FLOW_SEND_LIMIT_UNLIMITED  0x0000000200000000ULL
 #define POTR_FLOW_SEND_LIMIT_NO_PEER    0x0000000300000000ULL
 
-/** 送信側が相手から最初の通知を受けるまでの初期の幅 [パケット]。POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN と同じ値だが、意味が異なるため別定数とする。 */
+/** 送信側が相手から最初の通知を受けるまでの初期の幅の上限 [パケット]。POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN と同じ値だが、意味が異なるため別定数とする。 */
 #define POTR_FLOW_INITIAL_WIDTH 4U
 
 /** 送出上限または初期の幅で止まり始めてから、最初の問い合わせを送出するまでの時間 [ms]。 */
 #define POTR_FLOW_QUERY_INITIAL_INTERVAL_MS 10U
 
-/** 問い合わせと一覧の送出し直しで、間隔を延ばす倍率。 */
+/** 問い合わせの送出し直しで、間隔を延ばす倍率。 */
 #define POTR_FLOW_QUERY_BACKOFF_MULTIPLIER 2U
 
 static_assert(POTR_FLOW_QUERY_BACKOFF_MULTIPLIER == 2U, "porter: query backoff must double");
@@ -68,18 +69,52 @@ typedef enum potr_internal_send_limit_state
 } potr_internal_send_limit_state;
 
 /**
+ *  @brief          送信ウィンドウの控えの数から決まる、送ってよい範囲の上限を返します。
+ *
+ *  範囲が控えの数以上になると、受信側が再送を求めた時点で、控えが新しいデータで上書きされ、再送できなくなります。\n
+ *  1 を引くのは、範囲の判定の後に送出した 1 パケットの分の余裕です。
+ *
+ *  @param[in]      window_size  window_size の値 (2 以上)。
+ *  @return         範囲の上限 [パケット]。window_size が 2 未満の場合は 1。失敗モードのない計算のため共通結果コードの適用対象外。
+ */
+static inline uint32_t flow_window_width(uint32_t window_size)
+{
+    return (window_size >= 2U) ? window_size - 1U : 1U;
+}
+
+/**
+ *  @brief          送信側が、最初の通知を受ける前に送ってよい数 (初期の幅) を返します。
+ *  @param[in]      type         通信種別。
+ *  @param[in]      window_size  自局の window_size の値。
+ *  @return         再送を行う UDP の通信種別では、POTR_FLOW_INITIAL_WIDTH と「window_size − 1」の小さいほう。
+ *                  それ以外では POTR_FLOW_INITIAL_WIDTH。失敗モードのない計算のため共通結果コードの適用対象外。
+ */
+static inline uint32_t flow_initial_width(potr_type type, uint32_t window_size)
+{
+    const uint32_t window_width = flow_window_width(window_size);
+
+    if (is_reliable_udp_type(type) && window_width < POTR_FLOW_INITIAL_WIDTH)
+    {
+        return window_width;
+    }
+
+    return POTR_FLOW_INITIAL_WIDTH;
+}
+
+/**
  *  @brief          送信側が、相手から受けた送出上限 (または未通知時の初期の幅) に達しているかを判定します。
  *
  *  通番は循環を考慮した差で比較します。送出上限は、同じ通知の重複と古い通知の喪失で判定が変わらないよう、
  *  バイト数ではなく通番で表します。\n
  *  状態が「上限なし」(POTR_FLOW_SEND_LIMIT_UNLIMITED) または「相手なし」(POTR_FLOW_SEND_LIMIT_NO_PEER) の場合は
  *  制限せず POTR_SEND_LIMIT_OPEN を返します。\n
- *  状態が「未通知」(POTR_FLOW_SEND_LIMIT_UNNOTIFIED) の場合は、「下位 32 ビット + POTR_FLOW_INITIAL_WIDTH」を上限とします。\n
+ *  状態が「未通知」(POTR_FLOW_SEND_LIMIT_UNNOTIFIED) の場合は、「下位 32 ビット + initial_width」を上限とします。\n
  *  状態が「上限あり」(POTR_FLOW_SEND_LIMIT_HELD) の場合は、下位 32 ビットを上限とします。\n
  *  止まった時点 (stalled_at) と最後にパケットを受けた時刻 (received_at) の遅い方から
  *  有効期限が経過した場合は POTR_SEND_LIMIT_EXPIRED を返します。
  *
  *  @param[in]      send_limit  保持している送出上限 (上位 32 ビットの状態と下位 32 ビットの通番の組)。
+ *  @param[in]      initial_width 初期の幅 [パケット] (flow_initial_width())。
  *  @param[in]      received_at 最後に判定対象パケットを受けた時刻。未設定は受けていないことを表し、起点に使いません。
  *  @param[in,out]  stalled_at  送出上限に達して止まった時刻 (未設定は止まっていない)。
  *                              送出上限に達した最初の判定で now を設定し、達していなければ未設定へ戻します。NULL は許可しません。
@@ -96,7 +131,7 @@ typedef enum potr_internal_send_limit_state
  *  値だけを扱う関数です。stalled_at の排他は呼び出し元が行います。
  */
 static inline potr_internal_send_limit_state
-flow_send_limit_judge(uint64_t send_limit, potr_internal_optional_monotonic_time received_at,
+flow_send_limit_judge(uint64_t send_limit, uint32_t initial_width, potr_internal_optional_monotonic_time received_at,
                       potr_internal_optional_monotonic_time *stalled_at, uint32_t next_seq, cplat_monotonic_time now,
                       cplat_timespan lifetime, cplat_monotonic_time *until, uint32_t *allowance)
 {
@@ -116,7 +151,7 @@ flow_send_limit_judge(uint64_t send_limit, potr_internal_optional_monotonic_time
 
     if (state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED)
     {
-        limit = (uint32_t)(send_limit & 0xFFFFFFFFU) + (uint32_t)POTR_FLOW_INITIAL_WIDTH;
+        limit = (uint32_t)(send_limit & 0xFFFFFFFFU) + initial_width;
     }
     else
     {
@@ -170,9 +205,10 @@ flow_send_limit_judge(uint64_t send_limit, potr_internal_optional_monotonic_time
  *
  *  @param[in]      send_limit  現在の送出上限の状態と通番の組。
  *  @param[in]      next_seq    次に割り当てる DATA の通番。
+ *  @param[in]      initial_width 初期の幅 [パケット] (flow_initial_width())。
  *  @return         縮めた後の送出上限の状態と通番の組。失敗モードのない計算のため共通結果コードの適用対象外。
  */
-static inline uint64_t flow_send_limit_clamp_initial(uint64_t send_limit, uint32_t next_seq)
+static inline uint64_t flow_send_limit_clamp_initial(uint64_t send_limit, uint32_t next_seq, uint32_t initial_width)
 {
     uint32_t held;
     uint32_t cap;
@@ -183,7 +219,7 @@ static inline uint64_t flow_send_limit_clamp_initial(uint64_t send_limit, uint32
     }
 
     held = (uint32_t)(send_limit & 0xFFFFFFFFU);
-    cap = next_seq + (uint32_t)POTR_FLOW_INITIAL_WIDTH;
+    cap = next_seq + initial_width;
 
     /* 通番は循環するため、差を符号付きで見て小さいほうを選ぶ。 */
     if ((int32_t)(cap - held) < 0)
@@ -255,10 +291,12 @@ static_assert(POTR_INTERNAL_FLOW_LIMIT_RECHECK_MS > 0 &&
 static_assert(POTR_PERCENT_MAX == 100U, "porter: POTR_PERCENT_MAX must be 100");
 
 /**
- * 止めていない間の積算の減算率の分母 (経過時間 ÷ 9)。
- * 積算は時間幅で保持します。止めている間は経過時間を加算し、止めていない間は経過時間の 1/9 を減算します。
+ * 止めていない間の積算の減算率の分母。
+ * 積算は時間幅で保持します。止めている間は経過時間を加算し、止めていない間は経過時間を同じ速さで減算します。
+ * 1 個の相手のために全体が半分より遅くなる状態が続くと、積算が増えます。これより大きい値にすると、間に合っている相手まで、
+ * 一時的な遅れの積み重ねで対象になります。
  */
-#define POTR_FLOW_ACCUM_DECAY_DIVISOR 9U
+#define POTR_FLOW_ACCUM_DECAY_DIVISOR 1U
 
 /* ピア識別子で参照する、送出可能な状態の記録の件数。衝突時はロック下の判定へ戻る。 */
 #define POTR_FLOW_PEER_READY_CACHE_COUNT 1024U
@@ -280,7 +318,7 @@ static_assert((POTR_FLOW_PEER_READY_CACHE_COUNT & (POTR_FLOW_PEER_READY_CACHE_CO
  */
 #define POTR_FLOW_SLOW_PEER_REJECT_MAX 128U
 
-static_assert(POTR_FLOW_ACCUM_DECAY_DIVISOR == 9U, "porter: POTR_FLOW_ACCUM_DECAY_DIVISOR must be 9");
+static_assert(POTR_FLOW_ACCUM_DECAY_DIVISOR == 1U, "porter: POTR_FLOW_ACCUM_DECAY_DIVISOR must be 1");
 static_assert(POTR_FLOW_SLOW_PEER_BATCH_MAX >= 1U && POTR_FLOW_SLOW_PEER_BATCH_MAX <= 256U,
               "porter: POTR_FLOW_SLOW_PEER_BATCH_MAX out of range");
 static_assert(POTR_FLOW_SLOW_PEER_REJECT_MAX >= POTR_FLOW_SLOW_PEER_BATCH_MAX &&
@@ -388,31 +426,20 @@ static inline size_t flow_excluded_limit(size_t active, uint32_t excluded_count,
 /**
  *  @brief          止める状態の積算を、経過時間に応じて更新します。
  *
- *  全体の送出時間のうち約 10% までの停止を一時的な遅れとして受け入れ、それを超える遅い相手だけを
+ *  全体の送出時間のうち半分までの停止を一時的な遅れとして受け入れ、それを超える遅い相手だけを
  *  除外または切断するための積算式です。
  *  - stalled が非 0 (止める状態): 積算 + 経過時間
- *  - stalled が 0 (止めていない): 積算 − 経過時間 ÷ POTR_FLOW_ACCUM_DECAY_DIVISOR (0 を下回らない)
+ *  - stalled が 0 (止めていない): 積算 − 経過時間 (0 を下回らない)
  *
  *  @param[in]      accum 現在の積算。
  *  @param[in]      elapsed 前回の判定からの経過時間。
  *  @param[in]      stalled     止める状態として加算する場合は非 0、減算する場合は 0。
- *  @param[in,out]  decay_remainder_ns 積算の 1/9 [ns] 未満の端数 (0..8)。
  *  @return         更新後の積算。失敗モードのない計算のため結果コードの対象外です。
  */
-static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat_timespan elapsed, int stalled,
-                                                     uint8_t *decay_remainder_ns)
+static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat_timespan elapsed, int stalled)
 {
     cplat_timespan result;
-    cplat_timespan reduction;
-    uint64_t remainder_numerator_ns;
-    uint32_t next_remainder_ns;
     int compare = 0;
-
-    if (decay_remainder_ns == NULL || *decay_remainder_ns >= POTR_FLOW_ACCUM_DECAY_DIVISOR ||
-        cplat_timespan_is_zero(elapsed))
-    {
-        return accum;
-    }
 
     if (stalled != 0)
     {
@@ -424,46 +451,15 @@ static inline cplat_timespan flow_stall_accum_update(cplat_timespan accum, cplat
         return accum;
     }
 
-    if (elapsed.tv_sec < 0 || elapsed.tv_nsec < 0 || elapsed.tv_nsec >= 1000000000LL || accum.tv_sec < 0 ||
-        accum.tv_nsec < 0 || accum.tv_nsec >= 1000000000LL)
+    if (cplat_timespan_compare(&accum, &elapsed, &compare) != CPLAT_OK)
     {
         return accum;
     }
 
-    reduction.tv_sec = elapsed.tv_sec / (int64_t)POTR_FLOW_ACCUM_DECAY_DIVISOR;
-    remainder_numerator_ns =
-        (uint64_t)(elapsed.tv_sec % (int64_t)POTR_FLOW_ACCUM_DECAY_DIVISOR) * 1000000000U + (uint64_t)elapsed.tv_nsec;
-    reduction.tv_nsec = (int64_t)(remainder_numerator_ns / POTR_FLOW_ACCUM_DECAY_DIVISOR);
-    next_remainder_ns = (uint32_t)(remainder_numerator_ns % POTR_FLOW_ACCUM_DECAY_DIVISOR);
-    if (*decay_remainder_ns < next_remainder_ns)
+    if (compare <= 0 || cplat_timespan_subtract(&accum, &elapsed, &result) != CPLAT_OK)
     {
-        reduction.tv_nsec++;
-        next_remainder_ns = next_remainder_ns - *decay_remainder_ns;
-        next_remainder_ns = POTR_FLOW_ACCUM_DECAY_DIVISOR - next_remainder_ns;
-    }
-    else
-    {
-        next_remainder_ns = *decay_remainder_ns - next_remainder_ns;
-    }
-
-    if (reduction.tv_nsec >= 1000000000LL)
-    {
-        reduction.tv_sec++;
-        reduction.tv_nsec -= 1000000000LL;
-    }
-
-    if (cplat_timespan_compare(&accum, &reduction, &compare) != CPLAT_OK || compare <= 0)
-    {
-        *decay_remainder_ns = 0U;
         return cplat_timespan_zero();
     }
-
-    if (cplat_timespan_subtract(&accum, &reduction, &result) != CPLAT_OK)
-    {
-        return accum;
-    }
-
-    *decay_remainder_ns = (uint8_t)next_remainder_ns;
 
     return result;
 }
@@ -511,12 +507,10 @@ typedef struct potr_internal_flow_control_config
     uint32_t excluded_receiver_count;   /**< 除外または切断する数の上限 [台]。0 = 無効。 */
     uint32_t excluded_receiver_percent; /**< 除外または切断する数の上限 [%]。0 = 無効。 */
     cplat_timespan grace;               /**< 遅い相手が全体を止めてよい猶予時間。 */
-    uint32_t feedback_percent; /**< 監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。 */
-    uint32_t
-        monitored_receiver_count; /**< multicast と broadcast の送信側が監視する受信者の台数の下限 [台]。0 = 下限なし。 */
     uint32_t
         receive_buffer_percent; /**< 受信バッファーの幅の計算に使う割合 [%]。0 = OS の受信バッファーに基づく送出上限を使わない (無効、または対象外の通信種別と役割)。 */
-    uint32_t _pad;              /**< パディング (構造体サイズを 8 [byte] の倍数に揃える)。 */
+    uint32_t
+        window_limited; /**< 許可数を、両端の window_size で抑えるか (1: 抑える)。再送を行う UDP で送出上限を知らせる受信側だけが 1。 */
 } potr_internal_flow_control_config;
 
 /**
@@ -531,8 +525,7 @@ typedef struct potr_internal_flow_control_config
  *                                          指定されていた場合に対応するビットを立てます。NULL 可。
  *                                          (bit 0: capacity, bit 1: suppress, bit 2: resume,
  *                                           bit 3: request_interval, bit 4: request_lifetime,
- *                                           bit 5: grace, bit 6: feedback, bit 7: monitored,
- *                                           bit 8: global capacity/monitored に DISABLED)。
+ *                                           bit 5: grace, bit 8: global capacity に DISABLED)。
  *  @return         POTR_OK または NULL 引数時は POTR_ERR_INVALID_ARGUMENT。
  */
 static inline int potr_internal_flow_control_resolve_values(const potr_service_def *service,
@@ -543,6 +536,7 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
 {
     uint32_t err_mask = 0U;
     uint32_t recv_buf_pct;
+    int notifies_send_limit;
 
     if (disabled_error_mask_out != NULL)
     {
@@ -670,44 +664,6 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
         }
     }
 
-    /* feedback_percent (-1 不可) */
-    if (global->flow_control_feedback_percent == POTR_FLOW_CONTROL_DISABLED ||
-        service->flow_control_feedback_percent == POTR_FLOW_CONTROL_DISABLED)
-    {
-        err_mask |= (1U << 6U);
-    }
-    else if (service->flow_control_feedback_percent != 0U)
-    {
-        config->feedback_percent = service->flow_control_feedback_percent;
-    }
-    else if (global->flow_control_feedback_percent != 0U)
-    {
-        config->feedback_percent = global->flow_control_feedback_percent;
-    }
-    else
-    {
-        config->feedback_percent = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT;
-    }
-
-    /* monitored_receiver_count (service は -1 可、global は -1 不可) */
-    if (global->flow_control_monitored_receiver_count == POTR_FLOW_CONTROL_DISABLED)
-    {
-        err_mask |= (1U << 8U);
-    }
-
-    if (service->flow_control_monitored_receiver_count == POTR_FLOW_CONTROL_DISABLED)
-    {
-        config->monitored_receiver_count = 0U;
-    }
-    else if (service->flow_control_monitored_receiver_count != 0U)
-    {
-        config->monitored_receiver_count = service->flow_control_monitored_receiver_count;
-    }
-    else if (global->flow_control_monitored_receiver_count != POTR_FLOW_CONTROL_DISABLED)
-    {
-        config->monitored_receiver_count = global->flow_control_monitored_receiver_count;
-    }
-
     /* excluded_receiver_count / excluded_receiver_percent (両方とも -1 可、0 = 既定値) */
     if (service->flow_control_excluded_receiver_count == POTR_FLOW_CONTROL_DISABLED)
     {
@@ -773,18 +729,21 @@ static inline int potr_internal_flow_control_resolve_values(const potr_service_d
         recv_buf_pct = (uint32_t)POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT;
     }
 
-    if (recv_buf_pct <= POTR_PERCENT_MAX &&
-        !(is_bidirectional_udp_type(service->type) ||
-          (role == POTR_ROLE_RECEIVER &&
-           (service->type == POTR_TYPE_UNICAST ||
-            (type_uses_shared_destination(service->type) &&
-             effective_health_interval != NULL && effective_health_interval->control == POTR_TIME_CONTROL_VALUE &&
-             !cplat_timespan_is_zero(effective_health_interval->value))))))
+    /* 再送を行う UDP で、送出上限を知らせる受信側か。一対多の受信者は、受信報告を送る構成だけが知らせる。 */
+    notifies_send_limit = is_bidirectional_udp_type(service->type) ||
+                          (role == POTR_ROLE_RECEIVER &&
+                           (service->type == POTR_TYPE_UNICAST ||
+                            (type_uses_shared_destination(service->type) && effective_health_interval != NULL &&
+                             effective_health_interval->control == POTR_TIME_CONTROL_VALUE &&
+                             !cplat_timespan_is_zero(effective_health_interval->value))));
+
+    if (recv_buf_pct <= POTR_PERCENT_MAX && notifies_send_limit == 0)
     {
         recv_buf_pct = 0U;
     }
 
     config->receive_buffer_percent = recv_buf_pct;
+    config->window_limited = (notifies_send_limit != 0) ? 1U : 0U;
 
     if (disabled_error_mask_out != NULL)
     {
@@ -802,14 +761,13 @@ extern "C"
      *  @brief          フロー制御の実効設定を決定し、検査します。
      *
      *  サービス側の 0 はグローバル設定の値を使用します。サービス側の POTR_FLOW_CONTROL_DISABLED は、
-     *  容量、監視する受信者の台数の下限、除外する数の上限 (台数と割合)、受信バッファーの幅の割合に限り
+     *  容量、除外する数の上限 (台数と割合)、受信バッファーの幅の割合に限り
      *  「無効」(0) として扱います。除外する数の上限 (台数と割合) と受信バッファーの幅の割合は、
      *  グローバル設定の POTR_FLOW_CONTROL_DISABLED も「無効」(0) として扱い、グローバル設定の 0 は既定値とします。\n
-     *  除外する数の上限の割合は 100 以下、予算 (feedback_percent) は 1 から 100、監視する受信者の台数の下限は
-     *  POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX 以下、受信バッファーの幅の割合は無効でなければ 1 から 100 であることを検査します。\n
+     *  除外する数の上限の割合は 100 以下、受信バッファーの幅の割合は無効でなければ 1 から 100 であることを検査します。\n
      *  受信バッファーの幅の割合は、OS の受信バッファーに基づく送出上限を使わない場合に 0 とします。
      *  使う受信側は、unicast、multicast、broadcast の受信者 (multicast と broadcast は実効ヘルス チェック間隔が正の場合だけ)、
-     *  unicast_bidir と unicast_bidir_n1 の両方の役割です。\n
+     *  unicast_bidir と unicast_bidir_n1 の両方の役割です。同じ受信側が、window_size による制限 (window_limited) も使います。\n
      *  再送周期、有効期限、猶予時間は、正の有限時間幅であることを検査します。
      *  容量が 0 でない場合は、要求のしきい値から容量までの余裕 (容量 − 容量 × 要求のしきい値 ÷ 100) が
      *  max_message_size 以上であることを検査します。\n
@@ -833,8 +791,9 @@ extern "C"
      *                  受信に使う全経路のソケットから OS の受信バッファーの大きさ (SO_RCVBUF) を取得し、最も小さい値から
      *                  受信バッファーの幅を求めます。取得できなかった場合は、警告を診断出力に記録し、
      *                  このハンドルでは OS の受信バッファーに基づく送出上限を使いません。\n
-     *                  容量が 0 で、OS の受信バッファーに基づく送出上限も使わない受信側 (multicast と broadcast の受信者、
-     *                  RAW 系、片方向送信者を除く) は、状態が「上限なし」の通知と問い合わせへの応答を行うために資源を生成します。
+     *                  再送を行う UDP で送出上限を知らせる受信側 (実効設定の window_limited が 1) は、容量と受信バッファーに
+     *                  よらず、window_size から決まる送出上限を使うために資源を生成します。\n
+     *                  容量が 0 の TCP の受信側は、状態が「上限なし」の通知を行うために資源を生成します。
      *                  それ以外の構成では何も生成せず、以後の各関数は何もしません。
      *                  UDP では、自局の上限が決まり、経路のソケットを開いた後、受信スレッドと通知スレッドの起動前に呼びます。
      *  @param[in,out]  ctx     実効設定 (flow_control_config) と global.max_payload を設定済みのコンテキスト。
@@ -935,22 +894,23 @@ extern "C"
     /**
      *  @brief          受信を終えた位置を反映し、必要な場合に送出上限を送信側へ知らせます。
      *
-     *  送出上限は「次に受信する通番 + 許可数」です。許可数は、「占有量による許可数」と「受信バッファーの幅」の
-     *  小さいほうです。占有量による許可数は、占有量が「容量 × 要求のしきい値」を超えている場合は 0、
+     *  送出上限は「次に受信する通番 + 許可数」です。許可数は、「占有量による許可数」、「受信バッファーの幅」、
+     *  「両端の window_size の小さいほう − 1」のうち最も小さい値です。相手の window_size が分からない間は、許可数を 1 とします。
+     *  占有量による許可数は、占有量が「容量 × 要求のしきい値」を超えている場合は 0、
      *  それ以外は (「容量 × 要求のしきい値」 − 占有量) ÷ 1 パケットの大きさ (切り捨て) + 1 です。
      *  1 パケットの大きさは、相手が送る 1 パケットのペイロードの最大長と「そのセッションで受信した DATA パケット 1 個の
      *  展開後の大きさの最大値」の大きいほうを使います (セッションが変わると、展開後の大きさの最大値は 0 に戻ります)。
-     *  容量が 0 の受信側は受信バッファーの幅だけを、OS の受信バッファーに基づく送出上限を使わない受信側は
-     *  占有量による許可数だけを使います。受信バッファーの全体の幅は POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN 以上とします。
+     *  容量が 0 の受信側は占有量による許可数を、OS の受信バッファーに基づく送出上限を使わない受信側は受信バッファーの幅を、
+     *  TCP は window_size による値を使いません。受信バッファーの全体の幅は POTR_FLOW_RECEIVE_BUFFER_WIDTH_MIN 以上とします。
      *  N:1 モードでは、すべてのピアが 1 つのソケットを共有するため、全体の幅を送信中のピア (直近の
      *  要求再送間隔内に DATA または問い合わせを受けたピアの数で割ります (送信中のピアがない場合は 1)。
      *  ピアごとの幅が POTR_FLOW_TURN_WIDTH 以上の場合は全員にその幅で許可し、すでに知らせた送出上限は戻しません。
      *  POTR_FLOW_TURN_WIDTH 未満の場合は順番の許可へ切り替え、全ピアの未使用の許可の合計が全体の幅を
      *  超えない範囲で、1 回の許可を POTR_FLOW_TURN_WIDTH パケットまでとします。\n
      *  容量が 0 の受信側は、下の最初の送出と更新だけを行い、占有量の条件は常に満たすものとして扱います。\n
-     *  multicast と broadcast の受信者は、送信者から受けた監視対象の一覧に自身が含まれている間だけ、
-     *  最初の送出と更新を行います。監視対象でない間は、送出上限を知らせていないものとして扱い、
-     *  送り終えた時点の判定も行いません。\n
+     *  multicast と broadcast の受信者は、相手を採用した後の最初の更新だけを、1 個から許可数の半分までの乱数で決めた位置で
+     *  送出します。受信者の全員が同じ番号で更新を送ると、送信者の受信バッファーに通知が集中するためです。
+     *  2 回目以降は、ほかの通信種別と同じ位置で送出します。\n
      *  次の時点でフロー制御パケットを送出します。
      *  - 相手にまだ送出上限を知らせていない場合 (相手を新しい通信として採用した後、または次に受信する通番が
      *    前回知らせた時点より前へ戻った後)。状態の値は、要求中なら抑制の要求、それ以外は解除とします。
@@ -962,6 +922,9 @@ extern "C"
      *      相手が上限で止まっている間に、受信側が何も送出しない状態を作らないためです。
      *    - 前回知らせた範囲 (前回の送出の時点の「次に受信する通番」から送出上限まで) の半分以上を受信し、
      *      占有量が解除のしきい値を下回っていれば、送出上限の更新を送出します。
+     *
+     *  再送を行う UDP では、送出上限とともに、次に受信する通番と、受け取り始めの番号
+     *  (potr_internal_flow_control_on_receive_start()) を知らせます。
      *
      *  状態の遷移とパケットの送出は、相手ごとの排他の下で一組として行います。\n
      *  フロー制御が無効の場合と、容量超過で受信を再開しない状態の相手には、何もしません。
@@ -992,9 +955,7 @@ extern "C"
      *
      *  N:1 モードでは、占有量が 0 になり、ピアが解放された相手の記録も解放します。また、直近の
      *  要求再送間隔内に DATA も問い合わせもないピアを送信中のピアの数から外し、
-     *  順番の許可で枠が空いた場合は待っているピアへ許可を送出します。\n
-     *  multicast と broadcast の受信者は、監視対象の一覧を要求有効期間の間受け取っていない場合、
-     *  監視対象でなくなったものとして扱い、送出上限を知らせていない状態に戻します。
+     *  順番の許可で枠が空いた場合は待っているピアへ許可を送出します。
      *
      *  @param[in,out]  ctx     コンテキスト。
      *  @param[in]      now     現在の単調増加時刻。
@@ -1039,6 +1000,43 @@ extern "C"
                                                             const struct potr_internal_peer_context *peer);
 
     /**
+     *  @brief          相手から受けた window_size を、許可数の計算に反映します。
+     *
+     *  許可数は、両端の window_size の小さいほうから 1 を引いた数を超えません。相手の値が分からない間は 1 とします。\n
+     *  同じセッションの 2 回目以降の呼び出しは、何も変えません。
+     *
+     *  @param[in,out]  ctx             コンテキスト。NULL の場合と、window_size による制限を使わない場合は何もしません。
+     *  @param[in]      peer_id         相手のピア識別子 (N:1 モード以外では POTR_PEER_NA)。
+     *  @param[in]      session_id      相手のセッション識別子。
+     *  @param[in]      session_ts      相手のセッション開始時刻。NULL は許可しません。
+     *  @param[in]      window_size     相手の window_size (検査済みの値)。
+     *
+     *  @par            スレッド セーフ
+     *  受信スレッドから呼びます。N:1 モードでは、呼び出し元が peers_mutex を保持していること。
+     */
+    extern void potr_internal_flow_control_on_window_size(potr_context *ctx, potr_peer_id peer_id, uint32_t session_id,
+                                                          const cplat_utc_time *session_ts, uint32_t window_size);
+
+    /**
+     *  @brief          相手の DATA を受け取り始めたこと、または受け取り直したことを反映します。
+     *
+     *  受け取り始めの番号は、送出上限の通知に載せ、送信側が「届いていないと分かった番号」を判定するために使います。\n
+     *  受け取り始めの番号、または「途中のデータを利用者へ渡せなかった」印が変わった場合は、送出上限をまだ知らせていない状態へ戻し、
+     *  次の契機で知らせ直します。
+     *
+     *  @param[in,out]  ctx             コンテキスト。NULL の場合と、window_size による制限を使わない場合は何もしません。
+     *  @param[in]      peer_id         相手のピア識別子 (N:1 モード以外では POTR_PEER_NA)。
+     *  @param[in]      start           採用したセッションの受け取り始めの番号。NULL は許可しません。
+     *  @param[in]      next_seq        受信ウィンドウで次に受信する通番。
+     *
+     *  @par            スレッド セーフ
+     *  受信スレッドから呼びます。N:1 モードでは、呼び出し元が peers_mutex を保持していること。
+     */
+    extern void potr_internal_flow_control_on_receive_start(potr_context *ctx, potr_peer_id peer_id,
+                                                            const potr_internal_receive_start *start,
+                                                            uint32_t next_seq);
+
+    /**
      *  @brief          相手からの受信を再開しない状態かどうかを返します。
      *
      *  容量超過で切断した相手は、占有量が解除のしきい値を下回るまで、新しい通信として採用しません。
@@ -1063,16 +1061,11 @@ extern "C"
     /**
      *  @brief          相手から受信したフロー制御パケットを処理します。
      *
-     *  双方向 UDP と TCP、片方向 UDP の受信者 (監視対象の一覧および問い合わせ) で使います。\n
-     *  状態が監視対象の一覧 (POTR_FLOW_CONTROL_STATE_MONITOR) のパケットは、multicast と broadcast の受信者だけが受理し、
-     *  一覧に自身のセッション識別子が含まれていれば監視対象として、含まれていなければ監視対象でないものとして動作します。
-     *  採用している送信者のセッションから自身を含む一覧を受けるたびに、次に受信する通番が分かっていれば、
-     *  その時点の状態 (抑制の要求中は抑制の要求、そうでなければ解除) と送出上限をフロー制御パケットで 1 回送出します。
-     *  そのほかの通信種別と役割、形式が不正な一覧は破棄します。\n
-     *  状態が問い合わせ (POTR_FLOW_CONTROL_STATE_QUERY) のパケットは、採用している相手のセッションからのものだけを受理し、
-     *  その時点の状態 (抑制の要求中は抑制の要求、そうでなければ解除、送出上限を使わないなら上限なし) と送出上限を
-     *  フロー制御パケットで 1 回送出します。\n
-     *  状態が上限なし (POTR_FLOW_CONTROL_STATE_UNLIMITED) のパケットでは、送出上限だけを解除し、
+     *  双方向 UDP と TCP、片方向 UDP の受信者 (問い合わせ) で使います。\n
+     *  状態が問い合わせ (POTR_FLOW_CONTROL_STATE_QUERY) のパケットは、採用している相手のセッションからのもので、
+     *  自局へのもの (potr_internal_flow_control_query_is_addressed()) だけを受理し、
+     *  その時点の状態 (抑制の要求中は抑制の要求、そうでなければ解除) と送出上限をフロー制御パケットで 1 回送出します。\n
+     *  状態が上限なし (POTR_FLOW_CONTROL_STATE_UNLIMITED) のパケット (TCP だけで使う) では、送出上限だけを解除し、
      *  送信スレッドへ通知します。有効な抑制の要求は取り消しません。\n
      *  抑制の要求では、期限を「現在時刻 + 有効期限」へ更新して理由を保持し、解除では要求なしと理由なしへ戻します。
      *  どちらも、その相手の送出上限を上書きし、受けた時刻を記録します。ただし、送出上限を運ばない印
@@ -1095,15 +1088,53 @@ extern "C"
     /**
      *  @brief          UDP の送信側が相手へ「問い合わせ」のフロー制御パケットを 1 回送出します。
      *
+     *  次に割り当てる DATA の通番と、自局の window_size を載せます。受信側は、その時点の状態と送出上限を返し、
+     *  まだ受け取っていない番号があれば再送を求めます。\n
+     *  multicast、broadcast では potr_internal_flow_control_send_receiver_query() を使います。
      *  multicast、broadcast、TCP、RAW 系では何もしません。
      *
      *  @param[in,out]  ctx     コンテキスト。
      *  @param[in,out]  peer    N:1 モードの相手のピア。それ以外では NULL。
      *
      *  @par            スレッド セーフ
-     *  N:1 モードでは、呼び出し元が peers_mutex を保持していること。
+     *  N:1 モードでは、呼び出し元が peers_mutex を保持していること。内部で send_window_mutex を取得します。
      */
     extern void potr_internal_flow_control_send_query(potr_context *ctx, struct potr_internal_peer_context *peer);
+
+    /**
+     *  @brief          multicast と broadcast の送信者が、指定した受信者へ「問い合わせ」を送出します。
+     *
+     *  DATA と同じ宛先へ、応答を求める受信者の識別子を載せて送ります。1 パケットに載せきれない場合は、
+     *  先頭から順に、複数のパケットに分けます。\n
+     *  multicast と broadcast の送信者以外と、count が 0 の場合は何もしません。
+     *
+     *  @param[in,out]  ctx         コンテキスト。
+     *  @param[in]      receivers   応答を求める受信者の識別子。service_id は使いません。count が 0 でなければ NULL は許可しません。
+     *  @param[in]      count       受信者の数。
+     *
+     *  @par            スレッド セーフ
+     *  呼び出し元は send_window_mutex、callback_mutex を保持しないこと。内部で send_window_mutex を取得します。
+     */
+    extern void potr_internal_flow_control_send_receiver_query(potr_context *ctx,
+                                                               const potr_internal_packet_session_hdr *receivers,
+                                                               size_t count);
+
+    /**
+     *  @brief          1 個の問い合わせに載せられる受信者の数を返します。
+     *  @param[in]      ctx コンテキスト。NULL は許可しません。
+     *  @return         POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX と、1 パケットに収まる数の小さいほう (1 以上)。
+     *                  失敗モードのない計算のため共通結果コードの適用対象外。
+     */
+    extern size_t potr_internal_flow_control_query_capacity(const potr_context *ctx);
+
+    /**
+     *  @brief          問い合わせが、自局に応答を求めるものかを返します。
+     *  @param[in]      ctx コンテキスト。NULL は許可しません。
+     *  @param[in]      pkt 形式の検査 (flow_control_is_well_formed()) を終えた問い合わせ。NULL は許可しません。
+     *  @return         1 対 1 と N 対 1 では常に 1。multicast と broadcast では、自局の識別子が載っている場合だけ 1。
+     *                  失敗モードのない述語のため共通結果コードの適用対象外。
+     */
+    extern int potr_internal_flow_control_query_is_addressed(const potr_context *ctx, const potr_packet *pkt);
 
     /**
      *  @brief          双方向 UDP (1:1 および N:1) で相手から何らかのパケットを受けたことを記録します。
@@ -1172,12 +1203,11 @@ extern "C"
      *  @brief          受信報告に載せる、その時点の自身の送出上限と許可数の上限を返します。
      *
      *  unicast、multicast、broadcast の受信者は、受信報告の seq_num に許可数の上限、ack_num に送出上限を載せます。
-     *  許可数の上限は、「受信バッファーの幅」(OS の受信バッファーに基づく送出上限を使う場合) と、
-     *  「容量から決まる最大の許可数」(容量を設定している場合、占有量が 0 のときの占有量による許可数) の小さいほうです。
-     *  どちらか一方だけを使う場合はその値となり、送出上限がある場合は必ず 1 以上になります。
-     *  送信者は、unicast と監視対象の送出上限の回復、および multicast と broadcast の監視対象を選ぶための
-     *  順位付けと監視する数の計算に使います。\n
-     *  送出上限がないのは、送出上限を使わない受信側 (資源が未生成、または上限なしモード)、送信者をまだ採用していない
+     *  許可数の上限は、「受信バッファーの幅」(OS の受信バッファーに基づく送出上限を使う場合)、
+     *  「容量から決まる最大の許可数」(容量を設定している場合、占有量が 0 のときの占有量による許可数)、
+     *  「両端の window_size の小さいほう − 1」のうち最も小さい値です。送出上限がある場合は必ず 1 以上になります。\n
+     *  送信者は、通知のフロー制御パケットを失った場合に、受信報告の送出上限で追い付きます。\n
+     *  送出上限がないのは、送出上限を使わない受信側 (資源が未生成)、送信者をまだ採用していない
      *  受信側 (次に受信する通番を受け取っていない)、容量超過で受信を再開しない状態の受信側です。
      *
      *  @param[in,out]  ctx             コンテキスト。
@@ -1194,40 +1224,23 @@ extern "C"
                                                        uint32_t *max_allowance);
 
     /**
-     *  @brief          multicast と broadcast の送信者が、監視対象の一覧を受信者へ送出します。
-     *
-     *  監視対象を選び直し (potr_internal_receiver_monitor_list())、監視対象が変わった時点と、
-     *  フロー制御の要求再送周期で、監視対象の一覧のパケット (状態が POTR_FLOW_CONTROL_STATE_MONITOR) を
-     *  DATA と同じ宛先へ全経路から送出します。監視対象が 0 台の間は送出しません。\n
-     *  最初の送出上限が未通知の監視対象がいる間も、停止中の問い合わせと同じ間隔で再送します。
-     *  全員の上限を保持した場合や未通知の相手が対象から外れた場合は、再送の間隔を元に戻します。
-     *  multicast と broadcast の送信者以外では何もしません。
-     *
-     *  @param[in,out]  ctx コンテキスト。
-     *  @param[in]      now 現在の単調増加時刻。
-     *
-     *  @par            スレッド セーフ
-     *  受信スレッドから呼びます。呼び出し元はロックを保持しないこと (内部で callback_mutex を取得します)。
-     */
-    extern void potr_internal_flow_control_monitor_tick(potr_context *ctx, cplat_monotonic_time now);
-
-    /**
      *  @brief          送信側が、相手が「止める状態」であるために新しい DATA の送出を止めるべきかを返します。
      *
      *  相手が「止める状態」であるとは、有効な (期限内の) 抑制の要求があるか、受けた送出上限に達している
      *  (次に割り当てる DATA の通番が送出上限以上である) ことです。片方向 UDP の multicast と broadcast は、
-     *  「止める状態」の受信者を potr_internal_receiver_flow_suppressed() の条件で数え、監視対象の送出上限で
-     *  止まっている間は、問い合わせと同じ間隔 (初回後から 2 倍ずつ、上限は要求再送間隔) で
-     *  監視対象の一覧を送出し直します。\n
+     *  「止める状態」の受信者を potr_internal_receiver_flow_suppressed() の条件で数えます。\n
+     *  UDP では、送出上限で止まっている間、問い合わせを送出します (間隔は初回後から 2 倍ずつ、上限は要求再送間隔)。
+     *  multicast と broadcast では、止めている受信者を、送出上限が手前のものから順に載せます。\n
      *  送出上限に達した時点から有効期限が経過しても次のフロー制御パケットが届かない場合は、送出上限を破棄して再開します。
      *  相手を切断と判定した場合は、その相手の要求と送出上限を取り消します。\n
-     *  N:1 モード以外で使います。close の開始後は、抑制を無視するため常に 0 を返します。
+     *  N:1 モード以外で使います。UDP では、close の開始後も同じ判定を行います。TCP では、close の開始後は抑制しません。
      *
      *  @param[in,out]  ctx         コンテキスト。
      *  @param[in]      now         現在の単調増加時刻。
      *  @param[out]     wait         抑制する場合に、次に判定し直すまでの待機の上限の格納先。NULL は許可しません。
      *  @param[out]     allowance   抑制しない場合に、送出上限に達するまでに送出できる DATA のパケット数の格納先。
-     *                              送出上限を保持していない場合と片方向 UDP では UINT32_MAX を格納します。NULL は許可しません。
+     *                              multicast と broadcast では、待つ対象の受信者の全員のうち最も小さい値です。
+     *                              送出上限を保持していない場合は UINT32_MAX を格納します。NULL は許可しません。
      *  @return         抑制する場合は 1、しない場合は 0。失敗モードのない述語のため共通結果コードの適用対象外。
      *
      *  @par            スレッド セーフ
@@ -1244,15 +1257,14 @@ extern "C"
      *  期限が経過した要求は、要求なしへ戻します。\n
      *  切断と判定したピアは、要求と送出上限を取り消して 0 を返します。
      *  要求と送出上限の変化は、要求または送出上限を保持しているピアの数 (potr_context::flow_tracked_peers) へ反映します。\n
-     *  close の開始後は、抑制を無視するため常に 0 を返します。存在しないピアは 0 を返します。
+     *  close の開始後も、同じ判定を行います。存在しないピアは 0 を返します。
      *
      *  @param[in,out]  ctx         コンテキスト。
      *  @param[in]      peer_id     ピア識別子。
      *  @param[in]      now          現在の単調増加時刻。
      *  @param[out]     deferred    送信スレッドが保留している、このピア宛のエントリ数の格納先。NULL は許可しません。
      *  @param[out]     allowance   送出上限に達するまでに送出できる DATA のパケット数の格納先。NULL 可。
-     *                              送出上限を保持していない場合、抑制する場合、close の開始後、存在しないピアでは
-     *                              UINT32_MAX を格納します。
+     *                              送出上限を保持していない場合、抑制する場合、存在しないピアでは UINT32_MAX を格納します。
      *  @return         抑制する場合は 1、しない場合は 0。失敗モードのない述語のため共通結果コードの適用対象外。
      *
      *  送信スレッドは、同じピア宛ての外側パケットをまとめて送る数を allowance 以下に抑えます。\n
@@ -1306,7 +1318,7 @@ extern "C"
      *
      *  妨げが記録されているピア、または保留エントリがある状態でキュー満杯が記録されたピアについて、
      *  止める状態 (potr_internal_flow_control_peer_state() と同じ判定) である時間を積算します。
-     *  止める状態でない間は経過時間 ÷ 9 を減算し、積算が 0 に戻った時点で妨げの記録を消します。\n
+     *  止める状態でない間は経過時間を減算し、積算が 0 に戻った時点で妨げの記録を消します。\n
      *  有効な要求の理由が通信記録だけのピアは、送出上限に達していても積算を据え置き (加算も減算もしない)、
      *  次に述べるピアの数に含めず、切断対象にもしません (flow_stall_classify())。\n
      *  同時に止める状態にあるピアの数が flow_excluded_limit() (接続中のピア数に対する上限) を

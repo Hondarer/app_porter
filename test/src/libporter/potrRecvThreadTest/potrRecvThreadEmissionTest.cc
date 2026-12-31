@@ -43,17 +43,19 @@ static int parse_ping(potr_packet *packet, const void *buf, size_t size)
 
 static void use_receive_dependencies(Mock_porter &mock_porter, const uint8_t *key)
 {
-    ON_CALL(mock_porter, potr_internal_packet_build_ping(_, _, _, _, _))
-        .WillByDefault([](potr_packet *packet, const potr_internal_packet_session_hdr *, uint32_t seq,
-                          const uint8_t *health, uint16_t size)
- {
-     *packet = {};
-     packet->flags = cplat_hton16(POTR_FLAG_PING);
-     packet->seq_num = cplat_hton32(seq);
-     packet->payload = health;
-     packet->payload_size = cplat_hton16(size);
-     return POTR_OK;
- });
+    ON_CALL(mock_porter, potr_internal_packet_build_ping(_, _, _, _, _, _))
+        .WillByDefault(
+            [](potr_packet *packet, const potr_internal_packet_session_hdr *, uint32_t seq, uint32_t window_size,
+               const uint8_t *health, uint16_t size)
+            {
+                *packet = {};
+                packet->flags = cplat_hton16(POTR_FLAG_PING);
+                packet->seq_num = cplat_hton32(seq);
+                packet->ack_num = cplat_hton32(window_size);
+                packet->payload = health;
+                packet->payload_size = cplat_hton16(size);
+                return POTR_OK;
+            });
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _)).WillByDefault(parse_ping);
     ON_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _))
         .WillByDefault(
@@ -99,7 +101,7 @@ TEST(potrRecvThreadEmissionTest, replayed_tcp_ping_does_not_change_receive_state
     potr_internal_tx_session sender = {};
     potr_internal_packet_session_hdr identity = {};
     // [状態確認] - リプレイする PING を構築できること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&packet, &identity, 55, health, sizeof(health)));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&packet, &identity, 55, 256U, health, sizeof(health)));
     // [状態確認] - PING の暗号化が成功すること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&sender, &packet, key, wire, &wire_size));
     // [状態確認] - 認証済み受信記録の準備に使うヘッダーを解析できること。
@@ -209,9 +211,10 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
     ctx.service.max_peers = 2;
     // [状態確認] - 受信者表のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
-    const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
+    uint8_t request[POTR_NACK_PAYLOAD_SIZE] = {};
+    nack_bitmap_set(request + POTR_NACK_OFF_BITMAP, 0U); // [状態] - 1 つの番号の再送を求める NACK を用意する。
     packet.flags = POTR_FLAG_NACK;
-    packet.payload = accepted_counter;
+    packet.payload = request;
     packet.payload_size = POTR_NACK_PAYLOAD_SIZE;
     ctx.tx_session.next_counter_lo = 1U; // [状態] - NACK に載せる送出番号 0 を使用済みとする。
     int actual_ret[4] = {};

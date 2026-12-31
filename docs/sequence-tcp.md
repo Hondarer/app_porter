@@ -154,10 +154,10 @@ sequenceDiagram
 
 Figure: TCP SENDER 再起動・自動再接続
 
-## TCP PING 応答タイムアウト
+## TCP SENDER 側 PING タイムアウト
 
 RECEIVER のアプリケーション層がハングした場合に SENDER が切断を検知するシーケンスです。  
-TCP 接続は OS レベルで生存していてもアプリ層の PING 応答が途絶えることで検知します。
+PING に要求と応答の区別はなく、両端がそれぞれ周期的に送信します。TCP 接続は OS レベルで生存していても、相手の PING が到着しなくなることで検知します。
 
 ```mermaid
 sequenceDiagram
@@ -167,20 +167,20 @@ sequenceDiagram
 
     Note over S,R: 通信中
 
-    S->>R: PING (ack_num=0, seq_num=N)
-    Note over R: アプリケーション層がハング<br>(TCP 接続は維持されているが PING 応答が返却されない)
-    Note over S: tcp_health_timeout 経過<br>PING 応答（ack_num=N）未受信
+    S->>R: 定周期 PING (seq_num=N)
+    Note over R: アプリケーション層がハング<br>(TCP 接続は維持されているが PING を送信できない)
+    Note over S: tcp_health_timeout 経過<br>相手の PING が未着信
     Note over S: POTR_EVENT_DISCONNECTED 発火<br>TCP 接続を切断
 
     Note over S: reconnect_interval 待機後<br>connect() 再試行
 ```
 
-Figure: TCP PING 応答タイムアウト
+Figure: TCP SENDER 側 PING タイムアウト
 
 ## TCP RECEIVER 側 PING タイムアウト
 
 SENDER のアプリケーション層がハングして PING 送信が停止した場合に RECEIVER が切断を検知するシーケンスです。  
-TCP 接続は OS レベルで生存していても、PING 要求が到着しなくなることで RECEIVER が検知します。
+TCP 接続は OS レベルで生存していても、SENDER の PING が到着しなくなることで RECEIVER が検知します。
 
 ```mermaid
 sequenceDiagram
@@ -194,7 +194,7 @@ sequenceDiagram
     R->>S: 割り込み PING (seq_num=M,<br>payload に NORMAL を含む)
     Note over S: アプリケーション層がハング<br>(TCP 接続は維持されているが PING を送信できない)
 
-    Note over R: tcp_health_timeout 経過<br>PING 要求（ack_num=0）未着信
+    Note over R: tcp_health_timeout 経過<br>相手の PING が未着信
     Note over R: POTR_EVENT_DISCONNECTED 発火<br>TCP 接続を切断
 
     Note over R: accept スレッドへ戻り<br>次の接続を待機

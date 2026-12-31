@@ -28,7 +28,7 @@
 
 using namespace testing;
 
-// global 既知キー表 (25 項目) と service 固定キー表 (38 項目) の検索網羅性の確認
+// global 既知キー表 (23 項目) と service 固定キー表 (36 項目) の検索網羅性の確認
 TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
 {
     // Arrange
@@ -48,21 +48,21 @@ TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
 
     // Assert
     ASSERT_NE(nullptr, gtab);                            // [確認_正常系] - global 表が非 NULL であること。
-    ASSERT_EQ((size_t)POTR_CONFIG_GFIELD_COUNT, gcount); // [確認_正常系] - global が 25 項目であること。
+    ASSERT_EQ((size_t)POTR_CONFIG_GFIELD_COUNT, gcount); // [確認_正常系] - global が 23 項目であること。
     ASSERT_NE(nullptr, stab);                            // [確認_正常系] - service 表が非 NULL であること。
-    ASSERT_EQ((size_t)POTR_CONFIG_SFIELD_COUNT, scount); // [確認_正常系] - service が 38 項目であること。
+    ASSERT_EQ((size_t)POTR_CONFIG_SFIELD_COUNT, scount); // [確認_正常系] - service が 36 項目であること。
     for (size_t i = 0U; i < gcount; i++)
     {
-        EXPECT_EQ(i, gtab[i].id); // [確認_正常系 回数=25] - gtab[i].id が i と一致すること。
+        EXPECT_EQ(i, gtab[i].id); // [確認_正常系 回数=23] - gtab[i].id が i と一致すること。
 
-        // [確認_正常系 回数=25] - potr_internal_config_schema_find_global() の戻り値が &gtab[i] と一致すること。
+        // [確認_正常系 回数=23] - potr_internal_config_schema_find_global() の戻り値が &gtab[i] と一致すること。
         EXPECT_EQ(&gtab[i], potr_internal_config_schema_find_global(gtab[i].name));
     }
     for (size_t i = 0U; i < scount; i++)
     {
-        EXPECT_EQ(i, stab[i].id); // [確認_正常系 回数=38] - stab[i].id が i と一致すること。
+        EXPECT_EQ(i, stab[i].id); // [確認_正常系 回数=36] - stab[i].id が i と一致すること。
 
-        // [確認_正常系 回数=38] - potr_internal_config_schema_find_service() の戻り値が &stab[i] と一致すること。
+        // [確認_正常系 回数=36] - potr_internal_config_schema_find_service() の戻り値が &stab[i] と一致すること。
         EXPECT_EQ(&stab[i], potr_internal_config_schema_find_service(stab[i].name));
     }
     EXPECT_EQ(nullptr, g_unknown); // [確認_異常系] - global の未知キーは NULL であること。
@@ -180,7 +180,7 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     // [確認_正常系] - 経路キー適用可否および範囲外通信種別が設計仕様の表と一致すること。
     EXPECT_EQ(0, potr_internal_config_type_is_applicable(static_cast<potr_type>(invalid_type), UINT32_MAX));
 
-    EXPECT_EQ(64U, global.window_size);         // [確認_正常系] - global.window_size が 64U であること。
+    EXPECT_EQ(256U, global.window_size);        // [確認_正常系] - global.window_size が 256U であること。
     EXPECT_EQ(1376U, global.max_payload);       // [確認_正常系] - global.max_payload が 1376U であること。
     EXPECT_EQ(65535U, global.max_message_size); // [確認_正常系] - global.max_message_size が 65535U であること。
     EXPECT_EQ(1024U, global.send_queue_depth);  // [確認_正常系] - global.send_queue_depth が 1024U であること。
@@ -209,6 +209,12 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.tcp_health_timeout.control);
     // [確認_正常系] - global.tcp_health_timeout.value.tv_sec が 31 であること。
     EXPECT_EQ(31, global.tcp_health_timeout.value.tv_sec);
+    // [確認_正常系] - global.close_timeout.control が POTR_TIME_CONTROL_VALUE であること。
+    EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.close_timeout.control);
+    // [確認_正常系] - global.close_timeout.value.tv_sec が 5 であること。
+    EXPECT_EQ(5, global.close_timeout.value.tv_sec);
+    // [確認_正常系] - global.close_timeout.value.tv_nsec が 0 であること。
+    EXPECT_EQ(0, global.close_timeout.value.tv_nsec);
     // [確認_正常系] - global.reorder_timeout.control が POTR_TIME_CONTROL_INHERIT であること。(省略時は種別ごとの既定値を使うことの確認)
     EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, global.reorder_timeout.control);
     // [確認_正常系] - service.health_interval.control が POTR_TIME_CONTROL_INHERIT であること。

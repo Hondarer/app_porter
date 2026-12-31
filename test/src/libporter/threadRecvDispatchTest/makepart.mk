@@ -6,6 +6,7 @@ ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/packet_seal.c
 ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/window.c
 ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/protocol/seqnum.c
 ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_session.c
+ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/potr_delivery.c
 ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_report.c
 ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/thread_recv_window.c
 ADD_SRCS += $(MYAPP_DIR)/prod/libsrc/porter/thread/potr_health_thread.c

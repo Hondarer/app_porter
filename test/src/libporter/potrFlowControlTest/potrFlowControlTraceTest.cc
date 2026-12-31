@@ -141,10 +141,10 @@ class potrFlowControlTraceTest : public Test
                     offered = nullptr;
                     return taken;
                 }); // [状態] - recorder が用意した資源を 1 回だけ渡す。
-        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _))
+        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _, _, _))
             .WillByDefault(
                 [this](potr_packet *packet, const potr_internal_packet_session_hdr *, uint8_t *payload, uint8_t state,
-                       uint32_t send_limit, uint8_t reasons)
+                       uint32_t send_limit, uint8_t reasons, uint32_t, uint32_t)
                 {
                     sent.push_back(Sent(state, send_limit, reasons));
                     memset(payload, 0, POTR_FLOW_CONTROL_PAYLOAD_SIZE);
@@ -165,6 +165,11 @@ class potrFlowControlTraceTest : public Test
         potr_internal_flow_control_stop(&ctx);
         cplat_local_lock_dispose(ctx.send_window_mutex);
         ctx.send_window_mutex = nullptr;
+        if (ctx.tcp_send_mutex[0] != nullptr)
+        {
+            cplat_local_lock_dispose(ctx.tcp_send_mutex[0]);
+            ctx.tcp_send_mutex[0] = nullptr;
+        }
     }
     // [サブ手順終了]
 
@@ -190,6 +195,16 @@ class potrFlowControlTraceTest : public Test
         std::vector<sent_packet> result = sent;
         sent.clear();
         return result;
+    }
+
+    // TCP の受信側で、容量を設定せず、「上限なし」を知らせる構成にする。
+    void enable_tcp_without_limit()
+    {
+        ctx.service.type = POTR_TYPE_TCP;
+        ctx.flow_control_config.capacity = 0U;
+        ctx.tcp_conn_fd[0] = (cplat_socket)7;
+        cplat_local_lock_create(&ctx.tcp_send_mutex[0]);
+        ON_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     }
 
     // multicast の受信者で、容量も OS の受信バッファーに基づく送出上限も使わない構成にする。
@@ -344,22 +359,14 @@ TEST_F(potrFlowControlTraceTest, unknown_sequence_uses_no_send_limit_mark)
 }
 // [サブ手順参照 名前=potrFlowControlTraceTest.TearDown]
 
-// 送出上限を使わない受信側では、要求と解除に送出上限を運ばない印を立て、最初の通知と問い合わせには要求中も「上限なし」を返すことの確認
+// 送出上限を使わない TCP の受信側では、要求と解除に送出上限を運ばない印を立て、最初の通知は要求中も「上限なし」であることの確認
 // potr-req: id=POTR-TRACE-FUNC-056; uuid=9d9ef55f-c89d-4072-ac62-26b92185e8b4
-TEST_F(potrFlowControlTraceTest, unlimited_receiver_requests_without_limit_and_answers_unlimited)
+TEST_F(potrFlowControlTraceTest, unlimited_receiver_requests_without_limit)
 {
     // Arrange
     // [サブ手順参照 名前=potrFlowControlTraceTest.SetUp]
-    const uint8_t query_payload[POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_QUERY};
-    potr_packet query = {};
-    ctx.flow_control_config.capacity = 0U;
-    query.flags = POTR_FLAG_FLOW_CONTROL;
-    query.session_id = kSenderSessionId;
-    query.session_tv_sec = sender_ts.tv_sec;
-    query.session_tv_nsec = (int32_t)sender_ts.tv_nsec;
-    query.payload = query_payload;
-    query.payload_size = POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE;
-    // [状態確認] - 容量が 0 で、OS の受信バッファーに基づく送出上限も使わない受信側の資源を生成できること。
+    enable_tcp_without_limit(); // [状態] - 容量が 0 の TCP の受信側とし、TCP の送出は成功させる。
+    // [状態確認] - 送出上限を使わない受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     // Act
@@ -368,8 +375,6 @@ TEST_F(potrFlowControlTraceTest, unlimited_receiver_requests_without_limit_and_a
     std::vector<sent_packet> trace_on = take_sent(); // [手順] - 記録による抑制が始まった後に、周期処理を行う。
     received(10U);
     std::vector<sent_packet> first_notice = take_sent(); // [手順] - 要求中に、最初の DATA を受信する。
-    potr_internal_flow_control_on_packet(&ctx, nullptr, &query);
-    std::vector<sent_packet> answer = take_sent(); // [手順] - 要求中に、問い合わせを受ける。
     tick_at(1210U);
     std::vector<sent_packet> resent = take_sent(); // [手順] - 再送周期が経過した時点で、周期処理を行う。
     suppressing = 0;
@@ -380,8 +385,6 @@ TEST_F(potrFlowControlTraceTest, unlimited_receiver_requests_without_limit_and_a
     EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 0U, kTraceWithoutLimit)}, trace_on);
     // [確認_正常系] - 最初の通知は「上限なし」であること。
     EXPECT_EQ(std::vector<sent_packet>{Sent(kUnlimited, 0U, 0U)}, first_notice);
-    // [確認_正常系] - 要求中の問い合わせにも「上限なし」を返すこと。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kUnlimited, 0U, 0U)}, answer);
     // [確認_正常系] - 再送も、送出上限を運ばない要求であること。
     EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 0U, kTraceWithoutLimit)}, resent);
     // [確認_正常系] - 送出上限を運ばない解除を送ること。
@@ -394,7 +397,7 @@ TEST_F(potrFlowControlTraceTest, new_sender_session_is_requested_without_waiting
 {
     // Arrange
     // [サブ手順参照 名前=potrFlowControlTraceTest.SetUp]
-    ctx.flow_control_config.capacity = 0U;
+    enable_tcp_without_limit(); // [状態] - 容量が 0 の TCP の受信側とし、TCP の送出は成功させる。
     // [状態確認] - 送出上限を使わない受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     received(10U);
@@ -478,7 +481,7 @@ TEST_F(potrFlowControlTraceTest, sync_trace_sends_only_on_change)
 }
 // [サブ手順参照 名前=potrFlowControlTraceTest.TearDown]
 
-// 送出上限を使わない multicast の受信者が、記録の間だけ資源を持ち、要求と解除だけを送り、上限なしと監視対象としての応答を送らないことの確認
+// 送出上限を使わない multicast の受信者が、記録の間だけ資源を持ち、要求と解除だけを送り、上限なしと問い合わせへの応答を送らないことの確認
 // potr-req: id=POTR-TRACE-FUNC-050; uuid=0bbe8429-bcee-4fdd-a9db-a3a9bdf32b7d
 TEST_F(potrFlowControlTraceTest, multicast_receiver_without_limit_sends_only_trace_requests)
 {
@@ -493,19 +496,19 @@ TEST_F(potrFlowControlTraceTest, multicast_receiver_without_limit_sends_only_tra
     ASSERT_NE(nullptr, ops); // [状態確認] - 記録に合わせて資源を用意する処理が返ること。
     offered = ops->create();
     ASSERT_NE(nullptr, offered); // [状態確認] - 資源を確保できること。
-    std::vector<uint8_t> list(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE, 0U);
-    potr_packet monitor = {};
-    list[0] = (uint8_t)POTR_FLOW_CONTROL_STATE_MONITOR;
-    list[1] = 1U;
-    list[POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_IDENTITY_UTC_SEC_OFF + 7U] = 200U;
-    list[POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_IDENTITY_ID_OFF + 3U] = (uint8_t)kOwnSessionId;
-    list[POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_IDENTITY_UTC_NSEC_OFF + 7U] = 7U;
-    monitor.flags = POTR_FLAG_FLOW_CONTROL;
-    monitor.session_id = kSenderSessionId;
-    monitor.session_tv_sec = sender_ts.tv_sec;
-    monitor.session_tv_nsec = (int32_t)sender_ts.tv_nsec;
-    monitor.payload = list.data();
-    monitor.payload_size = (uint16_t)list.size();
+    uint8_t query_payload[POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE] = {
+        (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 1U};
+    potr_packet query = {};
+    query_payload[POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_UTC_SEC_OFF + 7U] = 200U;
+    query_payload[POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_ID_OFF + 3U] = (uint8_t)kOwnSessionId;
+    query_payload[POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_UTC_NSEC_OFF + 7U] = 7U;
+    query.flags = POTR_FLAG_FLOW_CONTROL;
+    query.session_id = kSenderSessionId;
+    query.session_tv_sec = sender_ts.tv_sec;
+    query.session_tv_nsec = (int32_t)sender_ts.tv_nsec;
+    query.ack_num = 256U;
+    query.payload = query_payload;
+    query.payload_size = (uint16_t)sizeof(query_payload);
     recording = 0;
     // [状態] - recorder が資源を用意し、記録の受付をまだ始めていない状態にする。
     // Pre-Assert
@@ -518,13 +521,13 @@ TEST_F(potrFlowControlTraceTest, multicast_receiver_without_limit_sends_only_tra
     int attached = static_cast<int>(ctx.flow_control != nullptr); // [手順] - 受付を始めた後に反映する。
     received(10U);
     received(60U);
-    potr_internal_flow_control_on_packet(&ctx, nullptr, &monitor);
+    potr_internal_flow_control_on_packet(&ctx, nullptr, &query);
     tick_at(1005U);
     uint32_t report_limit = 0U;
     uint32_t report_allowance = 0U;
     int has_report_limit = potr_internal_flow_control_report_limit(&ctx, &report_limit, &report_allowance);
-    std::vector<sent_packet> idle =
-        take_sent(); // [手順] - 抑制していない間に、DATA と、自身を含む監視対象の一覧を受ける。
+    // [手順] - 抑制していない間に、DATA と、自身を載せた問い合わせを受ける。
+    std::vector<sent_packet> idle = take_sent();
     suppressing = 1;
     tick_at(1010U);
     std::vector<sent_packet> trace_on = take_sent(); // [手順] - 記録による抑制が始まった後に、周期処理を行う。
@@ -535,7 +538,7 @@ TEST_F(potrFlowControlTraceTest, multicast_receiver_without_limit_sends_only_tra
     // Assert
     EXPECT_EQ(0, attached_before_recording); // [確認_正常系] - 受付を始めるまで、資源を受け取らないこと。
     EXPECT_EQ(1, attached);                  // [確認_正常系] - 受付を始めた後に、資源を受け取ること。
-    EXPECT_TRUE(idle.empty());      // [確認_正常系] - 上限なし、最初の通知、監視対象としての応答を送らないこと。
+    EXPECT_TRUE(idle.empty());               // [確認_正常系] - 上限なし、最初の通知、問い合わせへの応答を送らないこと。
     EXPECT_EQ(0, has_report_limit); // [確認_正常系] - 受信報告に載せる送出上限がないこと。
     // [確認_正常系] - 送出上限を運ばない要求を送ること。
     EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 0U, kTraceWithoutLimit)}, trace_on);

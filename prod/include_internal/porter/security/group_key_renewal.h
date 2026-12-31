@@ -103,11 +103,17 @@ extern "C"
      *  @brief          受信者が鍵の確立をやり直すときに、確立の状態を消去します。
      *  @param[in,out]  ctx サービス。NULL は不可です。
      *  @param[in,out]  state やり直す受信者の状態。NULL は不可です。
+     *  @param[in,out]  receiver state を持つ受信者。保持している送出上限を捨て、送信を待たせる相手から除きます。
+     *                  受信者を管理しない通信種別では NULL を指定します。
+     *  @param[in]      now 現在の単調時刻。
      *  @note           次の鍵の配布で返信を待っていた受信者は、確立し直すまでの間も、待つ相手に残します。
-     *                  呼び出し側が certificate_mutex と callback_mutex を保持します。
+     *                  呼び出し側が certificate_mutex と callback_mutex を保持します。receiver を指定した場合は、
+     *                  ロックを解放した後に potr_internal_send_queue_wake_flow() を呼びます。
      */
     void potr_internal_group_key_renewal_restart_receiver_locked(potr_context *ctx,
-                                                                 potr_internal_certificate_state *state);
+                                                                 potr_internal_certificate_state *state,
+                                                                 potr_internal_receiver *receiver,
+                                                                 cplat_monotonic_time now);
 
     /**
      *  @brief          返信のない KEY を送り直す間隔を返します。

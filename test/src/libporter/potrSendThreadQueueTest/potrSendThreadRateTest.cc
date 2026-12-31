@@ -263,8 +263,10 @@ TEST_F(potrSendThreadRateTest, resend_is_sent_first_within_limit)
     EXPECT_EQ((std::vector<uint32_t>{2U, 0U, 1U, 3U}), sent_seqs());
     // [確認_正常系] - それぞれ、必要な残量がたまった 0、103、206、502 マイクロ秒の時点で送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 103, 206, 502}), sent_times_us());
-    // [確認_正常系] - 重複の判定に使う通番 0 の時刻が、渡された時刻ではなく、再送した 103 マイクロ秒の時点であること。
-    EXPECT_EQ(103 * kUs, ctx_.nack_dedup_buf[0].processed_at.value.tv_nsec);
+    const potr_internal_response_record *record = potr_internal_window_send_resend_record(&ctx_.send_window, 0U);
+    ASSERT_NE(nullptr, record); // [確認_正常系] - 通番 0 に、再送した記録があること。
+    // [確認_正常系] - 重ねて再送しないために使う時刻が、渡された時刻ではなく、再送した 103 マイクロ秒の時点であること。
+    EXPECT_EQ(103 * kUs, record->sent_at.tv_nsec);
 }
 
 // 待たずに送った制御パケットの分を、後に続く DATA が待って埋め合わせることの確認

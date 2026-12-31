@@ -272,10 +272,6 @@ typedef struct potr_service_def
     potr_time_setting
         flow_control_grace; /**< 遅い相手が全体を止めてよい猶予時間です。INHERIT はグローバル値を使用します。 */
     uint32_t
-        flow_control_feedback_percent; /**< multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。0 = グローバル値を使用。 */
-    uint32_t
-        flow_control_monitored_receiver_count; /**< multicast と broadcast の送信側が監視する受信者の台数の下限 [台]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 下限なし (0) とします。 */
-    uint32_t
         flow_control_receive_buffer_percent; /**< OS の受信バッファーの大きさのうち、受信バッファーの幅の計算に使う割合 [%]。受信側が使用します。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = このサービスでは OS の受信バッファーに基づく送出上限を使いません。 */
     uint32_t
         udp_receive_buffer_size; /**< UDP ソケットを開くときに OS へ要求する受信バッファーの大きさ [byte]。0 = グローバル値を使用。POTR_FLOW_CONTROL_DISABLED = 要求しません。TCP 通信種別では無視します。 */
@@ -336,13 +332,13 @@ typedef struct potr_global_config
     potr_time_setting
         udp_health_interval; /**< UDP 通信種別の既定 PING 送信間隔です。DISABLED は周期送信を無効にします。 */
     potr_time_setting
-        udp_health_timeout; /**< UDP 通信種別の既定 PING 応答タイムアウトです。DISABLED は監視を無効にします。 */
+        udp_health_timeout; /**< UDP 通信種別で、PING の受信が途絶えたと判定するまでの既定の時間です。DISABLED は監視を無効にします。 */
     potr_time_setting
         tcp_health_interval; /**< TCP 通信種別の既定 PING 送信間隔です。DISABLED は周期送信を無効にします。 */
     potr_time_setting
-        tcp_health_timeout; /**< TCP 通信種別の既定 PING 応答タイムアウトです。DISABLED は監視を無効にします。 */
+        tcp_health_timeout; /**< TCP 通信種別で、PING の受信が途絶えたと判定するまでの既定の時間です。DISABLED は監視を無効にします。 */
     potr_time_setting
-        tcp_close_timeout; /**< TCP close が共有する絶対待機期限です。FIN_ACK を返した後に、相手が閉じるのを待つ時間の上限にも使います。VALUE のゼロは各待機を即時打ち切ります。 */
+        close_timeout; /**< TCP と、再送を行う UDP の通信種別の close が共有する絶対待機期限です。TCP では、FIN_ACK を返した後に、相手が閉じるのを待つ時間の上限にも使います。VALUE のゼロは各待機を即時打ち切ります。 */
     uint32_t
         flow_control_capacity; /**< 通知キューの容量 [byte]。受信側が使用します。0 = フロー制御は無効 (デフォルト)。設定ファイル キー: flow_control_capacity。 */
     uint32_t
@@ -358,10 +354,6 @@ typedef struct potr_global_config
     uint32_t
         flow_control_excluded_receiver_percent; /**< 1 対 N の送信側および N:1 サーバーが除外または切断する数の上限 [%]。1〜100。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_EXCLUDED_RECEIVER_PERCENT) を使用。POTR_FLOW_CONTROL_DISABLED = 割合による上限を使いません。設定ファイル キー: flow_control_excluded_receiver_percent。 */
     potr_time_setting flow_control_grace;       /**< 遅い相手が全体を止めてよい猶予時間です。 */
-    uint32_t
-        flow_control_feedback_percent; /**< multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの数の予算 (DATA 100 パケットあたりの数)。1〜100。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_FEEDBACK_PERCENT) を使用。設定ファイル キー: flow_control_feedback_percent。 */
-    uint32_t
-        flow_control_monitored_receiver_count; /**< multicast と broadcast の送信側が監視する受信者の台数の下限 [台]。0〜POTR_FLOW_CONTROL_MONITORED_RECEIVER_MAX。0 = 下限なし。デフォルト: POTR_DEFAULT_FLOW_CONTROL_MONITORED_RECEIVER_COUNT。 */
     uint32_t
         flow_control_receive_buffer_percent; /**< OS の受信バッファーの大きさのうち、受信バッファーの幅の計算に使う割合 [%]。1〜100。受信側が使用します。0 = デフォルト (POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT) を使用。POTR_FLOW_CONTROL_DISABLED = OS の受信バッファーに基づく送出上限を使いません。設定ファイル キー: flow_control_receive_buffer_percent。 */
     uint32_t

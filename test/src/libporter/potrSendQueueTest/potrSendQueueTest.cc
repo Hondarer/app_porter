@@ -1247,3 +1247,46 @@ TEST_F(potrSendQueueTest, inspect_inflight_ignores_message_whose_send_failed)
     EXPECT_EQ(0, unnotified); // [確認_正常系] - 戻り値で失敗を知らせた送信を、知らせられない送信に数えないこと。
 }
 // [サブ手順参照 名前=potrSendQueueTest.TearDown]
+
+// 保留したエントリが送信中に残っていても、保留していないエントリを取り違えずに調べ、中断の後の失敗を数えることの確認
+// potr-req: id=POTR-SERVICE-FUNC-026; uuid=9eab7eff-4b7b-4ac8-8724-32ed874e2e05
+// [サブ手順参照 名前=potrSendQueueTest.SetUp]
+TEST_F(potrSendQueueTest, inspect_inflight_skips_deferred_entries)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+    cplat_atomic_i32 running = CPLAT_ATOMIC_INIT(1);
+    potr_internal_payload_elem elem;
+    int accepted_end = -1;
+    int unnotified = -1;
+
+    // [状態] - 待ち合わせを指定した送信、待ち合わせを指定しない送信の順に登録し、どちらも取り出す。
+    // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+    // [状態確認] - 1 件目の potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
+    // [状態] - 1 件目を保留し、送信中に残す。
+    const uint64_t ticket = potr_internal_send_queue_defer(&q);
+    // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+    // [状態確認] - 2 件目の potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 次に完了させる 1 件を調べる。
+    potr_internal_send_queue_inspect_inflight(&q, 1U, &accepted_end, &unnotified);
+    q.failure = POTR_ERR_IO; // [手順] - 待機中断理由 failure に POTR_ERR_IO を設定する。
+    potr_internal_send_queue_complete_failed(&q, POTR_ERR_IO); // [手順] - 2 件目を失敗で完了する。
+    const uint64_t actual_aborted = q.aborted_count;
+    // [手順] - 保留した 1 件目を完了させる。
+    potr_internal_send_queue_complete_deferred(&q, ticket, POTR_ERR_IO);
+
+    // Assert
+    EXPECT_EQ(1, unnotified);      // [確認_正常系] - 待ち合わせを指定しない 2 件目を調べること。
+    EXPECT_EQ(1, accepted_end);    // [確認_正常系] - 2 件目が、送信が成功を返すメッセージの最後であること。
+    EXPECT_EQ(1U, actual_aborted); // [確認_異常系] - 2 件目の失敗を、送信されずに残ったデータと数えること。
+}
+// [サブ手順参照 名前=potrSendQueueTest.TearDown]

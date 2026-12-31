@@ -112,77 +112,14 @@ int thread_recv_report_tick(potr_context *ctx, cplat_monotonic_time now)
 
 int thread_recv_report_on_adopted(potr_context *ctx)
 {
-    ctx->recv_report_consecutive_data = 0U;
-
-    if (!thread_recv_report_tracks_lag(ctx) || ctx->flow_monitored != 0)
+    if (!is_shared_destination_receiver(ctx->service.type, ctx->role) ||
+        ctx->health_interval.control != POTR_TIME_CONTROL_VALUE || cplat_timespan_is_zero(ctx->health_interval.value))
     {
         return POTR_OK;
     }
 
-    /* 採用時の 1 回は間隔の制限の対象外とし、臨時・周期報告の前回時刻を変えない。 */
+    /* 周期の受信報告とは別に 1 回だけ送り、周期の時刻を変えない。送信者が、活動中の受信者としてすぐに数えるためである。 */
     return send_report(ctx);
-}
-
-/* Doxygen コメントは、宣言に記載 */
-
-int thread_recv_report_on_data_accepted(potr_context *ctx, cplat_monotonic_time now)
-{
-    uint32_t threshold;
-    cplat_timespan interval = ctx->flow_control_config.request_interval;
-    cplat_timespan elapsed;
-    int order = 0;
-    int ret;
-
-    if (!thread_recv_report_tracks_lag(ctx))
-    {
-        return POTR_OK;
-    }
-
-    ctx->recv_report_accepted_data++;
-
-    /* 監視対象の受信者、および OS の受信バッファーの幅がない構成では、遅れの検出と臨時の送出を行わない。 */
-    if (ctx->flow_monitored != 0 || ctx->flow_receive_buffer_width < 2U)
-    {
-        return POTR_OK;
-    }
-
-    ctx->recv_report_consecutive_data++;
-    threshold = ctx->flow_receive_buffer_width / 2U;
-
-    if (ctx->recv_report_consecutive_data < threshold)
-    {
-        return POTR_OK;
-    }
-
-    ctx->recv_report_consecutive_data = 0U;
-    ctx->recv_report_lag_detected++;
-
-    if (cplat_timespan_is_zero(interval))
-    {
-        if (cplat_timespan_from_milliseconds(POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS, &interval) != CPLAT_OK)
-        {
-            return POTR_ERR_INVALID_ARGUMENT;
-        }
-    }
-
-    if (ctx->has_ad_hoc_report != 0 &&
-        (cplat_monotonic_time_difference(&now, &ctx->last_ad_hoc_report_at, &elapsed) != CPLAT_OK ||
-         cplat_timespan_compare(&elapsed, &interval, &order) != CPLAT_OK || order < 0))
-    {
-        return POTR_OK;
-    }
-
-    ret = send_report(ctx);
-    if (ret != POTR_OK)
-    {
-        return ret;
-    }
-
-    ctx->has_ad_hoc_report = 1;
-    ctx->last_ad_hoc_report_at = now;
-    ctx->recv_report_lag_sent++;
-
-    return POTR_OK;
 }
 
 /* 受信報告パケットを組み立て、全経路へ送出する。 */
@@ -198,7 +135,7 @@ static int send_report(potr_context *ctx)
     shdr.session_id = ctx->session_id;
     session_ts_to_hdr(&ctx->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
     copy_path_ping_state(states, ctx->path_ping_state, POTR_MAX_PATH);
-    ret = potr_internal_packet_build_ping(&packet, &shdr, 0U, states, (uint16_t)POTR_MAX_PATH);
+    ret = potr_internal_packet_build_ping(&packet, &shdr, 0U, 0U, states, (uint16_t)POTR_MAX_PATH);
     if (ret != POTR_OK)
     {
         return ret;

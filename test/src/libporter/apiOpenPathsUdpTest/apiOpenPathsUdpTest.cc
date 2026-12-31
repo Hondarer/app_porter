@@ -1298,8 +1298,8 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_disabled_skips_request)
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
 }
 
-// 要求が失敗してもエラーにせず続行し、INFO に要求値・実際の値・OS 設定の見直しをサービスごとに 1 回記録することの確認
-TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_logs_info_once)
+// 要求が失敗してもエラーにせず続行し、警告に要求値・実際の値・OS 設定の見直しをサービスごとに 1 回記録することの確認
+TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_warns_once)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -1346,8 +1346,8 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_logs_inf
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
-    // [Pre-Assert確認_正常系] - 2 経路あっても INFO に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
+    // [Pre-Assert確認_正常系] - 2 経路あっても警告に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    AllOf(HasSubstr("requested=4194304"), HasSubstr("actual=212992"),
                                                          HasSubstr("OS receive buffer settings"))))
         .Times(1);
@@ -1360,8 +1360,65 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_logs_inf
     EXPECT_EQ(2, ctx.n_path);       // [確認_正常系] - 2 経路すべてが開かれること。
 }
 
-// 取得値が要求値より小さい場合に INFO をサービスごとに 1 回記録し、要求値以上の場合は記録しないことの確認
-TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_for_info_log)
+// 受信バッファーの大きさを取得できない場合に、エラーにせず続行し、実際の値が不明であることを、警告にサービスごとに 1 回記録することの確認
+TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_unknown_continues_and_warns_once)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    setup_default_udp_watch_and_ttl(mock_cplat);
+    NiceMock<Mock_porter> mock_porter;
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
+        .WillByDefault(
+            [](const char *, uint32_t *out)
+            {
+                *out = 42U;
+                return POTR_OK;
+            });
+    int opens = 0;
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
+        .WillByDefault(
+            [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
+            {
+                *out = static_cast<cplat_socket>(++opens);
+                return CPLAT_OK;
+            });
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+    // [状態] - cplat_socket_set_receive_buffer_size() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    // [状態] - cplat_socket_get_receive_buffer_size() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    potr_context ctx = {};
+    ctx.service.service_id = 1001;
+    ctx.service.dst_port = 5000;
+    ctx.global.udp_receive_buffer_size = 4194304U;
+    std::memcpy(ctx.service.src_addr[0], "src1", sizeof("src1"));
+    std::memcpy(ctx.service.dst_addr[0], "dst1", sizeof("dst1"));
+    std::memcpy(ctx.service.src_addr[1], "src2", sizeof("src2"));
+    std::memcpy(ctx.service.dst_addr[1], "dst2", sizeof("dst2"));
+    // [状態] - 2 経路の unicast で、要求と取得をどちらも失敗させる。
+
+    // Pre-Assert
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_正常系] - 2 経路あっても警告に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
+                                                   AllOf(HasSubstr("requested=4194304"), HasSubstr("actual=unknown"),
+                                                         HasSubstr("OS receive buffer settings"))))
+        .Times(1);
+
+    // Act
+    int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 2 経路の unicast を開く。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 取得が失敗してもエラーにせず POTR_OK を返すこと。
+    EXPECT_EQ(2, ctx.n_path);       // [確認_正常系] - 2 経路すべてが開かれること。
+}
+
+// 取得値が要求値より小さい場合に警告をサービスごとに 1 回記録し、要求値以上の場合は記録しないことの確認
+TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_for_warning)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
@@ -1413,16 +1470,16 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
-    // [Pre-Assert確認_正常系] - 取得値が要求値より小さいサービス 1002 は 2 経路でも INFO が 1 回だけ記録されること。
+    // [Pre-Assert確認_正常系] - 取得値が要求値より小さいサービス 1002 は 2 経路でも警告が 1 回だけ記録されること。
     EXPECT_CALL(mock_cplat,
-                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr,
+                cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                        AllOf(HasSubstr("service_id=1002"), HasSubstr("requested=4194304"),
                                              HasSubstr("actual=425984"), HasSubstr("OS receive buffer settings"))))
         .Times(1);
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr, HasSubstr("service_id=1003")))
-        .Times(0); // [Pre-Assert確認_正常系] - 取得値が要求値と同じサービス 1003 は INFO を記録しないこと。
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_INFO, nullptr, HasSubstr("service_id=1004")))
-        .Times(0); // [Pre-Assert確認_正常系] - 取得値が要求値の 2 倍のサービス 1004 は INFO を記録しないこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("service_id=1003")))
+        .Times(0); // [Pre-Assert確認_正常系] - 取得値が要求値と同じサービス 1003 は警告を記録しないこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("service_id=1004")))
+        .Times(0); // [Pre-Assert確認_正常系] - 取得値が要求値の 2 倍のサービス 1004 は警告を記録しないこと。
 
     // Act
     mock_actual_size = 425984U;

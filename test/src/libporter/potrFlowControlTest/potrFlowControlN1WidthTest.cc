@@ -114,6 +114,7 @@ class potrFlowControlN1WidthTest : public Test
         cplat_local_lock_create(&ctx.peers_mutex);
         cplat_local_lock_create(
             &ctx.send_window_mutex); // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        ctx.global.window_size = 256U;
         // [状態] - N:1 サーバー、容量 0、受信バッファー割合 100%、再送周期 200 [ms]、有効期限 1000 [ms]、max_payload 1400 とする。
 
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -140,10 +141,10 @@ class potrFlowControlN1WidthTest : public Test
                     return sendto_result;
                 }); // [状態] - ソケット送出の戻り値を制御し、送出回数を数える。
 
-        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _))
+        ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _, _, _))
             .WillByDefault(
                 [this](potr_packet *packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                       uint8_t state, uint32_t send_limit, uint8_t reasons)
+                       uint8_t state, uint32_t send_limit, uint8_t reasons, uint32_t, uint32_t)
                 {
                     potr_peer_id target = POTR_PEER_NA;
                     auto it = session_to_peer.find(shdr->session_id);
@@ -246,6 +247,26 @@ class potrFlowControlN1WidthTest : public Test
             potr_internal_flow_control_admit(&ctx, peer_id, kPeerSessionBase + (uint32_t)peer_id, &sender_ts, size);
         cplat_local_lock_unlock(ctx.peers_mutex);
         return ret;
+    }
+
+    // 相手の window_size を反映する。
+    void window_size(potr_peer_id peer_id, uint32_t value)
+    {
+        (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+        potr_internal_flow_control_on_window_size(&ctx, peer_id, kPeerSessionBase + (uint32_t)peer_id, &sender_ts,
+                                                  value);
+        cplat_local_lock_unlock(ctx.peers_mutex);
+    }
+
+    // ピアへ最後に送出した送出上限を返す。送出していなければ 0 を返す。
+    uint32_t last_limit(potr_peer_id peer_id) const
+    {
+        uint32_t limit = 0U;
+        for (const SentRecord &record : records)
+        {
+            limit = (record.peer_id == peer_id) ? record.send_limit : limit;
+        }
+        return limit;
     }
 
     void send_query(potr_peer_id peer_id)
@@ -621,6 +642,56 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_initial_width_data_and_capacity_lim
     EXPECT_EQ(3U, records[1].send_limit); // [確認_正常系] - ピア 3 の許可は残り枠の 2 パケットまでであること。
     // [確認_正常系] - 未使用許可の合計が全体の幅 4 を超えないこと。
     EXPECT_EQ(4U, (records[0].send_limit - 3U) + (records[1].send_limit - 1U));
+}
+// [サブ手順参照 名前=potrFlowControlN1WidthTest.TearDown]
+
+// 順番の許可の間も、相手の window_size の小さいほうから 1 を引いた数を超えて許可しないことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-018; uuid=7ec73e14-fe88-4e9c-994a-6d8990caa4ba
+// [サブ手順参照 名前=potrFlowControlN1WidthTest.SetUp]
+TEST_F(potrFlowControlN1WidthTest, grants_never_exceed_window_size_of_each_peer)
+{
+    // Arrange
+    buffer_size = kPacketEstimateSize * 8U; // 全体の幅 8 -> 同時枠数 2
+    ctx.flow_control_config.window_limited = 1U;
+    add_peer(1U);
+    add_peer(2U);
+    add_peer(3U);
+    add_peer(4U);
+    // [状態] - 全体の幅 8 (同時枠数 2)、自局の window_size 256、ピア 1〜4 で start する。
+    // [状態確認] - start の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    window_size(1U, 6U);
+    window_size(2U, 3U);
+    window_size(3U, 256U);
+    window_size(4U, 2U);
+    // [状態] - 相手の window_size を、ピア 1 は 6、ピア 2 は 3、ピア 3 は 256、ピア 4 は 2 とする。
+    // Pre-Assert
+    // Act
+    received(1U, 10U, 1); // [手順] - ピア 1 が DATA を送る (送信中 1、ピアごとの幅 8)。
+    uint32_t limit_p1 = records.back().send_limit;
+    received(2U, 20U, 1); // [手順] - ピア 2 が DATA を送る (送信中 2、ピアごとの幅 4)。
+    uint32_t limit_p2 = records.back().send_limit;
+    received(3U, 30U, 1); // [手順] - ピア 3 が DATA を送る (送信中 3、順番の許可)。
+    received(4U, 40U, 1); // [手順] - ピア 4 が DATA を送る (送信中 4、順番の許可)。
+    clear_records();
+    received(1U, 15U, 1); // [手順] - ピア 1 が許可を使い終える。
+    received(2U, 22U, 1); // [手順] - ピア 2 が許可を使い終える。
+    const uint32_t maximum[5] = {0U, 15U + 4U, 22U + 2U, 30U + 4U, 40U + 1U};
+    int exceeded = 0;
+    for (const SentRecord &record : records)
+    {
+        exceeded += (record.send_limit > maximum[record.peer_id]) ? 1 : 0;
+    }
+    const uint32_t limit_p4 = last_limit(4U);
+    clear_records();
+    received(1U, 19U, 1); // [手順] - ピア 1 が次の許可も使い終え、最も長く待ったピア 3 の番になる。
+    // Assert
+    EXPECT_EQ(15U, limit_p1); // [確認_正常系] - ピア 1 の送出上限が 10 + min(8, 6 − 1) = 15 であること。
+    EXPECT_EQ(22U, limit_p2); // [確認_正常系] - ピア 2 の送出上限が 20 + min(4, 3 − 1) = 22 であること。
+    // [確認_正常系] - どの許可も、ピアごとの window_size − 1 と 4 の小さいほうを超えないこと。
+    EXPECT_EQ(0, exceeded);
+    EXPECT_EQ(41U, limit_p4);       // [確認_正常系] - ピア 4 の送出上限が 40 + (2 − 1) = 41 であること。
+    EXPECT_EQ(34U, last_limit(3U)); // [確認_正常系] - ピア 3 の送出上限が 30 + 4 = 34 であること。
 }
 // [サブ手順参照 名前=potrFlowControlN1WidthTest.TearDown]
 

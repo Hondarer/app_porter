@@ -39,6 +39,7 @@
 static uint16_t win_index(const potr_internal_window *win, uint32_t seq);
 
 static void win_advance_base(potr_internal_window *win);
+static void clear_resend_records(potr_internal_window *win);
 static int send_find(const potr_internal_window *win, uint32_t seq_num, uint16_t *idx_out);
 static uint64_t resend_mask(uint16_t idx);
 
@@ -60,6 +61,7 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
     {
         memset(win->valid, 0, window_size);
         memset(win->path_bits, 0, window_size);
+        clear_resend_records(win);
         memset(win->resend_bits, 0, sizeof(win->resend_bits));
         win->base_seq = initial_seq;
         win->next_seq = initial_seq;
@@ -106,6 +108,33 @@ int potr_internal_window_init(potr_internal_window *win, uint32_t initial_seq, u
 
 /* Doxygen コメントは、宣言に記載 */
 
+int potr_internal_window_send_init(potr_internal_window *win, uint32_t initial_seq, uint16_t window_size,
+                                   uint16_t max_payload, int can_resend)
+{
+    const int result = potr_internal_window_init(win, initial_seq, window_size, max_payload);
+
+    /* 控えを持たないウィンドウは再送できず、確保済みの領域は、上の初期化で消去している。 */
+    if (result != POTR_OK || can_resend == 0 || win->packets == NULL || win->resend_records != NULL)
+    {
+        return result;
+    }
+
+    win->resend_records =
+        (potr_internal_response_record *)cplat_calloc((size_t)window_size, sizeof(potr_internal_response_record));
+    win->resend_requesters =
+        (potr_internal_packet_session_hdr *)cplat_calloc((size_t)window_size, sizeof(potr_internal_packet_session_hdr));
+
+    if (win->resend_records == NULL || win->resend_requesters == NULL)
+    {
+        potr_internal_window_dispose(win);
+        return POTR_ERR_OUT_OF_MEMORY;
+    }
+
+    return POTR_OK;
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_window_dispose(potr_internal_window *win)
 {
     if (win == NULL)
@@ -116,10 +145,14 @@ void potr_internal_window_dispose(potr_internal_window *win)
     cplat_free(win->packets);
     cplat_free(win->valid);
     cplat_free(win->path_bits);
+    cplat_free(win->resend_records);
+    cplat_free(win->resend_requesters);
     cplat_free(win->payload_pool);
     win->packets = NULL;
     win->valid = NULL;
     win->path_bits = NULL;
+    win->resend_records = NULL;
+    win->resend_requesters = NULL;
     win->payload_pool = NULL;
     memset(win->resend_bits, 0, sizeof(win->resend_bits));
 }
@@ -172,6 +205,13 @@ int potr_internal_window_send_push(potr_internal_window *win, const potr_packet 
     }
 
     win->valid[idx] = 1;
+
+    if (win->resend_records != NULL)
+    {
+        /* 前の通番の記録を、新しい通番の再送と取り違えないようにする。 */
+        win->resend_records[idx].is_set = 0U;
+    }
+
     win->next_seq++;
 
     return POTR_OK;
@@ -212,21 +252,23 @@ int potr_internal_window_send_get(const potr_internal_window *win, uint32_t seq_
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_window_send_mark_resend(potr_internal_window *win, uint32_t seq_num)
+int potr_internal_window_send_mark_resend(potr_internal_window *win, uint32_t seq_num,
+                                          const potr_internal_packet_session_hdr *requester)
 {
     uint16_t idx;
 
-    if (win == NULL)
+    if (win == NULL || requester == NULL)
     {
         return POTR_ERR_INVALID_ARGUMENT;
     }
 
-    if (send_find(win, seq_num, &idx) == 0)
+    if (win->resend_requesters == NULL || send_find(win, seq_num, &idx) == 0)
     {
         return POTR_ERR_NOT_FOUND;
     }
 
     win->resend_bits[idx / RESEND_BITS_PER_WORD] |= resend_mask(idx);
+    win->resend_requesters[idx] = *requester;
 
     return POTR_OK;
 }
@@ -247,13 +289,14 @@ int potr_internal_window_send_is_resend_marked(const potr_internal_window *win, 
 
 /* Doxygen コメントは、宣言に記載 */
 
-int potr_internal_window_send_first_resend(const potr_internal_window *win, uint32_t *seq_num_out)
+int potr_internal_window_send_first_resend(const potr_internal_window *win, uint32_t *seq_num_out,
+                                           potr_internal_packet_session_hdr *requester_out)
 {
     uint64_t any = 0U;
     uint32_t seq;
     size_t i;
 
-    if (win == NULL || seq_num_out == NULL)
+    if (win == NULL || seq_num_out == NULL || requester_out == NULL)
     {
         return 0;
     }
@@ -276,6 +319,7 @@ int potr_internal_window_send_first_resend(const potr_internal_window *win, uint
         if ((win->resend_bits[idx / RESEND_BITS_PER_WORD] & resend_mask(idx)) != 0U)
         {
             *seq_num_out = seq;
+            *requester_out = win->resend_requesters[idx];
             return 1;
         }
     }
@@ -312,6 +356,37 @@ void potr_internal_window_send_clear_all_resends(potr_internal_window *win)
 
 /* Doxygen コメントは、宣言に記載 */
 
+void potr_internal_window_send_record_resend(potr_internal_window *win, uint32_t seq_num, potr_internal_nack_sent sent,
+                                             cplat_monotonic_time sent_at)
+{
+    uint16_t idx;
+
+    if (win == NULL || win->resend_records == NULL || send_find(win, seq_num, &idx) == 0)
+    {
+        return;
+    }
+
+    potr_internal_response_record_set(&win->resend_records[idx], seq_num, sent, sent_at);
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
+const potr_internal_response_record *potr_internal_window_send_resend_record(const potr_internal_window *win,
+                                                                             uint32_t seq_num)
+{
+    uint16_t idx;
+
+    if (win == NULL || win->resend_records == NULL || send_find(win, seq_num, &idx) == 0 ||
+        win->resend_records[idx].is_set == 0U)
+    {
+        return NULL;
+    }
+
+    return &win->resend_records[idx];
+}
+
+/* Doxygen コメントは、宣言に記載 */
+
 void potr_internal_window_send_discard(potr_internal_window *win)
 {
     if (win == NULL)
@@ -322,6 +397,7 @@ void potr_internal_window_send_discard(potr_internal_window *win)
     if (win->valid != NULL)
     {
         memset(win->valid, 0, win->window_size);
+        clear_resend_records(win);
     }
 
     memset(win->resend_bits, 0, sizeof(win->resend_bits));
@@ -546,6 +622,15 @@ static void win_advance_base(potr_internal_window *win)
 {
     win->base_seq++;
     win->base_index = (uint16_t)(((uint32_t)win->base_index + 1U) % (uint32_t)win->window_size);
+}
+
+/* 再送の記録をすべて消す。再送の記録を持たないウィンドウでは何もしない。 */
+static void clear_resend_records(potr_internal_window *win)
+{
+    if (win->resend_records != NULL)
+    {
+        memset(win->resend_records, 0, (size_t)win->window_size * sizeof(win->resend_records[0]));
+    }
 }
 
 /*

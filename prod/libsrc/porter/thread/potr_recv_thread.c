@@ -439,7 +439,7 @@ static int oneway_sender_accepts(potr_context *ctx, const potr_packet *pkt)
     }
 
     /* 番号は、再送の判定で改めて求めるため、ここでは使わない。 */
-    return pkt->flags == POTR_FLAG_NACK &&
+    return pkt->flags == POTR_FLAG_NACK && nack_is_well_formed(pkt) &&
            potr_internal_tx_session_resolve_nack(&ctx->tx_session, pkt, &accepted_counter) == POTR_OK;
 }
 
@@ -1236,14 +1236,14 @@ static void limit_wait_until(cplat_monotonic_time deadline, cplat_monotonic_time
 }
 
 /*
- * 欠番を待つ期限、再送を求め直す時刻、再送を待つ期限までの残りを、受信待ちの上限へ反映する。
+ * 欠番を待つ期限、再送を求める時刻、再送を待つ期限までの残りを、受信待ちの上限へ反映する。
  * 待っている欠番がなければ何もしない。待つ間だけ短縮することで、欠番がない間に、待つ時間ごとの空の周回を起こさない。
  */
 static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan *wait_interval)
 {
     cplat_monotonic_time now;
 
-    if ((gap->pending == 0 && gap->resend_wait.is_waiting == 0) || cplat_monotonic_time_now(&now) != CPLAT_OK)
+    if (potr_internal_recv_gap_has_deadline(gap) == 0 || cplat_monotonic_time_now(&now) != CPLAT_OK)
     {
         return;
     }
@@ -1253,9 +1253,21 @@ static void limit_wait_by_gap(const potr_internal_recv_gap *gap, cplat_timespan 
         limit_wait_until(gap->deadline, now, wait_interval);
     }
 
+    if (gap->request_phase == POTR_INTERNAL_REQUEST_PHASE_WAITING)
+    {
+        limit_wait_until(gap->request_at, now, wait_interval);
+    }
+    else if (gap->request_phase == POTR_INTERNAL_REQUEST_PHASE_REQUESTED && gap->is_request_filled == 0)
+    {
+        limit_wait_until(gap->request_retry_at, now, wait_interval);
+    }
+    else
+    {
+        /* 再送を求める時刻を待っていない。 */
+    }
+
     if (gap->resend_wait.is_waiting != 0)
     {
-        limit_wait_until(gap->resend_wait.retry_at, now, wait_interval);
         limit_wait_until(gap->resend_wait.deadline, now, wait_interval);
     }
 }
@@ -1277,11 +1289,7 @@ static void check_gap_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cp
 
     if (!ctx->is_multi_peer)
     {
-        if (!cplat_timespan_is_zero(ctx->reorder_wait))
-        {
-            thread_recv_window_check_reorder_timeout(svc_slot);
-        }
-
+        thread_recv_window_check_reorder_timeout(svc_slot);
         state_changed = thread_recv_window_check_resend_timeout(svc_slot);
         limit_wait_by_gap(&ctx->recv_gap, wait_interval);
 
@@ -1293,7 +1301,8 @@ static void check_gap_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cp
         return;
     }
 
-    if (cplat_timespan_is_zero(ctx->reorder_wait) && ctx->may_await_resend == 0)
+    if (ctx->may_await_resend == 0 &&
+        (is_raw_type(ctx->service.type) == 0 || cplat_timespan_is_zero(ctx->reorder_wait)))
     {
         /* どの相手についても待っていないため、peers_mutex を取らない。 */
         return;
@@ -1307,8 +1316,7 @@ static void check_gap_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cp
     {
         thread_recv_slot peer_slot;
 
-        if (!ctx->peers[i].active ||
-            (ctx->peers[i].recv_gap.pending == 0 && ctx->peers[i].recv_gap.resend_wait.is_waiting == 0))
+        if (!ctx->peers[i].active || potr_internal_recv_gap_has_deadline(&ctx->peers[i].recv_gap) == 0)
         {
             continue;
         }
@@ -1325,7 +1333,7 @@ static void check_gap_timeouts(potr_context *ctx, thread_recv_slot *svc_slot, cp
         if (ctx->peers[i].active)
         {
             limit_wait_by_gap(&ctx->peers[i].recv_gap, wait_interval);
-            ctx->may_await_resend |= ctx->peers[i].recv_gap.resend_wait.is_waiting;
+            ctx->may_await_resend |= potr_internal_recv_gap_has_deadline(&ctx->peers[i].recv_gap);
         }
     }
 
@@ -1434,7 +1442,12 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
 
     if (peer == NULL)
     {
-        if (pkt->flags & POTR_FLAG_PING)
+        if (packet_carries_window_size(ctx->service.type, pkt) != 0 && packet_window_size_is_valid(pkt->ack_num) == 0)
+        {
+            /* 振り分け先と同じ検査を、ピアの枠を使う前に行う。 */
+            discard_reason = (int)POTR_TRACE_DISCARD_MALFORMED;
+        }
+        else if (pkt->flags & POTR_FLAG_PING)
         {
             peer = potr_internal_peer_create(ctx, sender_addr, path_idx);
             if (peer != NULL)
@@ -1448,12 +1461,7 @@ static void n1_handle_packet(potr_context *ctx, potr_packet *pkt, const uint8_t 
                     potr_internal_replay_window_prepare(&peer->replay_window, pkt);
                 }
 
-                /*
-                 * potr_internal_peer_create が同じ window_size と recv_payload_capacity で確保したウィンドウの状態を
-                 * リセットするだけで再確保が起きないため、戻り値は明示的に破棄する。
-                 */
-                (void)potr_internal_window_init(&peer->recv_window, pkt->seq_num, ctx->global.window_size,
-                                                ctx->recv_payload_capacity);
+                /* 受信ウィンドウを始める番号は、続く thread_recv_session_adopt() が、この PING の通番で決める。 */
                 is_new_peer = 1;
             }
             else if (potr_internal_peer_table_is_full(ctx))
@@ -1699,28 +1707,6 @@ static void recv_thread_func(void *arg)
             }
         }
 
-        /*
-         * multicast と broadcast の送信者は、監視対象が変わった時点と周期で、監視対象の一覧を受信者へ送出する。
-         * 受信報告の処理で監視対象が変わった場合は、受信の処理を終えて次の周回に入ったこの時点で送出する。
-         */
-        if (is_shared_destination_sender(ctx->service.type, ctx->role) && is_blocked == 0)
-        {
-            potr_internal_flow_control_monitor_tick(ctx, now);
-
-            if (potr_internal_optional_monotonic_time_is_set(&ctx->flow_monitor_next_at))
-            {
-                cplat_timespan monitor_remaining;
-                int monitor_order = 0;
-                if (cplat_monotonic_time_compare(&ctx->flow_monitor_next_at.value, &now, &monitor_order) == CPLAT_OK &&
-                    monitor_order > 0 &&
-                    cplat_monotonic_time_difference(&ctx->flow_monitor_next_at.value, &now, &monitor_remaining) ==
-                        CPLAT_OK)
-                {
-                    wait_interval = timespan_min(wait_interval, monitor_remaining);
-                }
-            }
-        }
-
         /* 抑制中に限り、記録の書き出しの停滞を確かめる。停滞していれば抑制が解け、この後の処理が相手へ解除を伝える。 */
         potr_internal_trace_recorder_poll(ctx->trace_recorder);
         potr_internal_flow_control_sync_trace_resource(ctx, now);
@@ -1733,62 +1719,33 @@ static void recv_thread_func(void *arg)
             wait_interval = timespan_min(wait_interval, ctx->flow_control_config.request_interval);
         }
 
+        poll_result = cplat_socket_watch_wait_readable_multi(ctx->udp_watch, (size_t)ctx->n_path, ctx->recv_cancel,
+                                                             wait_interval, ready, &detail);
+        if (poll_result == CPLAT_ERR_CANCELED)
         {
-            cplat_monotonic_time wait_start = {0};
-            cplat_monotonic_time wait_end = {0};
-            int track_lag = thread_recv_report_tracks_lag(ctx);
-            int has_wait_start = 0;
+            break;
+        }
 
-            if (track_lag != 0)
+        if (poll_result == CPLAT_ERR_TIMEOUT)
+        {
+            for (i = 0; i < ctx->n_path; i++)
             {
-                ctx->recv_report_wait_loops++;
-                has_wait_start = (cplat_monotonic_time_now(&wait_start) == CPLAT_OK);
+                note_backlog_emptied(ctx, i);
             }
 
-            poll_result = cplat_socket_watch_wait_readable_multi(ctx->udp_watch, (size_t)ctx->n_path, ctx->recv_cancel,
-                                                                 wait_interval, ready, &detail);
-            if (poll_result == CPLAT_ERR_CANCELED)
+            continue;
+        }
+
+        if (poll_result != CPLAT_OK)
+        {
+            if (cplat_atomic_load_i32(&ctx->running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
             {
                 break;
             }
 
-            if (poll_result == CPLAT_ERR_TIMEOUT)
-            {
-                if (track_lag != 0)
-                {
-                    thread_recv_report_reset_consecutive(ctx);
-                }
-
-                for (i = 0; i < ctx->n_path; i++)
-                {
-                    note_backlog_emptied(ctx, i);
-                }
-
-                continue;
-            }
-
-            if (poll_result != CPLAT_OK)
-            {
-                if (cplat_atomic_load_i32(&ctx->running[0], CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
-                {
-                    break;
-                }
-
-                POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv[service_id=%" PRId64 "]: socket poll failed: rc=%d",
-                           ctx->service.service_id, poll_result);
-                break;
-            }
-
-            if (track_lag != 0)
-            {
-                int has_wait_end = (cplat_monotonic_time_now(&wait_end) == CPLAT_OK);
-
-                if (has_wait_start == 0 || has_wait_end == 0 ||
-                    thread_recv_report_wait_was_immediate(&wait_start, &wait_end) == 0)
-                {
-                    thread_recv_report_reset_consecutive(ctx);
-                }
-            }
+            POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv[service_id=%" PRId64 "]: socket poll failed: rc=%d",
+                       ctx->service.service_id, poll_result);
+            break;
         }
 
         for (i = 0; i < ctx->n_path; i++)
@@ -1961,6 +1918,7 @@ static void recv_thread_func(void *arg)
             if (ctx->is_multi_peer)
             {
                 n1_handle_packet(ctx, &pkt, buf, recv_len, &sender_addr, i);
+                potr_internal_delivery_notify(ctx);
                 continue;
             }
 
@@ -2012,6 +1970,7 @@ static void recv_thread_func(void *arg)
             {
                 potr_internal_trace_point_recv(ctx, i, buf, recv_len, &pkt, &sender_addr, (int)POTR_TRACE_RESULT_OK);
                 sender_handle_packet(&svc_slot, &pkt);
+                potr_internal_delivery_notify(ctx);
                 continue;
             }
 
@@ -2023,17 +1982,9 @@ static void recv_thread_func(void *arg)
                 int state_changed = thread_recv_dispatch_packet(&svc_slot, &pkt, i, &sender_addr, buf, recv_len);
 
                 thread_recv_wake_udp_interrupt_ping(ctx, state_changed);
+                potr_internal_delivery_notify(ctx);
             }
         }
-    }
-
-    if (thread_recv_report_tracks_lag(ctx) != 0)
-    {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                   "recv[service_id=%" PRId64 "]: ad-hoc report stats: lag_detected=%" PRIu64 " lag_sent=%" PRIu64
-                   " data_accepted=%" PRIu64 " wait_loops=%" PRIu64,
-                   ctx->service.service_id, ctx->recv_report_lag_detected, ctx->recv_report_lag_sent,
-                   ctx->recv_report_accepted_data, ctx->recv_report_wait_loops);
     }
 
     return;

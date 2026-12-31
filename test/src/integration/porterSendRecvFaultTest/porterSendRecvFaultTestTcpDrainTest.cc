@@ -419,12 +419,12 @@ class porterSendRecvFaultTestTcpDrainTest : public TestWithParam<drain_case>
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
         ASSERT_TRUE(allocateTestPorts(1U, ports));
 
-        // [状態] - 待ち受ける局を、tcp_close_timeout を receiver_close_timeout_ms にして tcp_bidir で開く。
+        // [状態] - 待ち受ける局を、close_timeout を receiver_close_timeout_ms にして tcp_bidir で開く。
         // [状態確認] - open_station() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, open_station(kReceiver, POTR_ROLE_RECEIVER, ports[0], receiver_close_timeout_ms,
                                         record_event<kReceiver>));
 
-        // [状態] - 接続する局を、tcp_close_timeout を 60 秒にして tcp_bidir で開く。
+        // [状態] - 接続する局を、close_timeout を 60 秒にして tcp_bidir で開く。
         // [状態確認] - open_station() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, open_station(kSender, POTR_ROLE_SENDER, ports[0], 60000U, record_event<kSender>));
 
@@ -473,7 +473,7 @@ class porterSendRecvFaultTestTcpDrainTest : public TestWithParam<drain_case>
         global.flow_control_capacity = static_cast<uint32_t>(GetParam().flow_capacity);
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
         global.tcp_health_timeout = porter_test_time_setting_ms(60000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(close_timeout_ms);
+        global.close_timeout = porter_test_time_setting_ms(close_timeout_ms);
         porter_test_init_service_time_settings(service);
         service.service_id = service_number;
         service.type = POTR_TYPE_TCP_BIDIR;
@@ -549,7 +549,7 @@ class porterSendRecvFaultTestTcpDrainTest : public TestWithParam<drain_case>
 TEST_P(porterSendRecvFaultTestTcpDrainTest, answering_station_reads_until_peer_closes)
 {
     // Arrange
-    // [状態] - 待ち受ける局の tcp_close_timeout を 60 秒にして、両端を開き、データを送る。
+    // [状態] - 待ち受ける局の close_timeout を 60 秒にして、両端を開き、データを送る。
     openAndExchange(60000U); // [サブ手順参照 名前=porterSendRecvFaultTestTcpDrainTest.openAndExchange 回数=PARAM]
 
     if (HasFatalFailure())
@@ -581,12 +581,12 @@ TEST_P(porterSendRecvFaultTestTcpDrainTest, answering_station_reads_until_peer_c
     EXPECT_EQ(POTR_OK, actual_ret);
 }
 
-// 相手が閉じない場合に、FIN_ACK を返した局が、tcp_close_timeout の経過でソケットを閉じることの確認
+// 相手が閉じない場合に、FIN_ACK を返した局が、close_timeout の経過でソケットを閉じることの確認
 // [サブ手順参照 名前=porterSendRecvFaultTestTcpDrainTest.SetUp 回数=PARAM]
 TEST_P(porterSendRecvFaultTestTcpDrainTest, answering_station_stops_reading_at_timeout)
 {
     // Arrange
-    // [状態] - 待ち受ける局の tcp_close_timeout を 200 ミリ秒にして、両端を開き、データを送る。
+    // [状態] - 待ち受ける局の close_timeout を 200 ミリ秒にして、両端を開き、データを送る。
     openAndExchange(200U); // [サブ手順参照 名前=porterSendRecvFaultTestTcpDrainTest.openAndExchange 回数=PARAM]
 
     if (HasFatalFailure())

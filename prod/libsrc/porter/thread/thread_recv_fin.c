@@ -182,6 +182,18 @@ void thread_recv_fin_fire(thread_recv_slot *slot, uint32_t fin_target_seq)
     /* セッション状態および受信ウィンドウを初期化する。 */
     *slot->pending_fin = 0;
     *slot->fin_target_seq = 0;
+
+    /*
+     * 送信を終えた相手の、結合中の断片は完成しない。送信側が、送信の関数のエラーか未達の記録で利用者へ知らせているため、
+     * 渡せなかったと記録せずに捨てる。残すと、同じセッションから受け取り直したときに、渡せなかったデータとして扱う。
+     */
+    if (!is_tcp_type(ctx->service.type))
+    {
+        ctx->frag_buf_size = 0U;
+        ctx->frag_packet_count = 0U;
+        ctx->frag_compressed = 0;
+    }
+
     ctx->peer_session_known = 0;
     potr_internal_recv_gap_clear(&ctx->recv_gap);
     potr_internal_optional_monotonic_time_clear(slot->last_recv_at);

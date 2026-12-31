@@ -64,7 +64,7 @@ TEST_P(certificateTcpPathTest, second_path_alone_delivers_data)
     const auto type = GetParam().type;
     const auto mode = GetParam().trust;
     auto global = global_configuration();
-    global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+    global.close_timeout = porter_test_time_setting_ms(10000U);
     std::vector<uint16_t> ports;
     // [状態] - 中継役と受信側の待ち受けに使うポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。

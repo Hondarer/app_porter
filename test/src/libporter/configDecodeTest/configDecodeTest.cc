@@ -538,7 +538,7 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
                              "  \"udp_health_timeout\":\"disabled\","
                              "  \"tcp_health_interval\":\"1s\","
                              "  \"tcp_health_timeout\":\"disabled\","
-                             "  \"tcp_close_timeout\":\"0ns\","
+                             "  \"close_timeout\":\"0ns\","
                              "  \"reorder_timeout\":\"1.5s\","
                              "  \"flow_control_request_interval\":\"10ms\","
                              "  \"flow_control_request_lifetime\":\"20ms\","
@@ -605,6 +605,61 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
     // [確認_正常系] - cap.issues.empty() の戻り値が true であること。(各制御値と ns 精度の時間幅が保存され、誤りが報告されないことの確認)
     EXPECT_TRUE(cap.issues.empty());
     potr_internal_config_service_dispose(&service);
+}
+
+// なくした項目名を global とサービスのどちらに書いても、未知のキーの設定エラーになることの確認
+TEST(configDecodeTest, removedKeysAreReportedAsUnknown)
+{
+    // Arrange
+    NiceMock<Mock_cplat> mock_cplat;
+    const std::string values[3] = {"\"flow_control_monitored_receiver_count\":4", "\"flow_control_feedback_percent\":5",
+                                   "\"tcp_close_timeout\":\"5s\""};
+    const std::string names[3] = {"flow_control_monitored_receiver_count", "flow_control_feedback_percent",
+                                  "tcp_close_timeout"};
+    int ret_global[3] = {};
+    int ret_service[3] = {};
+    bool unknown_global[3] = {};
+    bool unknown_service[3] = {};
+    // [状態] - なくした 2 つの項目と、前の名前の tcp_close_timeout を用意する。
+
+    // Pre-Assert
+
+    // Act
+    for (size_t i = 0U; i < 3U; i++)
+    {
+        const std::string service =
+            "\"type\":\"multicast\",\"multicast_group\":\"239.0.0.1\",\"src_addr1\":\"127.0.0.1\","
+            "\"dst_port\":5001";
+        cJSON *root_global = parse_jsonc("{\"global\":{" + values[i] + "},\"services\":{\"1\":{" + service + "}}}");
+        cJSON *root_service = parse_jsonc("{\"services\":{\"1\":{" + service + "," + values[i] + "}}}");
+        decode_capture cap_global;
+        decode_capture cap_service;
+        potr_internal_config_reporter reporter_global = {};
+        potr_internal_config_reporter reporter_service = {};
+        potr_internal_config_reporter_init(&reporter_global, "g.jsonc", on_decode_issue, &cap_global, 0);
+        potr_internal_config_reporter_init(&reporter_service, "s.jsonc", on_decode_issue, &cap_service, 0);
+        ret_global[i] = potr_internal_config_decode_validate_all(root_global, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
+                                                                 &cap_global, &reporter_global);
+        ret_service[i] = potr_internal_config_decode_validate_all(root_service, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
+                                                                  &cap_service, &reporter_service);
+        unknown_global[i] = has_issue(cap_global, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/global/" + names[i]);
+        unknown_service[i] = has_issue(cap_service, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/services/1/" + names[i]);
+        cjson_app_cJSON_Delete(root_global);
+        cjson_app_cJSON_Delete(root_service);
+    }
+    // [手順] - 3 つの項目を、global とサービスのそれぞれに 1 つずつ書いた設定を検証する。
+
+    // Assert
+    for (size_t i = 0U; i < 3U; i++)
+    {
+        SCOPED_TRACE(names[i]);
+        // [確認_異常系 回数=3] - global に書いた場合に POTR_ERR_INVALID_CONFIG であること。
+        EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_global[i]);
+        EXPECT_TRUE(unknown_global[i]); // [確認_異常系 回数=3] - global の未知のキーとして報告すること。
+        // [確認_異常系 回数=3] - サービスに書いた場合に POTR_ERR_INVALID_CONFIG であること。
+        EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_service[i]);
+        EXPECT_TRUE(unknown_service[i]); // [確認_異常系 回数=3] - サービスの未知のキーとして報告すること。
+    }
 }
 
 // Q062 の契約どおり health_timeout、connect_timeout、group_failback の 0s が拒否されることの確認
@@ -817,7 +872,7 @@ TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
     potr_internal_config_service_dispose(&service);
 }
 
-// すべての global 25 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キーを検査することの確認
+// すべての global 23 キーに対して型不一致・不正文字列・値域外・"-1"・重複・未知キーを検査することの確認
 TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
 {
     // Arrange
@@ -825,9 +880,9 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
     size_t gcount = 0U;
     const potr_internal_config_field_spec *gtab = potr_internal_config_schema_global_table(&gcount);
     ASSERT_NE(nullptr, gtab); // [状態確認] - gtab が nullptr 以外であること。
-    ASSERT_EQ(25U, gcount);   // [状態確認] - gcount が 25 であること。
+    ASSERT_EQ(23U, gcount);   // [状態確認] - gcount が 23 であること。
 
-    // 1) 全 25 global キーに対して、無効文字列・型不一致・値域外の値を順に確認
+    // 1) 全 23 global キーに対して、無効文字列・型不一致・値域外の値を順に確認
     for (size_t i = 0U; i < gcount; i++)
     {
         const potr_internal_config_field_spec *spec = &gtab[i];
@@ -841,9 +896,9 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_bool = potr_internal_config_decode_validate_all(root_bool, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                 &cap_bool, &r_bool);
         cjson_app_cJSON_Delete(root_bool);
-        // [確認_異常系 回数=24] - 真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_異常系 回数=23] - 真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bool);
-        // [確認_異常系 回数=24] - 真偽値で TYPE_MISMATCH が返ること。
+        // [確認_異常系 回数=23] - 真偽値で TYPE_MISMATCH が返ること。
         EXPECT_TRUE(has_issue(cap_bool, POTR_CONFIG_ISSUE_TYPE_MISMATCH, key_path));
 
         cJSON *root_str = parse_jsonc(js + "\"-0\"}}");
@@ -853,9 +908,9 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_str = potr_internal_config_decode_validate_all(root_str, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                &cap_str, &r_str);
         cjson_app_cJSON_Delete(root_str);
-        // [確認_異常系 回数=24] - "-0" を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_異常系 回数=23] - "-0" を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_str);
-        // [確認_異常系 回数=24] - 文字列 "-0" が INVALID_VALUE として拒否されること。
+        // [確認_異常系 回数=23] - 文字列 "-0" が INVALID_VALUE として拒否されること。
         EXPECT_TRUE(has_issue(cap_str, POTR_CONFIG_ISSUE_INVALID_VALUE, key_path));
 
         // 送信の速度だけは 64 ビットのため、上限を 1 超える値を使う。ほかの項目は、専用値の表現である 4294967295 を使う。
@@ -867,9 +922,9 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_dis = potr_internal_config_decode_validate_all(root_dis, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                &cap_dis, &r_dis);
         cjson_app_cJSON_Delete(root_dis);
-        // [確認_異常系 回数=24] - over を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+        // [確認_異常系 回数=23] - over を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_dis);
-        // [確認_異常系 回数=24] - 時間項目は数値型として拒否し、整数項目は over を範囲外として拒否すること。
+        // [確認_異常系 回数=23] - 時間項目は数値型として拒否し、整数項目は over を範囲外として拒否すること。
         EXPECT_TRUE(has_issue(cap_dis,
                               spec->kind == POTR_CONFIG_VAL_TIME ? POTR_CONFIG_ISSUE_TYPE_MISMATCH
                                                                  : POTR_CONFIG_ISSUE_OUT_OF_RANGE,
@@ -906,7 +961,6 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
                                       "  \"send_queue_depth\": 1.5e-2,"
                                       "  \"udp_health_timeout\": \"-x\","
                                       "  \"flow_control_capacity\": \"-1\","
-                                      "  \"flow_control_monitored_receiver_count\": -1,"
                                       "  \"flow_control_legacy\": 10,"
                                       "  \"reorder_timeout\": \"10ms\","
                                       "  \"reorder_timeout\": true"
@@ -931,8 +985,6 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/udp_health_timeout"));
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/global/flow_control_capacity" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_capacity"));
-    // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/global/flow_control_monitored_receiver_count" を指定した has_issue() の戻り値が true であること。
-    EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_monitored_receiver_count"));
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_UNKNOWN_KEY、"/global/flow_control_legacy" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/global/flow_control_legacy"));
     // [確認_異常系] - 2 回目以降の重複キーは型検査せず DUPLICATE_KEY のみを報告すること。
@@ -984,7 +1036,7 @@ TEST(configDecodeTest, reportsIntegerStringsOutOfRangeAndInvalid)
     EXPECT_FALSE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/max_message_size"));
 }
 
-// サービス 33 固定キーと経路キー、通信種別×項目適用表、認証方式、encrypt_key 秘匿、文字列長 63/64 境界の確認
+// サービス 36 固定キーと経路キー、通信種別×項目適用表、認証方式、encrypt_key 秘匿、文字列長 63/64 境界の確認
 TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
 {
     // Arrange
@@ -1006,7 +1058,7 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
                                      "  \"max_peers\":10,"
                                      "  \"udp_receive_buffer_size\":4096,"
                                      "  \"flow_control_excluded_receiver_count\":1,"
-                                     "  \"flow_control_feedback_percent\":5,"
+                                     "  \"flow_control_receive_buffer_percent\":50,"
                                      "  \"src_addr1\":\"" +
                                      str64 +
                                      "\","
@@ -1076,8 +1128,8 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/flow_control_excluded_receiver_count" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(
         has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_excluded_receiver_count"));
-    // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/flow_control_feedback_percent" を指定した has_issue() の戻り値が true であること。
-    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_feedback_percent"));
+    // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/flow_control_receive_buffer_percent" を指定した has_issue() の戻り値が true であること。
+    EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_receive_buffer_percent"));
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/cert_file" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/cert_file"));
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/services/1001/src_addr1" を指定した has_issue() の戻り値が true であること。
@@ -1122,10 +1174,10 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     // [確認_正常系] - 誤りのある項目は除外し、有効な pinned_certs/0 のみが on_auth_file へ渡ること。
     EXPECT_EQ("/services/1003/pinned_certs/0", cap.auth_key_paths[0]);
 
-    // 2) 全 38 service 固定キーに対する型誤り・63 byte 長さ受理の確認
+    // 2) 全 36 service 固定キーに対する型誤り・63 byte 長さ受理の確認
     size_t scount = 0U;
     const potr_internal_config_field_spec *stab = potr_internal_config_schema_service_table(&scount);
-    ASSERT_EQ(38U, scount); // [確認_正常系] - scount が 38 であること。
+    ASSERT_EQ(36U, scount); // [確認_正常系] - scount が 36 であること。
     for (size_t i = 0U; i < scount; i++)
     {
         const potr_internal_config_field_spec *spec = &stab[i];
@@ -1141,11 +1193,11 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
             potr_internal_config_reporter rep_t = {};
             potr_internal_config_reporter_init(&rep_t, "s.jsonc", on_decode_issue, &cap_t, 0);
 
-            // [確認_異常系 回数=26] - service の固定キーに真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
+            // [確認_異常系 回数=24] - service の固定キーに真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
             EXPECT_EQ(POTR_ERR_INVALID_CONFIG, potr_internal_config_decode_validate_all(
                                                    r_type, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_t, &rep_t));
 
-            // [確認_異常系 回数=26] - cap_t、POTR_CONFIG_ISSUE_TYPE_MISMATCH、std::string("/services/1/") と spec->name の連結 を指定した has_issue() の戻り値が true であること。
+            // [確認_異常系 回数=24] - cap_t、POTR_CONFIG_ISSUE_TYPE_MISMATCH、std::string("/services/1/") と spec->name の連結 を指定した has_issue() の戻り値が true であること。
             EXPECT_TRUE(has_issue(cap_t, POTR_CONFIG_ISSUE_TYPE_MISMATCH, std::string("/services/1/") + spec->name));
             cjson_app_cJSON_Delete(r_type);
         }

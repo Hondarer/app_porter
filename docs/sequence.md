@@ -44,6 +44,6 @@ API の契約は [API ガイド](api.md)、処理を担当する実装は [ア�
 - [TCP サービス開始 (RECEIVER)](sequence-tcp.md#tcp-サービス開始-receiver)
 - [TCP 正常接続・通信・切断](sequence-tcp.md#tcp-正常接続通信切断)
 - [TCP SENDER 再起動・自動再接続](sequence-tcp.md#tcp-sender-再起動自動再接続)
-- [TCP PING 応答タイムアウト](sequence-tcp.md#tcp-ping-応答タイムアウト)
+- [TCP SENDER 側 PING タイムアウト](sequence-tcp.md#tcp-sender-側-ping-タイムアウト)
 - [TCP RECEIVER 側 PING タイムアウト](sequence-tcp.md#tcp-receiver-側-ping-タイムアウト)
 - [TCP マルチパス](sequence-tcp.md#tcp-マルチパス)

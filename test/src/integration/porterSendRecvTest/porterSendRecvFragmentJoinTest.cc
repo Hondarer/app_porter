@@ -26,6 +26,7 @@ namespace
 {
 
 constexpr int64_t kServiceId = 7403;
+constexpr uint32_t kPeerWindowSize = 16U; /* 相手を演じる送信側が、DATA と PING に載せる window_size */
 
 std::mutex s_mutex;
 std::condition_variable s_changed;
@@ -107,6 +108,7 @@ class raw_sender
         put_be(packet, POTR_PKT_OFF_SESSION_UTC_SEC, 1000U, POTR_PKT_SIZE_SESSION_UTC_SEC);
         put_be(packet, POTR_PKT_OFF_SESSION_ID, 77U, POTR_PKT_SIZE_SESSION_ID);
         put_be(packet, POTR_PKT_OFF_SEQ_NUM, seq, POTR_PKT_SIZE_SEQ_NUM);
+        put_be(packet, POTR_PKT_OFF_ACK_NUM, (is_tcp_ != 0) ? 0U : kPeerWindowSize, POTR_PKT_SIZE_ACK_NUM);
         put_be(packet, POTR_PKT_OFF_FLAGS, flags, POTR_PKT_SIZE_FLAGS);
         put_be(packet, POTR_PKT_OFF_PAYLOAD_SIZE, payload.size(), POTR_PKT_SIZE_PAYLOAD_SIZE);
         put_be(packet, POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION);
@@ -160,6 +162,8 @@ TEST_P(porterSendRecvFragmentJoinTest, notifies_only_messages_received_from_thei
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
     porter_test_init_global_time_settings(global);
+    // [状態] - 相手が FIN に応答しないため、閉じる期限を 0 秒とする。
+    global.close_timeout = porter_test_time_setting_ms(0U);
     porter_test_init_service_time_settings(service);
     global.window_size = 16U;
     global.max_payload = 1376U;

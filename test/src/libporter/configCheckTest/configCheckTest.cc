@@ -143,8 +143,7 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     g.max_payload = 1000U;
     g.max_message_size = 500U;
     g.flow_control_capacity = POTR_FLOW_CONTROL_DISABLED;
-    g.flow_control_monitored_receiver_count = POTR_FLOW_CONTROL_DISABLED;
-    g.flow_control_feedback_percent = 101U;
+    g.flow_control_suppress_percent = 101U;
     set_time_ms(&g.flow_control_grace, 0, POTR_TIME_CONTROL_DISABLED);
 
     s.type = POTR_TYPE_MULTICAST;
@@ -174,11 +173,8 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_CONSTRAINT, "/global/max_message_size"));
     // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_capacity" を指定した has_issue_path() の戻り値が true であること。
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_capacity"));
-    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_monitored_receiver_count" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(
-        has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_monitored_receiver_count"));
-    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_feedback_percent" を指定した has_issue_path() の戻り値が true であること。
-    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_feedback_percent"));
+    // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/global/flow_control_suppress_percent" を指定した has_issue_path() の戻り値が true であること。
+    EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_suppress_percent"));
     // [確認_異常系] - POTR_CONFIG_ISSUE_INVALID_VALUE と "/global/flow_control_grace" を指定した has_issue_path() の戻り値が true であること。
     EXPECT_TRUE(has_issue_path(issues, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/flow_control_grace"));
     // [確認_異常系] - POTR_CONFIG_ISSUE_OUT_OF_RANGE と "/flow_control_excluded_receiver_percent" を指定した has_issue_path() の戻り値が true であること。

@@ -180,6 +180,7 @@ TEST(potrRecvThreadTest, unicast_bidir_dispatch_change_wakes_health_thread)
     potr_packet ping_pkt = {};
     ping_pkt.service_id = 10;
     ping_pkt.flags = POTR_FLAG_PING;
+    ping_pkt.ack_num = 256U; // 相手の window_size
     // [状態] - 1:1 双方向 UDP で 1 パケットを受信する条件を用意する。
     // [状態] - cplat_thread_create() から、スレッド本体と引数を捕捉し、スレッド ハンドルに nullptr を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
@@ -390,136 +391,6 @@ TEST(potrRecvThreadTest, udp_loop_polls_trace_before_tick_and_limits_wait_while_
     EXPECT_EQ((std::vector<std::string>{"poll", "resource", "tick", "poll", "resource", "tick"}), order);
 }
 
-// multicast の送信者の受信ループが、周回ごとに監視対象の一覧の送出を判定し、次の送出の時刻までに待機を抑えることの確認
-TEST(potrRecvThreadTest, multicast_sender_loop_calls_monitor_tick)
-{
-    // Arrange
-    NiceMock<Mock_cplat> mock_cplat;
-    NiceMock<Mock_porter> mock_porter;
-    potr_context ctx = {};
-    ctx.recv_payload_capacity = 64U;
-    ctx.role = POTR_ROLE_SENDER;
-    ctx.service.type = POTR_TYPE_MULTICAST;
-    ctx.n_path = 1;
-    cplat_thread_fn entry = nullptr;
-    void *entry_arg = nullptr;
-    cplat_timespan waited = cplat_timespan_zero();
-    // [状態] - cplat_thread_create() から、スレッド本体と引数を捕捉し、スレッド ハンドルに nullptr を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
-        .WillByDefault(
-            [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
-            {
-                *out = nullptr;
-                entry = fn;
-                entry_arg = arg;
-                return CPLAT_OK;
-            });
-    // [状態] - thread_recv_slot_init_ctx() から、受信スロットを初期化して ctx を設定して戻るように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault(
-            [](thread_recv_slot *slot, potr_context *context)
-            {
-                *slot = thread_recv_slot{};
-                slot->ctx = context;
-            });
-    // [状態] - cplat_monotonic_time_now() から、単調時刻に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
-        .WillByDefault(
-            [](cplat_monotonic_time *out)
-            {
-                *out = cplat_monotonic_time{1, 0};
-                return CPLAT_OK;
-            });
-    // [状態] - スレッド本体を捕捉し、時刻 1000 で 1 回の poll タイムアウト後に終了させ、待機の上限を記録する。
-    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
-        .WillByDefault(
-            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan timeout,
-                unsigned char *ready, cplat_error *)
-            {
-                waited = timeout;
-                ready[0] = 0;
-                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
-                return CPLAT_ERR_TIMEOUT;
-            });
-    // Pre-Assert
-    // [Pre-Assert確認_正常系] - potr_internal_flow_control_monitor_tick() が 1 秒の単調時刻で 1 回呼び出されること。
-    // [Pre-Assert手順] - 次の周期の送出を 1 秒後の 30 [ms] に予定する。
-    EXPECT_CALL(mock_porter,
-                potr_internal_flow_control_monitor_tick(
-                    &ctx, Truly([](cplat_monotonic_time now) { return now.tv_sec == 1 && now.tv_nsec == 0; })))
-        .WillOnce(
-            [](potr_context *context, cplat_monotonic_time now)
-            {
-                const cplat_timespan delay = {0, 30000000};
-                cplat_monotonic_time next_at;
-                if (cplat_monotonic_time_add_timespan(&now, &delay, &next_at) != CPLAT_OK)
-                {
-                    return POTR_ERR_IO;
-                }
-                potr_internal_optional_monotonic_time_set(&context->flow_monitor_next_at, next_at);
-                return POTR_OK;
-            });
-    // Act
-    int actual_ret = potr_internal_comm_recv_thread_start(&ctx); // [手順] - 受信処理を準備する。
-    ASSERT_NE(nullptr, entry);                                   // [状態確認] - スレッド本体を捕捉できたこと。
-    entry(entry_arg);                                            // [手順] - 受信ループを同じスレッドで同期実行する。
-    // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始準備に成功すること。
-    // [確認_正常系] - 次の送出までの 30 [ms] を待つこと。
-    EXPECT_TRUE(waited.tv_sec == 0 && waited.tv_nsec == 30000000);
-}
-
-// multicast の受信者の受信ループは、監視対象の一覧を送出しないことの確認
-TEST(potrRecvThreadTest, receiver_loop_does_not_call_monitor_tick)
-{
-    // Arrange
-    NiceMock<Mock_cplat> mock_cplat;
-    NiceMock<Mock_porter> mock_porter;
-    potr_context ctx = {};
-    ctx.recv_payload_capacity = 64U;
-    ctx.role = POTR_ROLE_RECEIVER;
-    ctx.service.type = POTR_TYPE_MULTICAST;
-    ctx.n_path = 1;
-    cplat_thread_fn entry = nullptr;
-    void *entry_arg = nullptr;
-    // [状態] - cplat_thread_create() から、スレッド本体と引数を捕捉し、スレッド ハンドルに nullptr を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
-        .WillByDefault(
-            [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
-            {
-                *out = nullptr;
-                entry = fn;
-                entry_arg = arg;
-                return CPLAT_OK;
-            });
-    // [状態] - thread_recv_slot_init_ctx() から、受信スロットを初期化して ctx を設定して戻るように既定動作を設定する。
-    ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
-        .WillByDefault(
-            [](thread_recv_slot *slot, potr_context *context)
-            {
-                *slot = thread_recv_slot{};
-                slot->ctx = context;
-            });
-    ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
-        .WillByDefault(
-            [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
-                cplat_error *)
-            {
-                ready[0] = 0;
-                cplat_atomic_store_i32(&ctx.running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
-                return CPLAT_ERR_TIMEOUT;
-            }); // [状態] - スレッド本体を捕捉し、1 回の poll タイムアウト後に終了させる。
-    // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_flow_control_monitor_tick(_, _))
-        .Times(0); // [Pre-Assert確認_正常系] - potr_internal_flow_control_monitor_tick() が呼び出されないこと。
-    // Act
-    int actual_ret = potr_internal_comm_recv_thread_start(&ctx); // [手順] - 受信処理を準備する。
-    ASSERT_NE(nullptr, entry);                                   // [状態確認] - スレッド本体を捕捉できたこと。
-    entry(entry_arg);                                            // [手順] - 受信ループを同じスレッドで同期実行する。
-    // Assert
-    EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始準備に成功すること。
-}
-
 // N:1 モードで遅いピアとして拒否中のセッションからの PING と DATA を破棄し、ピアを作らないことの確認
 TEST(potrRecvThreadTest, n1_drops_ping_and_data_from_rejected_slow_peer_without_creating_peer)
 {
@@ -549,6 +420,7 @@ TEST(potrRecvThreadTest, n1_drops_ping_and_data_from_rejected_slow_peer_without_
     ping_pkt.session_tv_sec = 500;
     ping_pkt.session_tv_nsec = 600;
     ping_pkt.flags = POTR_FLAG_PING;
+    ping_pkt.ack_num = 256U; // 相手の window_size
     potr_packet data_pkt = ping_pkt;
     data_pkt.flags = POTR_FLAG_DATA;
     // [状態] - N:1 サーバーで、拒否中の未知セッション (301, 500.600) から PING と DATA を順に受信する条件を用意する。
@@ -689,6 +561,7 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     ping_pkt.session_tv_sec = 500;
     ping_pkt.session_tv_nsec = 600;
     ping_pkt.flags = POTR_FLAG_PING;
+    ping_pkt.ack_num = 256U; // 相手の window_size
     // [状態] - N:1 サーバーで、拒否期間を過ぎた未知セッション (301, 500.600) から PING を受信する条件を用意する。
     // [状態] - cplat_thread_create() から、スレッド本体と引数を捕捉し、スレッド ハンドルに nullptr を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
@@ -780,8 +653,8 @@ TEST(potrRecvThreadTest, n1_creates_peer_when_slow_peer_reject_expired)
     // [Pre-Assert確認_正常系] - potr_internal_peer_create() が &ctx、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_peer_create() から &new_peer を返す。
     EXPECT_CALL(mock_porter, potr_internal_peer_create(&ctx, _, 0)).WillOnce(Return(&new_peer));
-    // [Pre-Assert確認_正常系] - 新しいピアの受信ウィンドウを、max_payload の 32 ではなく、受信容量の 64 で初期化すること。
-    EXPECT_CALL(mock_porter, potr_internal_window_init(&new_peer.recv_window, _, _, 64U)).Times(1);
+    // [Pre-Assert確認_正常系] - 受信ウィンドウを初期化しないこと。(始める番号は、続く振り分けの処理が決めることの確認)
+    EXPECT_CALL(mock_porter, potr_internal_window_init(&new_peer.recv_window, _, _, _)).Times(0);
     {
         InSequence sequence;
         // [Pre-Assert確認_正常系] - thread_recv_dispatch_packet() が PING、0、ポートが 0x3930U の送信元、recv_buf、POTR_PACKET_HEADER_SIZE を指定して 1 回呼び出されること。
@@ -931,7 +804,8 @@ TEST(potrRecvThreadTest, sender_records_validation_failures_and_dispatches_nack_
     // [状態] - サービスのスロットにコンテキストを設定する。
     ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
         .WillByDefault([](thread_recv_slot *slot, potr_context *context) { slot->ctx = context; });
-    const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
+    uint8_t request[POTR_NACK_PAYLOAD_SIZE] = {};
+    nack_bitmap_set(request + POTR_NACK_OFF_BITMAP, 0U);
     // [状態] - 3 件目を NACK、ほかを DATA として解析する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(
@@ -943,7 +817,7 @@ TEST(potrRecvThreadTest, sender_records_validation_failures_and_dispatches_nack_
                 if (++received == 3)
                 {
                     pkt->flags = POTR_FLAG_NACK;
-                    pkt->payload = accepted_counter;
+                    pkt->payload = request;
                     pkt->payload_size = POTR_NACK_PAYLOAD_SIZE;
                 }
                 return POTR_OK;
@@ -1014,6 +888,8 @@ static void prepare_datagram(Mock_cplat &mock_cplat, Mock_porter &mock_porter, p
     pkt.service_id = ctx.service.service_id;
     pkt.session_id = 42U;
     pkt.flags = flags;
+    // PING と DATA は、相手の window_size を載せる。
+    pkt.ack_num = ((flags & (POTR_FLAG_PING | POTR_FLAG_DATA)) != 0U) ? 256U : 0U;
     // [状態] - cplat_thread_create() から、entry にスレッド本体を保存して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), Return(CPLAT_OK)));
@@ -1167,6 +1043,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             }
             else
             {
+                nack_bitmap_set(payload + POTR_NACK_OFF_BITMAP, 0U);
                 pkt.payload = payload;
                 pkt.payload_size = POTR_NACK_PAYLOAD_SIZE;
             }
@@ -1177,10 +1054,9 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             const bool raw =
                 type == POTR_TYPE_MULTICAST_RAW || type == POTR_TYPE_BROADCAST_RAW || type == POTR_TYPE_UNICAST_RAW;
             // 片方向 UNICAST は、リプレイ検査で新しい受信者を登録した時点 (記録の前) に抑制の判定を要求する。
-            // FLOW_CONTROL は、記録の後の処理で抑制の判定を要求する。
-            const int expected_pending_at_record =
-                (type == POTR_TYPE_UNICAST && flags != POTR_FLAG_FLOW_CONTROL) ? 1 : 0;
-            const int expected_pending = (!raw && flags == POTR_FLAG_FLOW_CONTROL) ? 1 : expected_pending_at_record;
+            // 送出上限を載せた FLOW_CONTROL も、受信者の管理表へ反映した時点 (記録の前) に抑制の判定を要求する。
+            const int expected_pending =
+                (!raw && (type == POTR_TYPE_UNICAST || flags == POTR_FLAG_FLOW_CONTROL)) ? 1 : 0;
             int expected_result = static_cast<int>(POTR_TRACE_RESULT_OK);
             if (raw)
             {
@@ -1234,8 +1110,8 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6*3]
 
             // Assert
-            // [確認_正常系 回数=6*3] - pending_at_record が expected_pending_at_record と一致すること。
-            EXPECT_EQ(expected_pending_at_record, pending_at_record);
+            // [確認_正常系 回数=6*3] - pending_at_record が expected_pending と一致すること。
+            EXPECT_EQ(expected_pending, pending_at_record);
             // [確認_正常系 回数=6*3] - 処理後の cplat_atomic_load_i32() の戻り値が expected_pending と一致すること。
             EXPECT_EQ(expected_pending, cplat_atomic_load_i32(&ctx.flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE));
             // [確認_正常系 回数=6*3] - ctx.receivers が nullptr 以外かどうかが、RAW でないかどうかと一致すること。
@@ -1333,14 +1209,14 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
     struct Input
     {
         const char *name;
-        uint8_t payload[POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE];
+        uint8_t payload[POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE];
         uint16_t payload_size;
         uint32_t ack_num;
         uint16_t flags;
         uint8_t padding[2]; // 構造体の末尾を 4 バイト境界にそろえるためのパディング
     };
-    // [状態] - 片方向 UDP の 3 種と各 RAW の送信者で、DATA、PING、FIN、REJECT、FIN_ACK、問い合わせ、監視対象の一覧、長さが不正な受信報告、
-    //          状態の値が不正な受信報告、許可数が 0 なのに送出上限がある受信報告、ペイロードのない NACK、長さが 1 バイト違う NACK、
+    // [状態] - 片方向 UDP の 3 種と各 RAW の送信者で、DATA、PING、FIN、REJECT、FIN_ACK、問い合わせ、受信者を載せた問い合わせ、長さが不正な受信報告、
+    //          状態の値が不正な受信報告、許可数が 0 なのに送出上限がある受信報告、ペイロードのない NACK、長さが 1 バイト違う NACK、先頭の番号を求めない NACK、
     //          まだ使っていない送出番号を示す NACK を 1 件ずつ受信する。
     const Input inputs[] = {
         {"data", {}, 0U, 0U, POTR_FLAG_DATA, {}},
@@ -1348,11 +1224,11 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
         {"fin", {}, 0U, 0U, POTR_FLAG_FIN, {}},
         {"reject", {}, 0U, 0U, POTR_FLAG_REJECT, {}},
         {"fin_ack", {}, 0U, 0U, POTR_FLAG_FIN_ACK, {}},
-        {"query", {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)}, 1U, 0U, POTR_FLAG_FLOW_CONTROL, {}},
-        {"monitor",
-         {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_MONITOR), 1U},
-         static_cast<uint16_t>(POTR_FLOW_CONTROL_MONITOR_HEADER_SIZE + POTR_FLOW_CONTROL_MONITOR_ENTRY_SIZE),
-         0U,
+        {"query", {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY)}, 1U, 256U, POTR_FLAG_FLOW_CONTROL, {}},
+        {"query_receivers",
+         {static_cast<uint8_t>(POTR_FLOW_CONTROL_STATE_QUERY), 1U},
+         static_cast<uint16_t>(POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE),
+         256U,
          POTR_FLAG_FLOW_CONTROL,
          {}},
         {"report_size", {}, static_cast<uint16_t>(POTR_MAX_PATH - 1U), 0U, POTR_FLAG_REPORT, {}},
@@ -1361,10 +1237,21 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
         {"nack_empty", {}, 0U, 0U, POTR_FLAG_NACK, {}},
 
         /* 文字列の大きさの例外: size-minus-one - 1 バイト短いペイロードであり、文字列の長さではない。 */
-        {"nack_short", {}, static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE - 1U), 0U, POTR_FLAG_NACK, {}},
-        {"nack_long", {}, static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE + 1U), 0U, POTR_FLAG_NACK, {}},
+        {"nack_short",
+         {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U},
+         static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE - 1U),
+         0U,
+         POTR_FLAG_NACK,
+         {}},
+        {"nack_long",
+         {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U},
+         static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE + 1U),
+         0U,
+         POTR_FLAG_NACK,
+         {}},
+        {"nack_bitmap", {}, POTR_NACK_PAYLOAD_SIZE, 0U, POTR_FLAG_NACK, {}},
         {"nack_unused_counter",
-         {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U},
+         {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 1U},
          POTR_NACK_PAYLOAD_SIZE,
          0U,
          POTR_FLAG_NACK,
@@ -1388,7 +1275,7 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
             uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
             cplat_thread_fn entry = nullptr;
 
-            // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*14]
+            // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=6*15]
             prepare_datagram(mock_cplat, mock_porter, ctx, wire, input.flags, entry);
             potr_packet pkt = {};
             pkt.service_id = ctx.service.service_id;
@@ -1402,26 +1289,26 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
                 .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
 
             // Pre-Assert
-            // [Pre-Assert確認_異常系 回数=6*14] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
+            // [Pre-Assert確認_異常系 回数=6*15] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
 
-            // [Pre-Assert確認_異常系 回数=6*14] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
+            // [Pre-Assert確認_異常系 回数=6*15] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回だけ呼び出されること。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
                                                                            Field(&potr_packet::flags, input.flags), _,
                                                                            POTR_TRACE_DISCARD_MALFORMED))
                 .Times(1);
 
-            // [Pre-Assert確認_異常系 回数=6*14] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
+            // [Pre-Assert確認_異常系 回数=6*15] - potr_internal_send_queue_wake_flow() が呼び出されないこと。
             EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(_)).Times(0);
 
-            // [Pre-Assert確認_異常系 回数=6*14] - thread_recv_dispatch_packet() が呼び出されないこと。
+            // [Pre-Assert確認_異常系 回数=6*15] - thread_recv_dispatch_packet() が呼び出されないこと。
             EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
 
             // Act
-            receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6*14]
+            receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=6*15]
 
             // Assert
-            EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=6*14] - 受信者を登録しないこと。
+            EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系 回数=6*15] - 受信者を登録しないこと。
         }
     }
 }
@@ -1468,12 +1355,13 @@ TEST(potrRecvThreadTest, oneway_sender_records_peer_limit_and_resource_shortage_
         cplat_thread_fn entry = nullptr;
         prepare_datagram(mock_cplat, mock_porter, ctx, wire, item.flags,
                          entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=4]
-        const uint8_t accepted_counter[POTR_NACK_PAYLOAD_SIZE] = {};
+        uint8_t request[POTR_NACK_PAYLOAD_SIZE] = {};
+        nack_bitmap_set(request + POTR_NACK_OFF_BITMAP, 0U);
         potr_packet pkt = {};
         pkt.service_id = ctx.service.service_id;
         pkt.session_id = 42U;
         pkt.flags = item.flags;
-        pkt.payload = accepted_counter;
+        pkt.payload = request;
         pkt.payload_size = POTR_NACK_PAYLOAD_SIZE;
         ctx.tx_session.next_counter_lo = 1U;
 
@@ -1602,6 +1490,60 @@ TEST(potrRecvThreadTest, n1_records_validation_failures_before_dispatch)
         EXPECT_CALL(mock_porter,
                     potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
                                                           Field(&potr_packet::flags, POTR_FLAG_PING), _, result))
+            .Times(1);
+
+        // Act
+        receive_datagram(ctx, entry); // [サブ手順参照 名前=potrRecvThreadTest.ReceiveDatagram 回数=3]
+
+        // Assert
+
+        // Cleanup
+        delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
+    }
+}
+
+// N 対 1 で、window_size の値が範囲の外の PING を、ピアの枠を使う前に、解析できない入力として破棄することの確認
+// potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c
+TEST(potrRecvThreadTest, n1_ping_with_invalid_window_size_does_not_create_peer)
+{
+    // Arrange
+    // [状態] - N 対 1 のサーバーに、window_size が 0、1、最大値より 1 大きい PING を 1 件ずつ渡す。
+    const uint32_t window_sizes[] = {0U, POTR_INTERNAL_WINDOW_SIZE_MIN - 1U, POTR_MAX_WINDOW_SIZE + 1U};
+    for (const uint32_t window_size : window_sizes)
+    {
+        SCOPED_TRACE(window_size);
+        NiceMock<Mock_cplat> mock_cplat;
+        NiceMock<Mock_porter> mock_porter;
+        potr_context ctx = {};
+        ctx.recv_payload_capacity = 64U;
+        ctx.role = POTR_ROLE_RECEIVER;
+        ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
+        ctx.is_multi_peer = 1;
+        uint8_t wire[POTR_PACKET_HEADER_SIZE] = {};
+        cplat_thread_fn entry = nullptr;
+        // [サブ手順参照 名前=potrRecvThreadTest.PrepareDatagram 回数=3]
+        prepare_datagram(mock_cplat, mock_porter, ctx, wire, POTR_FLAG_PING, entry);
+        // [状態確認] - delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。(確認 3 回)
+        ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.peers_mutex));
+        potr_packet pkt = {};
+        pkt.service_id = ctx.service.service_id;
+        pkt.session_id = 42U;
+        pkt.flags = POTR_FLAG_PING;
+        pkt.ack_num = window_size;
+        // [状態] - potr_internal_packet_parse() から、window_size を載せた PING を設定して POTR_OK を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_packet_parse(_, wire, POTR_PACKET_HEADER_SIZE))
+            .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+        // [状態] - potr_internal_peer_find_by_session() から nullptr を返すように既定動作を設定する。
+        ON_CALL(mock_porter, potr_internal_peer_find_by_session(_, _, _)).WillByDefault(Return(nullptr));
+
+        // Pre-Assert
+        // [Pre-Assert確認_異常系 回数=3] - potr_internal_peer_create() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, potr_internal_peer_create(_, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=3] - thread_recv_dispatch_packet() が呼び出されないこと。
+        EXPECT_CALL(mock_porter, thread_recv_dispatch_packet(_, _, _, _, _, _)).Times(0);
+        // [Pre-Assert確認_異常系 回数=3] - potr_internal_trace_point_record_recv() が、POTR_TRACE_DISCARD_MALFORMED を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire), _, _,
+                                                                       POTR_TRACE_DISCARD_MALFORMED))
             .Times(1);
 
         // Act

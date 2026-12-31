@@ -16,6 +16,7 @@
 #include <thread>
 #include <cstring>
 #include <deque>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,11 +55,12 @@ class potrSendThreadUdpBatchTest : public Test
         cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
         ON_CALL(mock_porter, potr_internal_window_send_push(_, _))
             .WillByDefault(
-                [](potr_internal_window *window, const potr_packet *)
+                [this](potr_internal_window *window, const potr_packet *)
                 {
                     window->next_seq++;
+                    confirm_sent(window);
                     return POTR_OK;
-                }); // [状態] - DATA 保持時に送信通番を進める。
+                }); // [状態] - DATA 保持時に送信通番を進め、送った時点で相手に届いたものとする。
         ON_CALL(mock_cplat, cplat_utc_time_now(_))
             .WillByDefault(Return(CPLAT_ERR_UNKNOWN)); // [状態] - 封緘結果を固定するため、実時刻の取得を失敗させる。
         ON_CALL(mock_porter, potr_internal_send_queue_pop(&ctx.send_queue, _, _))
@@ -109,6 +111,22 @@ class potrSendThreadUdpBatchTest : public Test
                 }); // [状態] - 1 個の送信を記録して成功を返す。
     }
     // [サブ手順終了]
+
+    /* 送信ウィンドウに置いた DATA が、送った時点で相手に届いたものとして記録する。 */
+    void confirm_sent(const potr_internal_window *window)
+    {
+        if (window == &ctx.send_window)
+        {
+            ctx.delivery.confirmed_seq = window->next_seq;
+        }
+        for (potr_internal_peer_context &peer : peers)
+        {
+            if (window == &peer.send_window)
+            {
+                peer.delivery.confirmed_seq = window->next_seq;
+            }
+        }
+    }
 
     // [サブ手順 名前=potrSendThreadUdpBatchTest.setupN1]
     // N:1 サーバーとし、ピア 5 とピア 6 を、それぞれの送信先とともに検索できるようにする。
@@ -400,16 +418,42 @@ TEST_F(potrSendThreadUdpBatchTest, udp_packets_over_cap_split_into_next_call)
 }
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
 
-// 送出上限までに送出できる数 (3 個) が上限 (16 個) より少ない場合に、一括の送信をその数で区切ることの確認
-// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
-TEST_F(potrSendThreadUdpBatchTest, udp_batch_is_limited_by_send_limit_allowance)
+namespace
+{
+
+/** 受信者の管理表を使う種別です。 */
+struct AllowanceParam
+{
+    const char *name;
+    potr_type type;
+    int _pad; /**< パディング。 */
+};
+
+void PrintTo(const AllowanceParam &, std::ostream *);
+void PrintTo(const AllowanceParam &p, std::ostream *os)
+{
+    *os << "name: \"" << p.name << "\", type: " << static_cast<int>(p.type);
+}
+
+} // namespace
+
+class potrSendThreadAllowanceTest : public potrSendThreadUdpBatchTest, public WithParamInterface<AllowanceParam>
+{
+};
+
+// 3 つの片方向の種別で、範囲までに送出できる数 (3 個) が上限 (16 個) より少ない場合に、一括の送信をその数で区切ることの確認 (AC-01)
+// potr-req: id=POTR-DELIVERY-FUNC-018; uuid=7ec73e14-fe88-4e9c-994a-6d8990caa4ba
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp 回数=PARAM]
+TEST_P(potrSendThreadAllowanceTest, udp_batch_is_limited_by_send_limit_allowance)
 {
     // Arrange
-    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    ctx.service.type = GetParam().type; // [状態] - 通信種別を param.type とする。
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage 回数=PARAM]
     addMessage(8U * (1400U - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x58U); // [状態] - 8 個の断片に分かれるメッセージを登録する。
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 3U, CPLAT_MEMORY_ORDER_RELAXED);
-    // [状態] - 相手から送出上限を受けている状態にし、送信スレッドが抑制の判定を行うようにする。
-    // [状態] - 抑制せず、送出上限までに送出できる数を 3 個として返す。
+    cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELAXED);
+    // [状態] - 相手から範囲を受けている状態にし、送信スレッドが抑制の判定を行うようにする。
+    // [状態] - 抑制せず、範囲までに送出できる数を 3 個として返す。
     ON_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(3U), Return(0)));
 
@@ -418,18 +462,25 @@ TEST_F(potrSendThreadUdpBatchTest, udp_batch_is_limited_by_send_limit_allowance)
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete(&ctx.send_queue)).Times(8);
 
     // Act
-    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue]
+    // [サブ手順参照 名前=potrSendThreadUdpBatchTest.runQueue 回数=PARAM]
     int actual_ret = runQueue();
 
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系] - 開始に成功すること。
-    ASSERT_EQ(3U, multi_calls.size());       // [確認_正常系] - 3 回の一括の送信に分かれること。
-    EXPECT_EQ(3U, multi_calls[0].size());    // [確認_正常系] - 1 回目は送出できる数の 3 個であること。
-    EXPECT_EQ(3U, multi_calls[1].size());    // [確認_正常系] - 2 回目も 3 個であること。
-    EXPECT_EQ(2U, multi_calls[2].size());    // [確認_正常系] - 3 回目は残りの 2 個であること。
-    EXPECT_EQ(8U, ctx.send_window.next_seq); // [確認_正常系] - 8 個の DATA の通番を消費すること。
+    EXPECT_EQ(POTR_OK, actual_ret);          // [確認_正常系 回数=PARAM] - 開始に成功すること。
+    ASSERT_EQ(3U, multi_calls.size());       // [確認_正常系 回数=PARAM] - 3 回の一括の送信に分かれること。
+    EXPECT_EQ(3U, multi_calls[0].size());    // [確認_正常系 回数=PARAM] - 1 回目は送出できる数の 3 個であること。
+    EXPECT_EQ(3U, multi_calls[1].size());    // [確認_正常系 回数=PARAM] - 2 回目も 3 個であること。
+    EXPECT_EQ(2U, multi_calls[2].size());    // [確認_正常系 回数=PARAM] - 3 回目は残りの 2 個であること。
+    EXPECT_EQ(8U, ctx.send_window.next_seq); // [確認_正常系 回数=PARAM] - 8 個の DATA の通番を消費すること。
 }
-// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown]
+// [サブ手順参照 名前=potrSendThreadUdpBatchTest.TearDown 回数=PARAM]
+
+INSTANTIATE_TEST_SUITE_P(Types, potrSendThreadAllowanceTest,
+                         Values(AllowanceParam{"unicast", POTR_TYPE_UNICAST, 0},
+                                AllowanceParam{"multicast", POTR_TYPE_MULTICAST, 0},
+                                AllowanceParam{"broadcast", POTR_TYPE_BROADCAST, 0}),
+                         [](const TestParamInfo<AllowanceParam> &param_info)
+                         { return std::string(param_info.param.name); });
 
 // 暗号化で、各データグラムを個別に封緘し、受信側の開封で元の外側パケットに戻ることの確認
 // [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]

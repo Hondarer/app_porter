@@ -71,11 +71,15 @@ TEST_F(potrSendThreadResendTest, resends_from_oldest_before_new_data)
     EXPECT_EQ(1, sent_[1].retransmit);             // [確認_正常系] - sent_[1].retransmit が 1 であること。
     EXPECT_EQ(0, sent_[2].retransmit);             // [確認_正常系] - sent_[2].retransmit が 0 であること。
     EXPECT_NE(sent_[0].counter, sent_[1].counter); // [確認_正常系] - 再送ごとに、違う送出番号で封緘すること。
-    EXPECT_EQ(0U, ctx_.nack_dedup_buf[0].ack_num); // [確認_正常系] - ctx_.nack_dedup_buf[0].ack_num が 0 であること。
-    EXPECT_EQ(2U, ctx_.nack_dedup_buf[1].ack_num); // [確認_正常系] - ctx_.nack_dedup_buf[1].ack_num が 2 であること。
-    // [確認_正常系] - 重複の判定に使う時刻が、再送した 5 ミリ秒の時点であること。
-    EXPECT_EQ(5 * kMs, ctx_.nack_dedup_buf[1].processed_at.value.tv_nsec);
-    EXPECT_EQ(2, ctx_.nack_dedup_next);          // [確認_正常系] - ctx_.nack_dedup_next が 2 であること。
+    const potr_internal_response_record *first = potr_internal_window_send_resend_record(&ctx_.send_window, 0U);
+    const potr_internal_response_record *second = potr_internal_window_send_resend_record(&ctx_.send_window, 2U);
+    ASSERT_NE(nullptr, first);  // [確認_正常系] - 通番 0 に、再送した記録があること。
+    ASSERT_NE(nullptr, second); // [確認_正常系] - 通番 2 に、再送した記録があること。
+    // [確認_正常系] - first->sent_at が、再送した 5 ミリ秒の時点であること。
+    EXPECT_EQ(5 * kMs, first->sent_at.tv_nsec);
+    EXPECT_EQ(5 * kMs, second->sent_at.tv_nsec); // [確認_正常系] - second->sent_at が、5 ミリ秒の時点であること。
+    // [確認_正常系] - 再送していない通番 1 に、記録がないこと。
+    EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&ctx_.send_window, 1U));
     EXPECT_EQ(0, ctx_.send_queue.resend_active); // [確認_正常系] - ctx_.send_queue.resend_active が 0 であること。
 }
 
@@ -114,12 +118,12 @@ TEST_P(potrSendThreadResendRecordTest, records_last_counter_and_path_count)
     use_type(param.type);
     use_paths(param.n_paths); // [状態] - 通信種別を param.type、経路の数を param.n_paths とする。
     potr_internal_peer_context *peer = nullptr;
-    const potr_internal_nack_dedup_entry *records = ctx_.nack_dedup_buf;
+    const potr_internal_window *window = &ctx_.send_window;
 
     if (ctx_.is_multi_peer != 0)
     {
         peer = &peers_[1];
-        records = peers_[1].nack_dedup_buf;
+        window = &peers_[1].send_window;
     }
 
     hold_sent(2U, peer);
@@ -138,15 +142,19 @@ TEST_P(potrSendThreadResendRecordTest, records_last_counter_and_path_count)
     {
         SCOPED_TRACE(i);
 
-        // [確認_正常系] - 記録した通番が、再送した通番と一致すること。
-        EXPECT_EQ(static_cast<uint32_t>(i), records[i].ack_num);
+        const potr_internal_response_record *record =
+            potr_internal_window_send_resend_record(window, static_cast<uint32_t>(i));
 
-        // [確認_正常系] - 記録した送出番号が、最後の経路へ送ったパケットの番号と一致すること。
-        EXPECT_EQ(sent_[(i + 1U) * n_paths - 1U].counter, records[i].sent.counter.lo);
-        EXPECT_EQ(0U, records[i].sent.counter.hi); // [確認_正常系] - 記録した送出番号の上位が 0 であること。
+        ASSERT_NE(nullptr, record); // [確認_正常系 回数=2] - 再送した通番に、記録があること。
+        // [確認_正常系 回数=2] - 記録した通番が、再送した通番と一致すること。
+        EXPECT_EQ(static_cast<uint32_t>(i), record->seq_num);
 
-        // [確認_正常系] - 記録した経路の数が、param.n_paths と一致すること。
-        EXPECT_EQ(static_cast<uint32_t>(param.n_paths), records[i].sent.path_count);
+        // [確認_正常系 回数=2] - 記録した送出番号が、最後の経路へ送ったパケットの番号と一致すること。
+        EXPECT_EQ(sent_[(i + 1U) * n_paths - 1U].counter, record->counter.lo);
+        EXPECT_EQ(0U, record->counter.hi); // [確認_正常系 回数=2] - 記録した送出番号の上位が 0 であること。
+
+        // [確認_正常系 回数=2] - 記録した経路の数が、param.n_paths と一致すること。
+        EXPECT_EQ(static_cast<uint32_t>(param.n_paths), record->path_count);
     }
 }
 
@@ -334,8 +342,14 @@ TEST_F(potrSendThreadResendTest, n1_resends_each_peer_before_new_data)
     // [確認_正常系] - actual が、ピア 11 の 0 と 1、ピア 13 の 1、ピア 11 の新しい 2 と 3 の順であること。
     EXPECT_EQ((std::vector<std::pair<potr_peer_id, uint32_t>>{{11U, 0U}, {11U, 1U}, {13U, 1U}, {11U, 2U}, {11U, 3U}}),
               actual);
-    EXPECT_EQ(2, peers_[0].nack_dedup_next); // [確認_正常系] - peers_[0].nack_dedup_next が 2 であること。
-    EXPECT_EQ(1, peers_[2].nack_dedup_next); // [確認_正常系] - peers_[2].nack_dedup_next が 1 であること。
+    // [確認_正常系] - ピア 11 の、新しい 2 と 3 に置き換わった通番 0 の記録が、残っていないこと。
+    EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&peers_[0].send_window, 0U));
+    // [確認_正常系] - 同じく、ピア 11 の通番 1 の記録が、残っていないこと。
+    EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&peers_[0].send_window, 1U));
+    // [確認_正常系] - ピア 13 の通番 1 に、再送した記録があること。
+    EXPECT_NE(nullptr, potr_internal_window_send_resend_record(&peers_[2].send_window, 1U));
+    // [確認_正常系] - 再送していない、ピア 13 の通番 0 に、記録がないこと。
+    EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&peers_[2].send_window, 0U));
 }
 
 // N:1 で、保留したエントリがあり、送信キューも空でない間に渡された再送を、ほかのピアあての新しい DATA より先に送ることの確認

@@ -22,6 +22,7 @@
 extern "C"
 {
 #include <porter/potr_path_event.h>
+#include <porter/protocol/packet.h>
 #include <porter/protocol/window.h>
 #include <porter_test_owned_lock.h>
 #include "thread_recv_window.h"
@@ -85,6 +86,24 @@ struct DataPacket
         packet.payload = body.data();
     }
 };
+
+/** 平文の NACK が求めている通番を、小さい順に返す。 */
+inline std::vector<uint32_t> requestedSequences(const potr_packet &nack)
+{
+    std::vector<uint32_t> sequences;
+
+    EXPECT_NE(0, nack_is_well_formed(&nack));
+
+    for (uint32_t i = 0U; i < POTR_NACK_BITMAP_BITS; i++)
+    {
+        if (nack_bitmap_test(nack.payload + POTR_NACK_OFF_BITMAP, i) != 0)
+        {
+            sequences.push_back(nack.ack_num + i);
+        }
+    }
+
+    return sequences;
+}
 
 class threadRecvWindowRawTest : public Test
 {
@@ -170,6 +189,9 @@ class threadRecvWindowRawTest : public Test
         slot.frag_buf_size = &ctx.frag_buf_size;
         slot.frag_packet_count = &ctx.frag_packet_count;
         slot.frag_compressed = &ctx.frag_compressed;
+        slot.frag_first_seq = &ctx.frag_first_seq;
+        slot.receive_start = &ctx.receive_start;
+        slot.peer_window_size = &ctx.peer_window_size;
         slot.health_alive = &ctx.health_alive;
         slot.last_recv_at = &ctx.last_recv_at;
         slot.path_last_recv_at = ctx.path_last_recv_at;
@@ -204,6 +226,9 @@ class threadRecvWindowRawTest : public Test
         slot.frag_buf_size = &peer.frag_buf_size;
         slot.frag_packet_count = &peer.frag_packet_count;
         slot.frag_compressed = &peer.frag_compressed;
+        slot.frag_first_seq = &peer.frag_first_seq;
+        slot.receive_start = &peer.receive_start;
+        slot.peer_window_size = &peer.peer_window_size;
         slot.health_alive = &peer.health_alive;
         slot.last_recv_at = &peer.last_recv_at;
         slot.path_last_recv_at = peer.path_last_recv_at;

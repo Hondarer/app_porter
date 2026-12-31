@@ -164,7 +164,7 @@ inline potr_global_config makeGlobal(int64_t health_interval_ms = 120, int64_t h
     g.udp_health_timeout = makeMs(health_timeout_ms);
     g.tcp_health_interval = makeMs(10000);
     g.tcp_health_timeout = makeMs(31000);
-    g.tcp_close_timeout = makeMs(10000);
+    g.close_timeout = makeMs(10000);
     g.flow_control_request_interval = makeMs(200);
     g.flow_control_request_lifetime = makeMs(1000);
     g.flow_control_grace = makeMs(200);
@@ -484,7 +484,7 @@ inline void derivePskKey(const uint8_t psk[POTR_CRYPTO_KEY_SIZE], int64_t servic
 {
     // 78-byte PSK HKDF info
     uint8_t info[78];
-    static const char kLabel[] = "porter-psk-session-v7";
+    static const char kLabel[] = "porter-psk-session-v8";
     std::memcpy(info, kLabel, 21U);
     writeBe32(info + 21, POTR_PROTOCOL_VERSION);
     writeBe64(info + 25, static_cast<uint64_t>(service_id));

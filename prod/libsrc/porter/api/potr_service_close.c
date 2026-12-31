@@ -22,6 +22,7 @@
 #include <porter/porter_result.h>
 #include <porter/porter_const.h>
 
+#include "api_close_udp.h"
 #include <cplat/net/byteorder.h>
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
@@ -115,6 +116,7 @@ static void send_fin(potr_context *ctx)
     potr_packet fin_pkt;
     potr_internal_packet_session_hdr shdr = {0};
     uint32_t wire_target_seq = 0U;
+    uint32_t received_next = 0U;
     int has_data = 0;
     size_t wire_size;
     int i;
@@ -123,7 +125,16 @@ static void send_fin(potr_context *ctx)
     shdr.session_id = ctx->session_id;
     session_ts_to_hdr(&ctx->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
 
-    if (potr_internal_packet_build_fin(&fin_pkt, &shdr) != POTR_OK)
+    /*
+     * unicast_bidir では、切れ目なく受け取った最後の番号の次を載せる。相手は、FIN を受けた時点で、届いたかどうかを決める。
+     * この後に届く DATA は FIN の番号に含まれないため、受信スレッドが動いている間に読んだ番号でよい。
+     */
+    if (ctx->service.type == POTR_TYPE_UNICAST_BIDIR)
+    {
+        received_next = (uint32_t)cplat_atomic_load_u64(&ctx->receive_fin_seq, CPLAT_MEMORY_ORDER_ACQUIRE);
+    }
+
+    if (potr_internal_packet_build_fin(&fin_pkt, &shdr, received_next) != POTR_OK)
     {
         return;
     }
@@ -163,7 +174,7 @@ static void send_fin(potr_context *ctx)
          * FIN は終了の通知であり、届かなくても閉じる処理を続け、相手はヘルス チェックのタイムアウトで切断を検出するため、
          * 戻り値は記録にだけ使う。
          */
-        send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &ctx->dest_addr[i], NULL);
+        send_result = potr_internal_udp_sendto_fin(ctx, i, wire_buf, wire_size, &ctx->dest_addr[i]);
         potr_internal_trace_point_send(ctx, i, &fin_pkt, wire_buf, wire_size, &ctx->dest_addr[i], send_result, 0);
     }
 }
@@ -189,7 +200,7 @@ static int send_tcp_fin(potr_context *ctx, uint32_t fin_target_seq)
     shdr.session_id = ctx->session_id;
     session_ts_to_hdr(&ctx->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
 
-    result = potr_internal_packet_build_fin(&fin_pkt, &shdr);
+    result = potr_internal_packet_build_fin(&fin_pkt, &shdr, 0U);
     if (result != POTR_OK)
     {
         return result;
@@ -253,7 +264,7 @@ static int wait_for_tcp_close_ack(potr_context *ctx, int *confirmed)
             break;
         }
 
-        dl_rc = potr_internal_tcp_close_remaining(ctx, &has_deadline, &remaining);
+        dl_rc = potr_internal_close_remaining(ctx, &has_deadline, &remaining);
         if (dl_rc != POTR_OK)
         {
             result = dl_rc;
@@ -291,7 +302,7 @@ static int wait_for_tcp_close_ack(potr_context *ctx, int *confirmed)
  */
 static int finish_tcp_send(potr_context *ctx, int *confirmed)
 {
-    cplat_monotonic_time deadline = ctx->tcp_close_deadline_at;
+    cplat_monotonic_time deadline = ctx->close_deadline_at;
     uint32_t fin_target_seq;
     int result;
 
@@ -361,7 +372,8 @@ static int has_unconfirmed_data(potr_context *ctx)
     int is_unconfirmed;
 
     cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
-    is_unconfirmed = (ctx->tcp_has_undelivered != 0 || ctx->tcp_has_unconfirmed != 0);
+    is_unconfirmed = (cplat_atomic_load_i32(&ctx->has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE) != 0 ||
+                      ctx->tcp_has_unconfirmed != 0);
     cplat_local_lock_unlock(ctx->send_window_mutex);
 
     return has_unsent != 0 || is_unconfirmed;
@@ -372,12 +384,12 @@ static int has_unconfirmed_data(potr_context *ctx)
  * finish_result は finish_tcp_send() の戻り値、confirmed は相手から期待する FIN_ACK を受けたかである。
  * 相手の確認を得ないまま、いずれかのスレッドが期限で待機または書き込みを打ち切った場合は、失われたデータの有無に
  * よらず、期限の超過とする。打ち切りの後は、送信スレッドの終了と全経路の切断がどの順に進んだかによって
- * finish_result が変わるため、期限で打ち切った記録 (tcp_close_timed_out) も調べる。
+ * finish_result が変わるため、期限で打ち切った記録 (close_timed_out) も調べる。
  */
 static int decide_tcp_close_result(potr_context *ctx, int finish_result, int confirmed)
 {
     const int is_timed_out = finish_result == POTR_ERR_TIMEOUT ||
-                             cplat_atomic_load_i32(&ctx->tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE) != 0;
+                             cplat_atomic_load_i32(&ctx->close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE) != 0;
     const int is_unconfirmed = has_unconfirmed_data(ctx);
 
     if (is_unconfirmed)
@@ -414,6 +426,7 @@ static void stop_tcp_health_threads(potr_context *ctx)
 static int close_impl(potr_context *handle)
 {
     potr_context *ctx = (potr_context *)handle;
+    int confirms_delivery;
     int ret = POTR_OK;
 
     if (ctx == NULL)
@@ -433,7 +446,7 @@ static int close_impl(potr_context *handle)
     {
         /* handle_begin_close を経ずに呼ばれた場合も含め、期限と新規公開停止を保証する。 */
         cplat_atomic_store_i32(&ctx->tcp_publish_stopped, 1, CPLAT_MEMORY_ORDER_RELEASE);
-        potr_internal_tcp_close_deadline_publish(ctx);
+        potr_internal_close_deadline_publish(ctx);
         potr_internal_tcp_connect_prep_stop(ctx);
 
         if (type_sends_tcp_data(ctx->service.type, ctx->role))
@@ -441,7 +454,7 @@ static int close_impl(potr_context *handle)
             int confirmed = 0;
 
             /* 受付済みの API の回収で期限に達した場合は、送信キューを中断済みのため、送信の完了を待たない。 */
-            if (cplat_atomic_load_i32(&ctx->tcp_close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE) == 0 &&
+            if (cplat_atomic_load_i32(&ctx->close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE) == 0 &&
                 cplat_atomic_load_i32(&ctx->send_thread_running, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
             {
                 ret = finish_tcp_send(ctx, &confirmed);
@@ -463,8 +476,11 @@ static int close_impl(potr_context *handle)
         return ret;
     }
 
+    confirms_delivery = type_confirms_udp_delivery(ctx->service.type, ctx->role) && ctx->send_thread != NULL;
+
     /*
-     * 非 TCP: 送信キューを出し切る (送信者のみ)。出し切るまで、ヘルス チェック スレッドを動かし続ける。
+     * 非 TCP: 送信キューを出し切る (送信者のみ)。再送を行う種別では、相手が最後まで受け取ったことも確かめる。
+     * 終わるまで、受信スレッドとヘルス チェック スレッドを動かし続ける。受信を止めると、再送の要求と、受け取りの通知を受けられない。
      * 双方向の UDP の相手は、DATA の受信を生存の確認に使わない。先に PING を止めると、送信の速さの制限などで出し切るまでに
      * 時間がかかる場合に、相手が切断と判定し、残りのデータが失われるためである。
      */
@@ -472,7 +488,17 @@ static int close_impl(potr_context *handle)
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "potr_service_close: service_id=%" PRId64 " flushing send queue",
                    ctx->service.service_id);
-        potr_internal_send_queue_wait_drained(&ctx->send_queue);
+
+        if (confirms_delivery)
+        {
+            /* handle_begin_close を経ずに呼ばれた場合も含め、期限を保証する。 */
+            potr_internal_close_deadline_publish(ctx);
+            api_confirm_udp_delivery(ctx);
+        }
+        else
+        {
+            potr_internal_send_queue_wait_drained(&ctx->send_queue);
+        }
     }
 
     /* FIN の後に PING が届かないよう、FIN の前にヘルス チェック スレッドを停止する (同期資源は共通解放まで維持する)。 */
@@ -518,11 +544,16 @@ static int close_impl(potr_context *handle)
         potr_internal_send_thread_stop(ctx);
     }
 
+    if (confirms_delivery)
+    {
+        ret = api_decide_udp_close_result(ctx);
+    }
+
     /*
      * UDP のマルチキャスト グループ離脱、watch の detach、socket の close、cancel と同期資源の破棄は、
      * 通知スレッド (フロー制御解除送信を含む) の終了後に api_context_dispose_resources() で行う。
      */
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO, "potr_service_close: service closed");
 
-    return POTR_OK;
+    return ret;
 }

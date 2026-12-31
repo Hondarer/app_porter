@@ -16,6 +16,18 @@ static inline int is_raw_type(potr_type t)
            t == POTR_TYPE_UNICAST_RAW_GROUP;
 }
 
+/** TCP 通信種別 (POTR_TYPE_TCP / POTR_TYPE_TCP_BIDIR) か判定します。失敗モードのない述語のため共通結果コードの適用対象外。 */
+static inline int is_tcp_type(potr_type t)
+{
+    return t == POTR_TYPE_TCP || t == POTR_TYPE_TCP_BIDIR;
+}
+
+/** 再送を行う UDP の通信種別 (UDP のうち RAW 系を除く 5 種別) か判定します。失敗モードのない述語のため共通結果コードの適用対象外。 */
+static inline int is_reliable_udp_type(potr_type t)
+{
+    return !is_raw_type(t) && !is_tcp_type(t);
+}
+
 /** 双方向 UDP (1 対 1 または N 対 1) の通信種別か判定します。 */
 static inline int is_bidirectional_udp_type(potr_type t)
 {

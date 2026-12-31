@@ -21,6 +21,8 @@
 #include <porter/protocol/packet.h>
 #include <porter/protocol/payload_limit.h>
 #include <porter/potr_context.h>
+#include <porter/potr_delivery.h>
+#include <porter/potr_flow_control.h>
 #include <porter/infra/potr_trace.h>
 #include <porter/thread/potr_health_thread.h>
 #include <porter/trace/trace_point.h>
@@ -37,6 +39,9 @@ static int dispatch_ping(thread_recv_slot *slot, const potr_packet *pkt, int pat
 static int is_adopted_session(const thread_recv_slot *slot, const potr_packet *pkt);
 static int accepts_nack(thread_recv_slot *slot, const potr_packet *pkt);
 static void note_accepted_counter(thread_recv_slot *slot, const potr_packet *pkt);
+static void note_peer_window_size(thread_recv_slot *slot, const potr_packet *pkt);
+static void note_peer_fin(thread_recv_slot *slot, const potr_packet *pkt);
+static void report_on_adopted(potr_context *ctx);
 static void observe_payload_limit(thread_recv_slot *slot, const potr_packet *pkt, const uint8_t *wire);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -126,14 +131,28 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, trace_result);
 
-        /*
-         * 追跡中の相手セッションからの要求と解除、および multicast と broadcast の送信者からの監視対象の一覧だけを反映する。
-         * 古いセッションのパケットは破棄する。形式が不正なパケットは、フロー制御の処理が破棄する。
-         */
-        if (adopted != 0)
+        /* 追跡中の相手セッションからの、形式の正しいパケットだけを反映する。古いセッションのパケットは破棄する。 */
+        if (trace_result == (int)POTR_TRACE_RESULT_OK)
         {
+            const int is_query = pkt->payload[POTR_FLOW_CTRL_OFF_STATE] == POTR_FLOW_CONTROL_STATE_QUERY;
+
+            if (is_query != 0 && is_reliable_udp_type(ctx->service.type))
+            {
+                note_peer_window_size(slot, pkt);
+            }
+
             potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
             potr_internal_flow_control_on_packet(ctx, slot->peer, pkt);
+
+            /*
+             * 問い合わせは、送信側が次に使う番号を運ぶ。最後の DATA が失われた場合は、後に続く DATA がないため、
+             * ここで調べないと、次の PING まで欠番に気付けない。範囲の通知は、上の処理が待たずに返している。
+             */
+            if (is_query != 0 && is_reliable_udp_type(ctx->service.type) &&
+                potr_internal_flow_control_query_is_addressed(ctx, pkt) != 0)
+            {
+                thread_recv_window_scan_ping_gap(slot, pkt, path_idx);
+            }
         }
 
         return 0;
@@ -141,6 +160,14 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
     /* 残りの種別 (受信報告、FIN_ACK など) は、この振り分けを使う UDP の局では受け取らない。 */
     if ((pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_MALFORMED);
+
+        return 0;
+    }
+
+    /* 範囲の外の値を使うと、許可する数を誤るため、セッションを採用する前に破棄する。 */
+    if (packet_carries_window_size(ctx->service.type, pkt) != 0 && packet_window_size_is_valid(pkt->ack_num) == 0)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_MALFORMED);
 
@@ -186,6 +213,12 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
                                                       slot->peer_session_ts->tv_nsec != prev_session_ts.tv_nsec));
 
         observe_payload_limit(slot, pkt, wire);
+
+        if (packet_carries_window_size(ctx->service.type, pkt) != 0)
+        {
+            note_peer_window_size(slot, pkt);
+        }
+
         potr_internal_flow_control_on_peer_packet(ctx, slot->peer, pkt);
         thread_recv_learn_sender_path(slot, path_idx, sender);
 
@@ -219,13 +252,7 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
 
             if (adopted_new_session != 0 && *slot->peer_session_known != 0)
             {
-                int report_ret = thread_recv_report_on_adopted(ctx);
-
-                if (report_ret != POTR_OK)
-                {
-                    cplat_atomic_store_i32(&ctx->fatal_error, report_ret, CPLAT_MEMORY_ORDER_RELEASE);
-                    potr_internal_send_queue_abort(&ctx->send_queue, report_ret);
-                }
+                report_on_adopted(ctx);
             }
 
             return ping_ret;
@@ -254,35 +281,9 @@ int thread_recv_dispatch_packet(thread_recv_slot *slot, potr_packet *pkt, int pa
             }
         }
 
-        if (slot->peer == NULL && *slot->peer_session_known != 0)
+        if (adopted_new_session != 0 && *slot->peer_session_known != 0)
         {
-            if (adopted_new_session != 0)
-            {
-                int report_ret = thread_recv_report_on_adopted(ctx);
-
-                if (report_ret != POTR_OK)
-                {
-                    cplat_atomic_store_i32(&ctx->fatal_error, report_ret, CPLAT_MEMORY_ORDER_RELEASE);
-                    potr_internal_send_queue_abort(&ctx->send_queue, report_ret);
-                    return 0;
-                }
-            }
-
-            if (thread_recv_report_tracks_lag(ctx) != 0)
-            {
-                cplat_monotonic_time now = {0, 0};
-
-                if (cplat_monotonic_time_now(&now) == CPLAT_OK)
-                {
-                    int report_ret = thread_recv_report_on_data_accepted(ctx, now);
-
-                    if (report_ret != POTR_OK)
-                    {
-                        cplat_atomic_store_i32(&ctx->fatal_error, report_ret, CPLAT_MEMORY_ORDER_RELEASE);
-                        potr_internal_send_queue_abort(&ctx->send_queue, report_ret);
-                    }
-                }
-            }
+            report_on_adopted(ctx);
         }
     }
 
@@ -312,6 +313,7 @@ static int dispatch_fin(thread_recv_slot *slot, const potr_packet *pkt, int path
 
     potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
     note_accepted_counter(slot, pkt);
+    note_peer_fin(slot, pkt);
     POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
                "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " FIN received (fin_target_seq=%u recv_next=%u)",
                ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num, (unsigned)slot->recv_window->next_seq);
@@ -385,7 +387,7 @@ static int accepts_nack(thread_recv_slot *slot, const potr_packet *pkt)
     potr_internal_u128 accepted_counter;
 
     /* 番号は、再送の判定で改めて求めるため、ここでは使わない。 */
-    return is_bidirectional_udp_type(slot->ctx->service.type) &&
+    return is_bidirectional_udp_type(slot->ctx->service.type) && nack_is_well_formed(pkt) &&
            potr_internal_tx_session_resolve_nack(slot->tx_session, pkt, &accepted_counter) == POTR_OK;
 }
 
@@ -395,6 +397,64 @@ static void note_accepted_counter(thread_recv_slot *slot, const potr_packet *pkt
     if (is_adopted_session(slot, pkt) != 0)
     {
         potr_internal_accepted_counter_note(slot->accepted_counter, pkt);
+    }
+}
+
+/*
+ * 相手の window_size を、相手のセッションごとに 1 回覚える。相手が開いている間は変わらないため、2 回目からは使わない。
+ * 追跡中の相手のセッションのパケットに使う。
+ */
+static void note_peer_window_size(thread_recv_slot *slot, const potr_packet *pkt)
+{
+    if (*slot->peer_window_size != 0U)
+    {
+        return;
+    }
+
+    *slot->peer_window_size = pkt->ack_num;
+    potr_internal_flow_control_on_window_size(slot->ctx, slot->peer_id, *slot->peer_session_id, slot->peer_session_ts,
+                                              pkt->ack_num);
+}
+
+/*
+ * 双方向 UDP の相手の FIN に載る番号で、確かめた番号を進める。FIN を保留する場合も、相手はすでに閉じているため、
+ * 受けた時点で反映する。
+ */
+static void note_peer_fin(thread_recv_slot *slot, const potr_packet *pkt)
+{
+    potr_context *ctx = slot->ctx;
+    uint32_t next_seq;
+
+    if (!is_bidirectional_udp_type(ctx->service.type))
+    {
+        return;
+    }
+
+    /* send_window_mutex と callback_mutex を重ねて取得しないよう、次に使う番号を先に読む。 */
+    cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
+    next_seq = slot->send_window->next_seq;
+    cplat_local_lock_unlock(slot->send_window_mutex);
+
+    if (slot->peer != NULL)
+    {
+        potr_internal_delivery_accept_fin(&slot->peer->delivery, pkt, next_seq);
+        return;
+    }
+
+    cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+    potr_internal_delivery_accept_fin(&ctx->delivery, pkt, next_seq);
+    cplat_local_lock_unlock(ctx->callback_mutex);
+}
+
+/* 送信者を採用した受信者の受信報告を送る。失敗した場合は、サービスを異常終了させる。 */
+static void report_on_adopted(potr_context *ctx)
+{
+    int report_ret = thread_recv_report_on_adopted(ctx);
+
+    if (report_ret != POTR_OK)
+    {
+        cplat_atomic_store_i32(&ctx->fatal_error, report_ret, CPLAT_MEMORY_ORDER_RELEASE);
+        potr_internal_send_queue_abort(&ctx->send_queue, report_ret);
     }
 }
 

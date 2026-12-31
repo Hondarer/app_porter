@@ -99,7 +99,8 @@ class potrSendThreadQueueFixture : public testing::Test
         use_type(POTR_TYPE_UNICAST_BIDIR); // [状態] - 通信種別は、テストが変えない限り unicast_bidir とする。
         use_window(8U);                    // [状態] - 送信ウィンドウの大きさは、テストが変えない限り 8 とする。
         prepare_clock();                   // [状態] - 条件変数の待ちで、仮の時刻を進める。
-        prepare_sends();                   // [状態] - UDP の送出を成功させ、渡したパケットを残す。
+        // [状態] - UDP の送出を成功させ、渡したパケットを残す。DATA は、渡した時点で相手に届いたものとする。
+        prepare_sends();
     }
     // [サブ手順終了]
 
@@ -176,13 +177,13 @@ class potrSendThreadQueueFixture : public testing::Test
     void use_window(uint16_t window_size)
     {
         potr_internal_window_dispose(&ctx_.send_window);
-        EXPECT_EQ(POTR_OK, potr_internal_window_init(&ctx_.send_window, 0U, window_size, kMaxPayload));
+        EXPECT_EQ(POTR_OK, potr_internal_window_send_init(&ctx_.send_window, 0U, window_size, kMaxPayload, 1));
         for (potr_internal_peer_context &peer : peers_)
         {
             if (peer.active != 0)
             {
                 potr_internal_window_dispose(&peer.send_window);
-                EXPECT_EQ(POTR_OK, potr_internal_window_init(&peer.send_window, 0U, window_size, kMaxPayload));
+                EXPECT_EQ(POTR_OK, potr_internal_window_send_init(&peer.send_window, 0U, window_size, kMaxPayload, 1));
             }
         }
     }
@@ -203,8 +204,8 @@ class potrSendThreadQueueFixture : public testing::Test
         for (size_t i = 0U; i < count; i++)
         {
             potr_packet packet = {};
-            EXPECT_EQ(POTR_OK,
-                      potr_internal_packet_build_packed(&packet, &header, window->next_seq, payload, sizeof(payload)));
+            EXPECT_EQ(POTR_OK, potr_internal_packet_build_packed(&packet, &header, window->next_seq, payload,
+                                                                 sizeof(payload), window->window_size));
             EXPECT_EQ(POTR_OK, potr_internal_window_send_push(window, &packet));
         }
     }
@@ -228,8 +229,10 @@ class potrSendThreadQueueFixture : public testing::Test
     /* 再送する DATA に印だけを付ける。受信スレッドが印を付けてから、要求を知らせるまでの間に当たる。 */
     void mark_resend(uint32_t seq, potr_internal_peer_context *peer = nullptr)
     {
+        const potr_internal_packet_session_hdr requester = {};
+
         EXPECT_EQ(POTR_OK, potr_internal_window_send_mark_resend(
-                               (peer != nullptr) ? &peer->send_window : &ctx_.send_window, seq));
+                               (peer != nullptr) ? &peer->send_window : &ctx_.send_window, seq, &requester));
     }
 
     /* 仮の時刻が at_ns になった後の最初の待ちで、action を行う。 */
@@ -306,7 +309,7 @@ class potrSendThreadQueueFixture : public testing::Test
     int64_t now_ns_ = 0;                                   /* 仮の時刻 [ns] */
     int64_t oversleep_ns_ = 0;                             /* 期限のある待ちが、期限を過ぎて戻る時間 [ns] */
     int clock_result_ = CPLAT_OK;                          /* 時刻の取得の結果 */
-    int pad_ = 0;                                          /* 明示的パディング */
+    int is_confirmed_on_send_ = 1;                         /* 渡した DATA を、その時点で届いたものとするか */
     std::function<int(const SentPacket &)> send_result_;   /* UDP の送出の結果を決める。空の場合は POTR_OK */
     std::vector<SentPacket> sent_;                         /* ソケットへ渡したパケット */
     std::vector<size_t> batches_;                          /* 1 回の呼び出しで渡したパケットの数 */
@@ -446,6 +449,11 @@ class potrSendThreadQueueFixture : public testing::Test
         sent.peer_id = peer_of(path_idx, endpoint);
         sent_.push_back(sent);
 
+        if (is_confirmed_on_send_ != 0 && (packet.flags & POTR_FLAG_DATA) != 0U)
+        {
+            confirm(packet.seq_num, peer_of(path_idx, endpoint));
+        }
+
         /* 製品では、ソケットへ渡す関数が差し引く。 */
         if (potr_internal_send_limiter_is_enabled(&ctx_.send_limiter) != 0)
         {
@@ -453,6 +461,24 @@ class potrSendThreadQueueFixture : public testing::Test
         }
 
         return send_result_ ? send_result_(sent) : static_cast<int>(POTR_OK);
+    }
+
+    /* 通番 seq の DATA まで、相手に届いたことを確かめた状態にする。 */
+    void confirm(uint32_t seq, potr_peer_id peer_id)
+    {
+        potr_internal_delivery *delivery = &ctx_.delivery;
+
+        for (potr_internal_peer_context &peer : peers_)
+        {
+            if (peer_id != POTR_PEER_NA && peer.peer_id == peer_id)
+            {
+                delivery = &peer.delivery;
+            }
+        }
+        if (static_cast<int32_t>(seq + 1U - delivery->confirmed_seq) > 0)
+        {
+            delivery->confirmed_seq = seq + 1U;
+        }
     }
 
     potr_peer_id peer_of(int path_idx, const cplat_ipv4_endpoint *endpoint) const

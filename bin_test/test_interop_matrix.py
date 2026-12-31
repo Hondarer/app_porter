@@ -94,7 +94,7 @@ class BuildServiceConfigTest(unittest.TestCase):
                 "udp_health_timeout": "5000ms",
                 "tcp_health_interval": "500ms",
                 "tcp_health_timeout": "5000ms",
-                "tcp_close_timeout": "1000ms",
+                "close_timeout": "1000ms",
             },
             config["global"],
         )

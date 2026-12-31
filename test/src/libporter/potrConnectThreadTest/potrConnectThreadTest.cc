@@ -1916,7 +1916,7 @@ TEST_F(potrConnectThreadConnectionTest, last_path_drop_records_undelivered_befor
                 }
                 else
                 {
-                    undelivered_at_second = ctx.tcp_has_undelivered;
+                    undelivered_at_second = cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE);
                     unconfirmed_at_second = ctx.tcp_has_unconfirmed;
                     next_seq_at_second = ctx.send_window.next_seq;
                 }
@@ -1997,7 +1997,8 @@ TEST_F(potrConnectThreadConnectionTest, dropping_one_of_two_paths_keeps_connecti
     EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE));
     EXPECT_EQ(3U, ctx.tcp_connection_number); // [確認_正常系] - 接続の番号が変わらないこと。
     EXPECT_EQ(1, ctx.tcp_has_unconfirmed);    // [確認_正常系] - 確かめる対象の記録が残ること。
-    EXPECT_EQ(0, ctx.tcp_has_undelivered);    // [確認_正常系] - 未達を記録しないこと。
+    // [確認_正常系] - 未達を記録しないこと。
+    EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 
 // 閉じる途中の経路だけが残っている間は、新しい経路を前の接続へ加えず、接続の終わりが確定してから公開することの確認
@@ -2364,7 +2365,7 @@ TEST_P(potrConnectThreadAcceptedTest, first_packet_decides_acceptance)
             [&](potr_context *, int, uint64_t, const potr_internal_connected_threads_ops *)
             {
                 published++;
-                undelivered_at_publish = ctx.tcp_has_undelivered;
+                undelivered_at_publish = cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE);
                 start_checked_at_publish = ctx.tcp_recv_start_checked;
                 return POTR_OK;
             });

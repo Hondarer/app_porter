@@ -9,6 +9,7 @@
 #include <cplat/trace/tracer.h>
 extern "C"
 {
+#include <porter/potr_delivery.h>
 #include <porter/potr_path_event.h>
 #include <porter/potr_peer_table.h>
 #include <porter/infra/potr_result.h>
@@ -31,6 +32,7 @@ extern "C"
 #include <porter/thread/potr_send_thread.h>
 #include <porter/trace/trace_point.h>
 #include <porter/trace/trace_recorder.h>
+#include "../../prod/libsrc/porter/api/api_close_udp.h"
 #include "../../prod/libsrc/porter/api/api_context_cleanup.h"
 #include "../../prod/libsrc/porter/api/api_open_internal.h"
 #include "../../prod/libsrc/porter/api/api_open_paths.h"
@@ -51,6 +53,37 @@ extern "C"
 }
 
 #if defined(COMPILER_MSVC)
+    #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_session_discard_fragments")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_session_note_lost_data")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receive_start_mark_lost")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_query_is_addressed")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_query_capacity")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_send_receiver_query")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_on_receive_start")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_on_window_size")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_session_advance_receive")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_is_silent")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_record_reject")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_requester_state")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_get_close_status")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_unconfirmed_list")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_stalled_list")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_resend_record")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_record_resend")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_packet_build_flow_control_query")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receive_start_fin_seq")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receive_start_advance")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receive_start_adopt")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_report_undelivered")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_mark_undelivered")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_delivery_notify")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_delivery_accept_limit")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_delivery_accept_fin")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_delivery_accept_shared")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_delivery_accept_single")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receive_notice_from_packet")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_api_decide_udp_close_result")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_api_confirm_udp_delivery")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_connect")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_create")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_trace_recorder_get_capture")
@@ -137,6 +170,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_inspect_inflight")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_drop_epoch")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto_block_fin")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_udp_sendto_fin")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_send_block_fin_locked")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_discard")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_certificate_group_connect")
@@ -204,8 +238,9 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_try_pop")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_wait_drained")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_wait_drained_until")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_close_deadline_publish")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_close_remaining")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_close_deadline_publish")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_close_remaining")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_close_is_expired")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_health_send_data_record")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_request_close")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_conn_request_close_all")
@@ -246,6 +281,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_tcp_announce_ping_state_locked")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_dispose")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_init")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_init")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_recv_pop")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_recv_reset")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_recv_push")
@@ -296,9 +332,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_slow_peer_record_locked")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_slow_peer_rejected_locked")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_packet_build_flow_control")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_packet_build_flow_control_list")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_report_limit")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_flow_control_monitor_tick")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_check_space")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_wait_flow")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_wake_flow")
@@ -310,7 +344,6 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_defer")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_send_queue_complete_deferred")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_flow_suppressed")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_monitor_list")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_slot_deliver_payload_elem")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_slot_init_ctx")
     #pragma comment(linker, "/INCLUDE:_mock_impl_thread_recv_slot_init_peer")
@@ -422,13 +455,13 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_health_thread_stop, (potr_context * ctx));
     MOCK_METHOD(void, potr_internal_health_thread_wake, (potr_context * ctx));
     MOCK_METHOD(int, potr_internal_packet_build_fin,
-                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr));
+                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint32_t received_next));
     MOCK_METHOD(int, potr_internal_packet_build_packed,
                 (potr_packet * out, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
-                 const void *packed_payload, size_t payload_size));
+                 const void *packed_payload, size_t payload_size, uint32_t window_size));
     MOCK_METHOD(int, potr_internal_packet_build_ping,
                 (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint32_t seq_num,
-                 const uint8_t *health_payload, uint16_t health_payload_size));
+                 uint32_t window_size, const uint8_t *health_payload, uint16_t health_payload_size));
     MOCK_METHOD(int, potr_internal_packet_parse, (potr_packet * packet, const void *buf, size_t buf_size));
     MOCK_METHOD(int, potr_internal_packet_unpack_next,
                 (const potr_packet *container, size_t *offset, potr_packet *elem_out));
@@ -463,9 +496,10 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_send_queue_wait_drained, (potr_internal_send_queue * q));
     MOCK_METHOD(int, potr_internal_send_queue_wait_drained_until,
                 (potr_internal_send_queue * q, cplat_monotonic_time deadline));
-    MOCK_METHOD(void, potr_internal_tcp_close_deadline_publish, (potr_context * ctx));
-    MOCK_METHOD(int, potr_internal_tcp_close_remaining,
+    MOCK_METHOD(void, potr_internal_close_deadline_publish, (potr_context * ctx));
+    MOCK_METHOD(int, potr_internal_close_remaining,
                 (potr_context * ctx, int *has_deadline_out, cplat_timespan *remaining_out));
+    MOCK_METHOD(int, potr_internal_close_is_expired, (const potr_context *ctx));
     MOCK_METHOD(void, potr_internal_health_send_data_record,
                 (potr_context * ctx, int path_idx, cplat_monotonic_time sent_at));
     MOCK_METHOD(void, potr_internal_tcp_conn_request_close, (potr_context * ctx, int path_idx, uint64_t generation));
@@ -527,14 +561,20 @@ class Mock_porter
     MOCK_METHOD(void, potr_internal_window_dispose, (potr_internal_window * win));
     MOCK_METHOD(int, potr_internal_window_init,
                 (potr_internal_window * win, uint32_t initial_seq, uint16_t window_size, uint16_t max_payload));
+    MOCK_METHOD(int, potr_internal_window_send_init,
+                (potr_internal_window * win, uint32_t initial_seq, uint16_t window_size, uint16_t max_payload,
+                 int can_resend));
     MOCK_METHOD(int, potr_internal_window_recv_pop, (potr_internal_window * win, potr_packet *packet));
     MOCK_METHOD(void, potr_internal_window_recv_reset, (potr_internal_window * win, uint32_t new_base_seq));
     MOCK_METHOD(int, potr_internal_window_recv_push, (potr_internal_window * win, const potr_packet *packet));
     MOCK_METHOD(int, potr_internal_window_send_get,
                 (const potr_internal_window *win, uint32_t seq_num, potr_packet *packet_out));
-    MOCK_METHOD(int, potr_internal_window_send_mark_resend, (potr_internal_window * win, uint32_t seq_num));
+    MOCK_METHOD(int, potr_internal_window_send_mark_resend,
+                (potr_internal_window * win, uint32_t seq_num, const potr_internal_packet_session_hdr *requester));
     MOCK_METHOD(int, potr_internal_window_send_is_resend_marked, (const potr_internal_window *win, uint32_t seq_num));
-    MOCK_METHOD(int, potr_internal_window_send_first_resend, (const potr_internal_window *win, uint32_t *seq_num_out));
+    MOCK_METHOD(int, potr_internal_window_send_first_resend,
+                (const potr_internal_window *win, uint32_t *seq_num_out,
+                 potr_internal_packet_session_hdr *requester_out));
     MOCK_METHOD(void, potr_internal_window_send_clear_resend, (potr_internal_window * win, uint32_t seq_num));
     MOCK_METHOD(void, potr_internal_window_send_clear_all_resends, (potr_internal_window * win));
     MOCK_METHOD(int, potr_internal_window_send_push, (potr_internal_window * win, const potr_packet *packet));
@@ -608,13 +648,10 @@ class Mock_porter
                 (potr_context * ctx, uint32_t session_id, const cplat_utc_time *session_ts, cplat_monotonic_time now));
     MOCK_METHOD(int, potr_internal_packet_build_flow_control,
                 (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                 potr_flow_control_state state, uint32_t send_limit, uint8_t reasons));
-    MOCK_METHOD(int, potr_internal_packet_build_flow_control_list,
-                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
-                 const potr_internal_packet_session_hdr *receivers, size_t count));
+                 potr_flow_control_state state, uint32_t send_limit, uint8_t reasons, uint32_t received_next,
+                 uint32_t received_first));
     MOCK_METHOD(int, potr_internal_flow_control_report_limit,
                 (potr_context * ctx, uint32_t *send_limit, uint32_t *max_allowance));
-    MOCK_METHOD(void, potr_internal_flow_control_monitor_tick, (potr_context * ctx, cplat_monotonic_time now));
     MOCK_METHOD(int, potr_internal_send_queue_check_space, (potr_internal_send_queue * q, size_t entries));
     MOCK_METHOD(void, potr_internal_send_queue_wait_flow,
                 (potr_internal_send_queue * q, uint64_t *generation, cplat_timespan timeout));
@@ -631,10 +668,7 @@ class Mock_porter
                 (potr_internal_send_queue * q, uint64_t ticket, int result));
     MOCK_METHOD(int, potr_internal_receiver_flow_suppressed,
                 (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq, size_t *tracked,
-                 potr_internal_optional_monotonic_time *until_out));
-    MOCK_METHOD(size_t, potr_internal_receiver_monitor_list,
-                (potr_context * ctx, cplat_monotonic_time now, potr_internal_packet_session_hdr *list, size_t capacity,
-                 int *changed));
+                 potr_internal_optional_monotonic_time *until_out, uint32_t *allowance_out));
     MOCK_METHOD(void, thread_recv_slot_deliver_payload_elem, (thread_recv_slot * slot, const potr_packet *elem));
     MOCK_METHOD(void, thread_recv_slot_init_ctx, (thread_recv_slot * slot, potr_context *ctx));
     MOCK_METHOD(void, thread_recv_slot_init_peer,
@@ -800,7 +834,8 @@ class Mock_porter
                 (potr_context * ctx, potr_internal_certificate_state *state, uint8_t number, cplat_monotonic_time now));
 
     MOCK_METHOD(void, potr_internal_group_key_renewal_restart_receiver_locked,
-                (potr_context * ctx, potr_internal_certificate_state *state));
+                (potr_context * ctx, potr_internal_certificate_state *state, potr_internal_receiver *receiver,
+                 cplat_monotonic_time now));
 
     MOCK_METHOD(cplat_timespan, potr_internal_group_key_renewal_resend_interval, (const potr_context *ctx));
 
@@ -828,6 +863,9 @@ class Mock_porter
                 (potr_internal_send_queue * q, size_t entries, int *has_accepted_end, int *has_unnotified));
 
     MOCK_METHOD(uint64_t, potr_internal_send_queue_drop_epoch, (potr_internal_send_queue * q));
+
+    MOCK_METHOD(int, potr_internal_udp_sendto_fin,
+                (potr_context * ctx, int path_idx, const void *buf, size_t size, const cplat_ipv4_endpoint *endpoint));
 
     MOCK_METHOD(int, potr_internal_udp_sendto_block_fin,
                 (potr_context * ctx, int path_idx, const void *buf, size_t size, const cplat_ipv4_endpoint *endpoint));
@@ -971,6 +1009,71 @@ class Mock_porter
                 (thread_recv_slot * slot, const potr_packet *pkt, int path_idx));
     MOCK_METHOD(void, thread_recv_window_scan_ping_gap,
                 (thread_recv_slot * slot, const potr_packet *pkt, int path_idx));
+
+    MOCK_METHOD(void, api_confirm_udp_delivery, (potr_context * ctx));
+    MOCK_METHOD(int, api_decide_udp_close_result, (potr_context * ctx));
+    MOCK_METHOD(potr_internal_receive_notice, potr_internal_receive_notice_from_packet,
+                (const potr_packet *packet, uint8_t reasons));
+    MOCK_METHOD(int, potr_internal_delivery_accept_single,
+                (potr_internal_delivery * delivery, const potr_internal_receive_notice *notice, uint32_t next_seq,
+                 cplat_monotonic_time now, potr_internal_undelivered_reason *reason_out));
+    MOCK_METHOD(int, potr_internal_delivery_accept_shared,
+                (potr_internal_delivery * delivery, const potr_internal_receive_notice *notice, uint32_t next_seq,
+                 cplat_monotonic_time now));
+    MOCK_METHOD(void, potr_internal_delivery_accept_fin,
+                (potr_internal_delivery * delivery, const potr_packet *packet, uint32_t next_seq));
+    MOCK_METHOD(void, potr_internal_delivery_accept_limit,
+                (potr_internal_delivery * delivery, uint32_t send_limit, uint32_t window_size, uint32_t next_seq));
+    MOCK_METHOD(void, potr_internal_delivery_notify, (potr_context * ctx));
+    MOCK_METHOD(void, potr_internal_mark_undelivered, (potr_context * ctx));
+    MOCK_METHOD(void, potr_internal_report_undelivered,
+                (potr_context * ctx, potr_peer_id peer_id, potr_internal_undelivered_reason reason,
+                 uint32_t confirmed_seq, uint32_t next_seq));
+    MOCK_METHOD(void, potr_internal_receive_start_adopt,
+                (potr_internal_receive_start * start, uint32_t session_id, const cplat_utc_time *session_ts,
+                 uint32_t first_seq));
+    MOCK_METHOD(void, potr_internal_receive_start_advance, (potr_internal_receive_start * start, uint32_t next_seq));
+    MOCK_METHOD(uint32_t, potr_internal_receive_start_fin_seq, (const potr_internal_receive_start *start));
+    MOCK_METHOD(int, potr_internal_packet_build_flow_control_query,
+                (potr_packet * packet, const potr_internal_packet_session_hdr *shdr, uint8_t *payload,
+                 uint32_t next_seq, uint32_t window_size, const potr_internal_packet_session_hdr *receivers,
+                 size_t count));
+    MOCK_METHOD(void, potr_internal_window_send_record_resend,
+                (potr_internal_window * win, uint32_t seq_num, potr_internal_nack_sent sent,
+                 cplat_monotonic_time sent_at));
+    MOCK_METHOD(const potr_internal_response_record *, potr_internal_window_send_resend_record,
+                (const potr_internal_window *win, uint32_t seq_num));
+    MOCK_METHOD(size_t, potr_internal_receiver_stalled_list,
+                (potr_context * ctx, uint32_t next_seq, potr_internal_packet_session_hdr *list, size_t capacity));
+    MOCK_METHOD(size_t, potr_internal_receiver_unconfirmed_list,
+                (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq, size_t skip,
+                 potr_internal_packet_session_hdr *list, size_t capacity));
+    MOCK_METHOD(potr_internal_receiver_close_status, potr_internal_receiver_get_close_status,
+                (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq,
+                 potr_internal_optional_monotonic_time *until_out));
+    MOCK_METHOD(int, potr_internal_receiver_requester_state,
+                (potr_context * ctx, const potr_internal_packet_session_hdr *requester,
+                 potr_internal_requester_state *state_out));
+    MOCK_METHOD(void, potr_internal_receiver_record_reject,
+                (potr_context * ctx, const potr_internal_packet_session_hdr *requester, uint32_t seq_num,
+                 potr_internal_nack_sent sent, cplat_monotonic_time sent_at));
+    MOCK_METHOD(int, potr_internal_receiver_is_silent, (potr_context * ctx));
+    MOCK_METHOD(void, thread_recv_session_advance_receive, (thread_recv_slot * slot, uint32_t next_seq));
+    MOCK_METHOD(void, potr_internal_flow_control_on_window_size,
+                (potr_context * ctx, potr_peer_id peer_id, uint32_t session_id, const cplat_utc_time *session_ts,
+                 uint32_t window_size));
+    MOCK_METHOD(void, potr_internal_flow_control_on_receive_start,
+                (potr_context * ctx, potr_peer_id peer_id, const potr_internal_receive_start *start,
+                 uint32_t next_seq));
+    MOCK_METHOD(void, potr_internal_flow_control_send_receiver_query,
+                (potr_context * ctx, const potr_internal_packet_session_hdr *receivers, size_t count));
+    MOCK_METHOD(size_t, potr_internal_flow_control_query_capacity, (const potr_context *ctx));
+    MOCK_METHOD(int, potr_internal_flow_control_query_is_addressed, (const potr_context *ctx, const potr_packet *pkt));
+
+    MOCK_METHOD(int, potr_internal_receive_start_mark_lost, (potr_internal_receive_start * start, uint32_t lost_seq));
+    MOCK_METHOD(void, thread_recv_session_note_lost_data,
+                (thread_recv_slot * slot, uint32_t lost_seq, const char *reason));
+    MOCK_METHOD(void, thread_recv_session_discard_fragments, (thread_recv_slot * slot));
 
     Mock_porter();
     virtual ~Mock_porter();

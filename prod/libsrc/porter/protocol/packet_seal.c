@@ -196,7 +196,7 @@ void potr_internal_tx_session_init(potr_internal_tx_session *session)
 /* Doxygen コメントは、宣言に記載 */
 
 int potr_internal_tx_session_resolve_counter(potr_internal_tx_session *session,
-                                             const uint8_t counter_field[POTR_NACK_PAYLOAD_SIZE],
+                                             const uint8_t counter_field[POTR_NACK_COUNTER_SIZE],
                                              potr_internal_u128 *counter_out)
 {
     const uint32_t high = get_be32(counter_field);
@@ -226,7 +226,7 @@ int potr_internal_tx_session_resolve_counter(potr_internal_tx_session *session,
 int potr_internal_tx_session_resolve_nack(potr_internal_tx_session *session, const potr_packet *nack,
                                           potr_internal_u128 *counter_out)
 {
-    if (nack->payload == NULL || nack->payload_size != POTR_NACK_PAYLOAD_SIZE)
+    if (!nack_is_well_formed(nack))
     {
         return POTR_ERR_PROTOCOL;
     }
@@ -295,7 +295,7 @@ int potr_internal_psk_derive_session_key(const uint8_t psk[POTR_CRYPTO_KEY_SIZE]
                                          uint32_t dest_member_id, potr_internal_u128 key_generation,
                                          uint8_t key_out[POTR_CRYPTO_KEY_SIZE])
 {
-    static const uint8_t kLabel[] = "porter-psk-session-v7";
+    static const uint8_t kLabel[] = "porter-psk-session-v8";
 
     static_assert((sizeof(kLabel) - 1U) + HKDF_INFO_SUFFIX_SIZE == PSK_HKDF_INFO_SIZE,
                   "porter: PSK HKDF info must be 78 bytes");
@@ -313,7 +313,7 @@ int potr_internal_cert_derive_session_key(const uint8_t secret[POTR_CRYPTO_KEY_S
                                           uint32_t dest_member_id, potr_internal_u128 key_generation,
                                           uint8_t key_out[POTR_CRYPTO_KEY_SIZE])
 {
-    static const uint8_t kLabel[] = "porter-cert-session-v7";
+    static const uint8_t kLabel[] = "porter-cert-session-v8";
 
     static_assert((sizeof(kLabel) - 1U) + HKDF_INFO_SUFFIX_SIZE == CERT_HKDF_INFO_SIZE,
                   "porter: cert HKDF info must be 79 bytes");
@@ -331,7 +331,7 @@ int potr_internal_group_derive_session_key(const uint8_t group_key[POTR_CRYPTO_K
                                            uint32_t dest_member_id, potr_internal_u128 key_generation,
                                            uint8_t key_out[POTR_CRYPTO_KEY_SIZE])
 {
-    static const uint8_t kLabel[] = "porter-group-session-v7";
+    static const uint8_t kLabel[] = "porter-group-session-v8";
 
     static_assert((sizeof(kLabel) - 1U) + HKDF_INFO_SUFFIX_SIZE == GROUP_HKDF_INFO_SIZE,
                   "porter: group HKDF info must be 80 bytes");
@@ -547,7 +547,7 @@ int potr_internal_packet_open_ex(potr_packet *packet, const uint8_t *wire_header
 
     if (packet->payload_size < POTR_CRYPTO_TAG_SIZE ||
         (!(packet->flags & (POTR_FLAG_DATA | POTR_FLAG_NACK | POTR_FLAG_PING | POTR_FLAG_REPORT | POTR_FLAG_KEY |
-                            POTR_FLAG_KEY_ACK | POTR_FLAG_FLOW_CONTROL)) &&
+                            POTR_FLAG_KEY_ACK | POTR_FLAG_FLOW_CONTROL | POTR_FLAG_REJECT)) &&
          packet->payload_size != POTR_CRYPTO_TAG_SIZE) ||
         key == NULL)
     {

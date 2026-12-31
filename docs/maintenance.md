@@ -20,7 +20,7 @@
 セッション採用と FIN 制御は受信状態の更新として切り出し済みです。  
 再送と順序整列は受信ループから分離済みです。ループ側に公開するのは、外側パケットの投入、REJECT、NACK への応答、PING 欠番走査、リオーダー期限切れの入口だけです。  
 リオーダー待機は、N:1 と `unicast_raw_group` ではピアごとに管理します。`reorder_timeout` の実効値が 0 の場合は、待たずに欠番を処理します (再送する通信種別では NACK の送出、RAW では欠番を飛ばす処理)。  
-N:1 の NACK 重複抑制は、1:1 と同じ時間窓でピアごとのバッファーを使用します。バッファーは送信スレッドも書くため、`send_window_mutex` で保護します。NACK に載せる「受け入れた最大の送出番号」は、パケットを受け入れた箇所 (`thread_recv_dispatch.c`、`certificate.c` と、REJECT は `thread_recv_window.c`) で記録し、UDP の受信スレッドだけが使います。  
+再送の記録は、送信ウィンドウの位置ごとに持ち、NACK の重複を無視する判定に使います。N:1 ではピアごとの送信ウィンドウが持ちます。記録は送信スレッドも書くため、`send_window_mutex` で保護します。NACK に載せる「受け入れた最大の送出番号」は、パケットを受け入れた箇所 (`thread_recv_dispatch.c`、`certificate.c` と、REJECT は `thread_recv_window.c`) で記録し、UDP の受信スレッドだけが使います。  
 受信ループに残る個別処理は、ピア検索と mutex、および TCP ストリームのフレーム読み取りです。
 
 ## TCP マルチパスの受信バッファー共有への対策
@@ -70,6 +70,7 @@ Linux では porter と cplat に加え、cjson、zlib、testfw の共有ライ�
 - `porterSendRecvTest`
 - `certificateTest` (`test/src/integration/` にあるもの)
 - `porterBlockTest`
+- `porterCloseDeliveryTest`
 - `porterReceiveStallTest`
 - `porterResendTimeoutTest`
 - `porterSendRateLimitTest`

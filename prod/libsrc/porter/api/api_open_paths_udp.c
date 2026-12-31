@@ -967,7 +967,8 @@ static int attach_udp_watch(cplat_socket sock, cplat_socket_watch **watch_out)
 }
 
 /*
- * UDP ソケットの OS 受信バッファーの拡大を要求し、結果を確認して必要なら INFO にサービスごとに 1 回記録する。
+ * UDP ソケットの OS 受信バッファーの拡大を要求し、結果を確認する。
+ * 要求より小さい場合と確かめられない場合は、サービスごとに 1 回、警告を出力する。
  * 要求しない設定 (実効値 0) の場合は何もしない。失敗してもエラーにはせず続行する。
  */
 static void configure_udp_receive_buffer(const cplat_socket sock, const potr_context *ctx, int *logged)
@@ -1001,14 +1002,14 @@ static void configure_udp_receive_buffer(const cplat_socket sock, const potr_con
     {
         if (get_ret == CPLAT_OK)
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                        "udp_receive_buffer_size[service_id=%" PRId64 "]: requested=%" PRIu32
                        " actual=%zu; check OS receive buffer settings (e.g. net.core.rmem_max on Linux)",
                        ctx->service.service_id, requested_size, actual_size);
         }
         else
         {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_INFO,
+            POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                        "udp_receive_buffer_size[service_id=%" PRId64 "]: requested=%" PRIu32
                        " actual=unknown; check OS receive buffer settings (e.g. net.core.rmem_max on Linux)",
                        ctx->service.service_id, requested_size);

@@ -140,7 +140,7 @@ TEST(potrSendThreadTest, n1_peer_freed_before_flush_drops_entries)
     // [Pre-Assert手順] - 存在確認ではピアを返し、再検索では解放済みとして NULL を返す。
     EXPECT_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, 5U)).WillOnce(Return(&peer)).WillOnce(Return(nullptr));
     // [Pre-Assert確認_正常系] - 解放済みピアへのパケットを構築しないこと。
-    EXPECT_CALL(mock_porter, potr_internal_packet_build_packed(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_packet_build_packed(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_異常系] - 取り出した 1 件を、POTR_ERR_DISCONNECTED の失敗として完了させること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
     // Act
@@ -189,7 +189,7 @@ TEST(potrSendThreadTest, n1_suppressed_peer_entry_is_deferred_without_sending)
         .WillOnce(DoAll(SetArgPointee<1>(elem), Return(POTR_OK)))
         .WillRepeatedly(Return(POTR_ERR_CANCELED));
     // [Pre-Assert確認_正常系] - 抑制中のピア宛のパケットを構築しないこと。
-    EXPECT_CALL(mock_porter, potr_internal_packet_build_packed(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(mock_porter, potr_internal_packet_build_packed(_, _, _, _, _, _)).Times(0);
     // [Pre-Assert確認_正常系] - 取り出した 1 件を保留として通知すること。
     // [Pre-Assert手順] - potr_internal_send_queue_defer() から、保留したエントリの番号 7 を返す。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_defer(&ctx.send_queue)).WillOnce(Return(7U));
@@ -320,6 +320,7 @@ TEST(potrSendThreadTest, suppressed_sender_waits_until_resume_before_sending)
         .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
     cplat_atomic_store_i32(&ctx.flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 受信者の管理表に抑制の要求が残っている可能性がある状態にする。
+    ctx.delivery.confirmed_seq = 1U; // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
@@ -495,6 +496,7 @@ TEST(potrSendThreadTest, trace_stall_detected_by_sender_releases_data)
     ON_CALL(mock_porter, potr_internal_trace_recorder_is_suppressing(ctx.trace_recorder))
         .WillByDefault([&suppressing](const potr_internal_trace_recorder *)
                        { return suppressing.load(); }); // [状態] - 記録による抑制の状態を suppressing で制御する。
+    ctx.delivery.confirmed_seq = 1U;                    // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
@@ -654,6 +656,7 @@ TEST(potrSendThreadTest, stop_ends_sender_while_trace_is_suppressing)
                 multi_waits++;
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             });
+    single.delivery.confirmed_seq = 1U; // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 片方向 unicast の potr_internal_send_queue_pop() が 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
@@ -766,6 +769,7 @@ TEST(potrSendThreadTest, oneway_idle_sender_skips_flow_control_check)
     // [状態] - flow_request_pending は 0、上限なし (通知済み) の状態とする。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _))
         .WillByDefault(Return(POTR_ERR_EMPTY)); // [状態] - 追加のエントリはないものとする。
+    ctx.delivery.confirmed_seq = 1U;            // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目はエントリを返し、以降は停止を返す。
@@ -826,6 +830,7 @@ TEST(potrSendThreadTest, unicast_bidir_piggybacks_send_limit_on_data)
     elem.payload = payload;
     // [状態] - unicast_bidir で flow_control を非 NULL にし、相乗り対象の構成にする。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
+    ctx.delivery.confirmed_seq = 1U; // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
@@ -982,6 +987,7 @@ TEST(potrSendThreadTest, oneway_unicast_does_not_piggyback_send_limit)
     elem.payload = payload;
     // [状態] - potr_internal_send_queue_peek() から POTR_ERR_EMPTY を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
+    ctx.delivery.confirmed_seq = 1U; // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
@@ -1080,6 +1086,7 @@ TEST_P(potrSendThreadDataSendTimeTest, only_raw_types_record_data_send_time)
                 return CPLAT_OK;
             });
 
+    ctx.delivery.confirmed_seq = 1U; // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - 1 回目は DATA エントリを返し、以降は停止を返す。
@@ -1150,6 +1157,7 @@ TEST(potrSendThreadTest, failed_data_send_does_not_record_piggyback)
     elem.payload = payload;
     // [状態] - unicast_bidir で flow_control を非 NULL にし、相乗り対象の構成にする。
     ON_CALL(mock_porter, potr_internal_send_queue_peek(_, _)).WillByDefault(Return(POTR_ERR_EMPTY));
+    ctx.delivery.confirmed_seq = 1U; // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
     // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。
@@ -1230,6 +1238,7 @@ TEST(potrSendThreadTest, all_path_send_failure_updates_flow_last_send_only_and_p
                     *out = cplat_monotonic_time{0, 999000000};
                     return CPLAT_OK;
                 });
+        ctx.delivery.confirmed_seq = 1U; // [状態] - 送った DATA が、送った時点で相手に届いたものとする。
         // Pre-Assert
         // [Pre-Assert確認_正常系] - potr_internal_send_queue_pop() が ctx.send_queue のアドレスを指定して 1 回以上呼び出されること。
         // [Pre-Assert手順] - potr_internal_send_queue_pop() から、1 回目は elem を設定して POTR_OK を返し、以降は POTR_ERR_CANCELED を返す。

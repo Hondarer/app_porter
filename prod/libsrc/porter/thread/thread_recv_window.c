@@ -38,7 +38,7 @@
 #include "thread_recv_session.h"
 #include "thread_recv_window.h"
 
-/** NACK 重複抑制の時間窓 [ms]。この時間内の同一 ack_num の NACK は破棄する。 */
+/** 同じ番号の再送の要求を重複として無視する時間 [ns]。 */
 #define POTR_NACK_DEDUP_NANOSECONDS INT64_C(200000000)
 
 static_assert(POTR_NACK_DEDUP_NANOSECONDS > 0, "porter: NACK dedup interval must be positive");
@@ -66,25 +66,61 @@ static_assert(NACK_STRETCH_WARN_NUM >= 1U && NACK_STRETCH_WARN_NUM <= NACK_STRET
 static_assert((uint64_t)POTR_MAX_WINDOW_SIZE * NACK_STRETCH_WARN_DEN <= UINT32_MAX,
               "porter: recv_window utilization comparison must fit in uint32_t");
 
-/** NACK への応え方です。 */
+/**
+ * multicast と broadcast の受信者が、欠番に気付いてから再送を求めるまでに待つ時間の上限 [ns]。
+ * 受信者の全員が同じ欠番を同時に求めると、送信者へ要求が集中するため、0 からこの値までの乱数の時間だけ待つ。
+ */
+#define FIRST_REQUEST_SPREAD_NANOSECONDS 5000000U
+
+/** 再送を求めてから、次に求められるようになるまでの時間の下限 [ns]。 */
+#define REQUEST_INTERVAL_MIN_NANOSECONDS 10000000U
+
+/** 再送を求めてから、次に求められるようになるまでの時間の、下限に加える乱数の上限 [ns]。 */
+#define REQUEST_INTERVAL_SPREAD_NANOSECONDS 10000000U
+
+static_assert(FIRST_REQUEST_SPREAD_NANOSECONDS < 1000000000U &&
+                  REQUEST_INTERVAL_MIN_NANOSECONDS + REQUEST_INTERVAL_SPREAD_NANOSECONDS < 1000000000U,
+              "porter: resend request intervals must be shorter than one second");
+
+/** 再送の要求への応え方です。 */
 typedef enum nack_response
 {
-    NACK_RESPONSE_IGNORE,           /**< 重複のため、何もしない。 */
+    NACK_RESPONSE_NONE,             /**< 重複か、まだ送っていない番号のため、何もしない。 */
     NACK_RESPONSE_RESEND,           /**< 送信スレッドへ再送を渡した。 */
+    NACK_RESPONSE_REJECT_EXCLUDED,  /**< 要求した受信者を待つのをやめているため、REJECT を返す。 */
     NACK_RESPONSE_REJECT_MISSING,   /**< 送信ウィンドウにないため、REJECT を返す。 */
     NACK_RESPONSE_REJECT_TOO_LARGE, /**< 要求した受信者が受け取れない大きさのため、REJECT を返す。 */
     NACK_RESPONSE_CLOCK_FAILURE     /**< 経過時間を求められない。 */
 } nack_response;
 
+/** 再送の要求 1 件の判定に使う情報と、判定の結果です。 */
+typedef struct nack_request
+{
+    const potr_packet *packet;                  /**< 受信した NACK。 */
+    potr_internal_requester_state state;        /**< 要求した相手の状態。 */
+    potr_internal_packet_session_hdr requester; /**< 要求した相手のセッション識別子。 */
+    potr_internal_u128 accepted_counter;        /**< 要求した側が受け入れた最大の送出番号。 */
+    cplat_monotonic_time now;                   /**< 判定に使う時刻。 */
+    size_t payload_size;   /**< 断る番号の DATA の大きさ [byte]。REJECT_TOO_LARGE の場合だけ有効。 */
+    uint32_t reject_seq;   /**< 断る番号。REJECT を返す場合だけ有効。 */
+    int is_known_received; /**< 断る番号を、相手がすでに受け取ったと分かっているか (1: 分かっている)。 */
+} nack_request;
+
 static void fill_own_session_hdr(const thread_recv_slot *slot, potr_internal_packet_session_hdr *shdr);
 static potr_internal_nack_sent slot_send_packet(thread_recv_slot *slot, const potr_packet *packet);
-static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq);
-static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num, cplat_monotonic_time now);
+static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq, const uint8_t *bitmap);
+static void slot_send_reject(thread_recv_slot *slot, const nack_request *request);
 static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num);
 static void fail_clock(potr_context *ctx);
-static void note_resend_request(thread_recv_slot *slot, uint32_t nack_seq);
+static void note_sent_end(thread_recv_slot *slot, uint32_t sent_end_seq);
+static void request_missing(thread_recv_slot *slot, int has_arrival);
+static int is_resend_wait_over(const thread_recv_slot *slot, cplat_monotonic_time now);
+static cplat_timespan first_request_wait(const thread_recv_slot *slot, cplat_monotonic_time now);
+static void send_resend_request(thread_recv_slot *slot, cplat_monotonic_time now);
+static void schedule_next_request(thread_recv_slot *slot, cplat_monotonic_time now);
+static cplat_monotonic_time add_or_keep(cplat_monotonic_time base, cplat_timespan interval);
+static void note_resend_request(thread_recv_slot *slot, uint32_t requested_end, cplat_monotonic_time now);
 static void start_resend_wait(thread_recv_slot *slot, uint32_t seq, cplat_monotonic_time now);
-static cplat_monotonic_time next_resend_request_time(const potr_context *ctx, cplat_monotonic_time now);
 static int is_time_reached(cplat_monotonic_time now, cplat_monotonic_time target);
 static void mark_backlog(potr_context *ctx, potr_internal_resend_wait *wait);
 static int is_backlog_read(const potr_context *ctx, const potr_internal_resend_wait *wait);
@@ -104,11 +140,10 @@ static int update_data_path_health(thread_recv_slot *slot, const potr_packet *pk
 static int slot_drain_recv_window(thread_recv_slot *slot, int *state_changed);
 static void slot_deliver_run(thread_recv_slot *slot);
 static int slot_finish_reached_fin(thread_recv_slot *slot);
-static nack_response decide_nack_response(thread_recv_slot *slot, const potr_packet *nack,
-                                          potr_internal_u128 accepted_counter, cplat_monotonic_time now,
-                                          size_t *payload_size_out);
-static nack_response check_nack_dedup(const thread_recv_slot *slot, uint32_t ack_num,
-                                      potr_internal_u128 accepted_counter, cplat_monotonic_time now);
+static void read_requester_state(thread_recv_slot *slot, nack_request *request);
+static nack_response decide_nack_response(thread_recv_slot *slot, nack_request *request);
+static nack_response judge_refusal(const thread_recv_slot *slot, nack_request *request, uint32_t seq_num);
+static int is_response_due(const potr_internal_response_record *record, const nack_request *request, int *is_due_out);
 static int is_resend_lost(const potr_internal_nack_sent *sent, potr_internal_u128 accepted_counter);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -116,9 +151,8 @@ static int is_resend_lost(const potr_internal_nack_sent *sent, potr_internal_u12
 int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *pkt, int path_idx)
 {
     potr_context *ctx = slot->ctx;
-    uint32_t nack_num;
+    const uint32_t data_end_seq = pkt->seq_num + 1U;
     int push_ret;
-    int state_changed = 0;
 
     if (is_raw_type(ctx->service.type))
     {
@@ -138,20 +172,13 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
 
         /*
          * 受信ウィンドウより先の通番が届いた時点で、next_seq から先が欠落している。
-         * パケットを捨てたままにせず next_seq の NACK を送り、送信側に再送または REJECT 判定を促す。
+         * パケットを捨てたままにせず、受信ウィンドウに入る範囲の再送を求め、送信側に再送または REJECT 判定を促す。
+         * 受信ウィンドウより前の通番は、別の経路から届いた複製か、遅れて届いたパケットであり、終わりを進めない。
          */
-        if (push_ret == POTR_ERR_OUT_OF_WINDOW &&
-            (int32_t)(pkt->seq_num - slot->recv_window->base_seq) >= (int32_t)slot->recv_window->window_size)
+        if (push_ret == POTR_ERR_OUT_OF_WINDOW)
         {
-            uint32_t next_seq = slot->recv_window->next_seq;
-
-            if (reorder_gap_ready(slot, next_seq) != 0)
-            {
-                POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                           "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (out of window)",
-                           ctx->service.service_id, slot->peer_id, (unsigned)next_seq);
-                slot_send_nack(slot, next_seq);
-            }
+            note_sent_end(slot, data_end_seq);
+            request_missing(slot, 1);
         }
 
         return 0;
@@ -159,17 +186,7 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
 
     warn_window_utilization(slot, pkt->seq_num);
 
-    /* 欠番の有無を判定し、欠番が解消していれば待機を解除する。待機期限を超えた欠番は再送を要求する。 */
-    if (potr_internal_window_recv_needs_nack(slot->recv_window, &nack_num) == 0)
-    {
-        slot->recv_gap->pending = 0;
-    }
-    else if (reorder_gap_ready(slot, nack_num) != 0)
-    {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u",
-                   ctx->service.service_id, slot->peer_id, (unsigned)nack_num);
-        slot_send_nack(slot, nack_num);
-    }
+    note_sent_end(slot, data_end_seq);
 
     if (update_data_path_health(slot, pkt, path_idx) == 0 && (pkt->flags & POTR_FLAG_DATA) != 0)
     {
@@ -182,40 +199,24 @@ int thread_recv_window_accept_outer(thread_recv_slot *slot, const potr_packet *p
 
     /* 整列済みのデータを配信する。保留中の FIN で peer の後始末が終わった場合は slot を参照せずに戻る。 */
     {
-        int drain_state_changed = 0;
+        int state_changed = 0;
 
-        if (slot_drain_recv_window(slot, &drain_state_changed) == 0)
+        if (slot_drain_recv_window(slot, &state_changed) == 0)
         {
             return 0;
         }
 
-        state_changed |= drain_state_changed;
-    }
-
-    if (state_changed != 0)
-    {
-        if (is_bidirectional_udp_type(ctx->service.type))
+        if (state_changed != 0)
         {
-            return 1;
+            return is_bidirectional_udp_type(ctx->service.type);
         }
-
-        return 0;
     }
 
     /*
-     * 配信によって base_seq が進むと、後続の欠番が新たな先頭になることがある。
-     * 次のパケット受信を待たずに再判定し、後続の欠番に対する NACK 送信を遅らせない。
+     * 欠番は、配信で受信ウィンドウが進んだ後に判定する。配信の前に判定すると、このパケットで埋まる欠番を求めることがある。
+     * 配信で受信の状態を作り直した場合は、判定する欠番がない。
      */
-    if (potr_internal_window_recv_needs_nack(slot->recv_window, &nack_num) == 0)
-    {
-        slot->recv_gap->pending = 0;
-    }
-    else if (reorder_gap_ready(slot, nack_num) != 0)
-    {
-        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (post-drain)",
-                   ctx->service.service_id, slot->peer_id, (unsigned)nack_num);
-        slot_send_nack(slot, nack_num);
-    }
+    request_missing(slot, 1);
 
     return 0;
 }
@@ -229,7 +230,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     uint32_t next_seq;
 
     /* RAW は NACK を送らないため、REJECT を受け取らない。 */
-    if (is_raw_type(ctx->service.type))
+    if (is_raw_type(ctx->service.type) || reject_is_well_formed(pkt) == 0)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_MALFORMED);
         return 0;
@@ -244,6 +245,19 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
         return 0;
     }
 
+    /*
+     * multicast と broadcast では、ほかの受信者への REJECT も届く。1:1 では、自局が起動し直す前の求めへの REJECT が
+     * 届くことがある。再送を求めたのが自局のいまのセッションでなければ、セッションの採用も含めて何もしない。
+     */
+    if (session_identity_matches(pkt->payload, *slot->session_id, slot->session_ts) == 0)
+    {
+        potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_RESULT_OK);
+        POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " REJECT ignored seq=%u (for another requester)",
+                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num);
+        return 0;
+    }
+
     if (thread_recv_session_adopt(slot, pkt) == 0)
     {
         potr_internal_trace_point_recv(ctx, path_idx, wire, wire_size, pkt, sender, (int)POTR_TRACE_DISCARD_SESSION);
@@ -254,7 +268,7 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
     potr_internal_accepted_counter_note(slot->accepted_counter, pkt);
 
     /*
-     * 一対多では他の受信者向けの REJECT も届き、再送要求の反復で同じ REJECT が複数回届くこともある。
+     * 再送要求の反復で、同じ REJECT が複数回届くことがある。
      * 自スロットの next_seq より前または受信ウィンドウ内ですでに受信済みの通番は無視し、不要な切断を防ぐ。
      */
     next_seq = slot->recv_window->next_seq;
@@ -290,29 +304,39 @@ int thread_recv_window_on_reject(thread_recv_slot *slot, const potr_packet *pkt,
 void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt)
 {
     potr_context *ctx = slot->ctx;
-    nack_response response = NACK_RESPONSE_CLOCK_FAILURE;
-    cplat_monotonic_time now = {0, 0};
-    potr_internal_u128 accepted_counter = {0U, 0U};
-    size_t payload_size = 0U;
+    nack_response response;
+    nack_request request;
 
-    if ((pkt->flags & POTR_FLAG_NACK) == 0)
+    if ((pkt->flags & POTR_FLAG_NACK) == 0 || is_raw_type(ctx->service.type) || nack_is_well_formed(pkt) == 0)
     {
         return;
     }
 
-    if (is_raw_type(slot->ctx->service.type) ||
-        potr_internal_tx_session_resolve_nack(slot->tx_session, pkt, &accepted_counter) != POTR_OK)
+    memset(&request, 0, sizeof(request));
+    request.packet = pkt;
+    request.requester.service_id = pkt->service_id;
+    request.requester.session_id = pkt->session_id;
+    request.requester.session_tv_sec = pkt->session_tv_sec;
+    request.requester.session_tv_nsec = pkt->session_tv_nsec;
+
+    if (potr_internal_tx_session_resolve_nack(slot->tx_session, pkt, &request.accepted_counter) != POTR_OK)
     {
         return;
     }
 
-    if (cplat_monotonic_time_now(&now) == CPLAT_OK)
+    if (cplat_monotonic_time_now(&request.now) != CPLAT_OK)
     {
-        /* 送信ウィンドウと重複の判定の記録は、再送する送信スレッドと共有する。 */
-        cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
-        response = decide_nack_response(slot, pkt, accepted_counter, now, &payload_size);
-        cplat_local_lock_unlock(slot->send_window_mutex);
+        fail_clock(ctx);
+        return;
     }
+
+    /* callback_mutex と send_window_mutex を重ねて取得しないよう、相手の状態を先に写す。 */
+    read_requester_state(slot, &request);
+
+    /* 送信ウィンドウと再送の記録は、再送する送信スレッドと共有する。 */
+    cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
+    response = decide_nack_response(slot, &request);
+    cplat_local_lock_unlock(slot->send_window_mutex);
 
     switch (response)
     {
@@ -322,25 +346,31 @@ void thread_recv_window_on_nack(thread_recv_slot *slot, const potr_packet *pkt)
                    slot->peer_id, (unsigned)pkt->ack_num);
         potr_internal_send_queue_request_resend(&ctx->send_queue);
         break;
+    case NACK_RESPONSE_REJECT_EXCLUDED:
+        POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                   "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u from excluded receiver=%u -> REJECT",
+                   ctx->service.service_id, slot->peer_id, (unsigned)request.reject_seq, (unsigned)pkt->session_id);
+        slot_send_reject(slot, &request);
+        break;
     case NACK_RESPONSE_REJECT_MISSING:
         /* 送信ウィンドウから外れた通番は再送できないため、REJECT で受信側に再送不能を通知する。 */
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                    "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u not in window -> REJECT",
-                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num);
-        slot_send_reject(slot, pkt->ack_num, now);
+                   ctx->service.service_id, slot->peer_id, (unsigned)request.reject_seq);
+        slot_send_reject(slot, &request);
         break;
     case NACK_RESPONSE_REJECT_TOO_LARGE:
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                    "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u payload=%zu exceeds payload limit %u of"
                    " the requester -> REJECT",
-                   ctx->service.service_id, slot->peer_id, (unsigned)pkt->ack_num, payload_size,
+                   ctx->service.service_id, slot->peer_id, (unsigned)request.reject_seq, request.payload_size,
                    (unsigned)pkt->max_receive_payload);
-        slot_send_reject(slot, pkt->ack_num, now);
+        slot_send_reject(slot, &request);
         break;
     case NACK_RESPONSE_CLOCK_FAILURE:
         fail_clock(ctx);
         break;
-    case NACK_RESPONSE_IGNORE:
+    case NACK_RESPONSE_NONE:
     default:
         break;
     }
@@ -375,73 +405,33 @@ void thread_recv_window_scan_ping_gap(thread_recv_slot *slot, const potr_packet 
     }
 
     /*
-     * 通常モードでは、next_seq から PING の seq_num の手前まで未着の通番を順に走査して NACK を送る。
-     * seq_num が受信ウィンドウより先でも、受信ウィンドウに入る範囲の NACK を送る。新しい DATA が続かない場合は、
-     * PING だけが欠番を知る契機であり、ここで NACK を送らないと、再送を待つ期限による切断も始まらない。
-     * 待機期限に達していない欠番に当たった時点で走査を打ち切り、残りは期限後の判定に回す。
-     * 通番が next_seq 以前の PING では走査せず、待機中の欠番があっても、待機の状態と期限を変えない。
-     * その PING は、待機中の欠番より前に送られ、遅れて届いたものであり、欠番が埋まったことを示さない。ここで待機を取り消すと、
-     * 次の DATA で待機を最初からやり直すことになり、再送の要求が遅れる。
-     * 待機を終えるのは、欠番の DATA が届いたときと、期限を過ぎて再送を要求したときだけである。
+     * 再送を行う種別では、PING と問い合わせの seq_num の手前までを、送信済みの番号として扱う。
+     * seq_num が受信ウィンドウより先でも、受信ウィンドウに入る範囲の再送を求める。新しい DATA が続かない場合は、
+     * PING と問い合わせだけが欠番を知る契機であり、ここで求めないと、再送を待つ期限による切断も始まらない。
+     * 通番が next_seq 以前のパケットは、欠番より前に送られ、遅れて届いたものであり、欠番が埋まったことを示さない。
+     * この場合も、すでに分かっている欠番の再送を求め直す契機になる。
      */
-    if ((int32_t)(pkt->seq_num - next_seq) <= 0)
-    {
-        return;
-    }
-
-    {
-        uint32_t scan_seq = next_seq;
-
-        while (scan_seq != pkt->seq_num && potr_internal_seqnum_in_window(scan_seq, slot->recv_window->base_seq,
-                                                                          slot->recv_window->window_size) != 0)
-        {
-            if (potr_internal_window_recv_has_packet(slot->recv_window, scan_seq) == 0)
-            {
-                if (reorder_gap_ready(slot, scan_seq) != 0)
-                {
-                    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                               "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (PING gap scan)",
-                               ctx->service.service_id, slot->peer_id, (unsigned)scan_seq);
-                    slot_send_nack(slot, scan_seq);
-                }
-                else
-                {
-                    break;
-                }
-            }
-
-            scan_seq++;
-        }
-    }
+    note_sent_end(slot, pkt->seq_num);
+    request_missing(slot, 1);
 }
 
 /* Doxygen コメントは、宣言に記載 */
 
 void thread_recv_window_check_reorder_timeout(thread_recv_slot *slot)
 {
-    uint32_t nack_num = slot->recv_gap->nack_num;
+    if (!is_raw_type(slot->ctx->service.type))
+    {
+        request_missing(slot, 0);
+        return;
+    }
 
     if (slot->recv_gap->pending == 0)
     {
         return;
     }
 
-    if (is_raw_type(slot->ctx->service.type))
-    {
-        /* この後に slot を参照する処理がないため、戻り値は明示的に破棄する。 */
-        (void)raw_resolve_gaps(slot);
-        return;
-    }
-
-    if (reorder_gap_ready(slot, nack_num) == 0)
-    {
-        return;
-    }
-
-    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-               "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (reorder timeout)",
-               slot->ctx->service.service_id, slot->peer_id, (unsigned)nack_num);
-    slot_send_nack(slot, nack_num);
+    /* この後に slot を参照する処理がないため、戻り値は明示的に破棄する。 */
+    (void)raw_resolve_gaps(slot);
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -476,24 +466,13 @@ int thread_recv_window_check_resend_timeout(thread_recv_slot *slot)
 
     if (wait->seq != next_seq)
     {
-        /*
-         * 先頭の欠番が埋まり、PING の走査で再送を求め済みの欠番が先頭になった。受信は進んでいるため、ここから数え直す。
-         * 後続のパケットが届かなければ、この欠番の再送を求める契機がほかにないことがある。
-         */
+        /* 先頭の欠番が埋まり、再送を求め済みの欠番が先頭になった。受信は進んでいるため、ここから数え直す。 */
         start_resend_wait(slot, next_seq, now);
         return 0;
     }
 
     if (is_time_reached(now, wait->deadline) == 0)
     {
-        if (is_time_reached(now, wait->retry_at) != 0)
-        {
-            POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
-                       "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u (resend not received yet)",
-                       ctx->service.service_id, slot->peer_id, (unsigned)next_seq);
-            slot_send_nack(slot, next_seq);
-        }
-
         return 0;
     }
 
@@ -634,7 +613,8 @@ static potr_internal_nack_sent slot_send_packet(thread_recv_slot *slot, const po
     return sent;
 }
 
-static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
+/* nack_seq から始まる欠けた番号の再送を、1 つの要求にまとめて求める。k 番目のビットは nack_seq + k の番号を表す。 */
+static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq, const uint8_t *bitmap)
 {
     potr_context *ctx = slot->ctx;
     potr_packet nack_pkt;
@@ -654,11 +634,10 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
         accepted = record->highest;
     }
 
-    note_resend_request(slot, nack_seq);
     fill_own_session_hdr(slot, &shdr);
 
     if (potr_internal_packet_build_nack(&nack_pkt, &shdr, nack_seq, payload,
-                                        (uint32_t)(accepted.hi & UINT64_C(0xFFFFFFFF)), accepted.lo) != POTR_OK)
+                                        (uint32_t)(accepted.hi & UINT64_C(0xFFFFFFFF)), accepted.lo, bitmap) != POTR_OK)
     {
         return;
     }
@@ -709,38 +688,53 @@ static void slot_send_nack(thread_recv_slot *slot, uint32_t nack_seq)
             return;
         }
 
-        /* NACK が届かない場合は、欠番が残る間の再判定で送り直すため、戻り値は記録にだけ使う。 */
+        /* NACK が届かない場合は、欠番が残る間の求め直しで送り直すため、戻り値は記録にだけ使う。 */
         send_result = potr_internal_udp_sendto(ctx, i, wire_buf, wire_size, &dest, NULL);
         potr_internal_trace_point_send(ctx, i, &nack_pkt, wire_buf, wire_size, &dest, send_result, 0);
     }
 }
 
 /*
- * seq_num を再送できないことを伝える REJECT を送り、同じ通番の NACK を重複と判定するための送出番号と時刻を記録する。
- * NACK を処理するのは受信スレッドだけのため、送った後に記録しても、その間に同じ通番の NACK を判定することはない。
+ * 再送できないことを伝える REJECT を送り、同じ番号の NACK を重複と判定するための送出番号と時刻を記録する。
+ * 相手がすでに受け取ったと分かっている番号でなければ、送る前に未達を記録する。受け取り済みの番号は、断っても失われたデータがない。
+ * 閉じる処理は受信スレッドが止まった後に記録を読むため、返信を送った後に記録が漏れることはない。
+ * NACK を処理するのは受信スレッドだけのため、送った後に記録しても、その間に同じ番号の NACK を判定することはない。
  */
-static void slot_send_reject(thread_recv_slot *slot, uint32_t seq_num, cplat_monotonic_time now)
+static void slot_send_reject(thread_recv_slot *slot, const nack_request *request)
 {
     potr_packet reject_pkt;
     potr_internal_packet_session_hdr shdr = {0};
+    uint8_t payload[POTR_REJECT_PAYLOAD_SIZE];
     potr_internal_nack_sent sent;
+
+    if (request->is_known_received == 0)
+    {
+        potr_internal_mark_undelivered(slot->ctx);
+    }
 
     fill_own_session_hdr(slot, &shdr);
 
-    if (potr_internal_packet_build_reject(&reject_pkt, &shdr, seq_num) != POTR_OK)
+    if (potr_internal_packet_build_reject(&reject_pkt, &shdr, request->reject_seq, payload, &request->requester) !=
+        POTR_OK)
     {
         return;
     }
 
     sent = slot_send_packet(slot, &reject_pkt);
 
+    if (!is_bidirectional_udp_type(slot->ctx->service.type))
+    {
+        potr_internal_receiver_record_reject(slot->ctx, &request->requester, request->reject_seq, sent, request->now);
+        return;
+    }
+
     cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
-    potr_internal_nack_dedup_record(slot->nack_dedup_buf, slot->nack_dedup_next, seq_num, sent, now);
+    potr_internal_response_record_set(slot->reject_record, request->reject_seq, sent, request->now);
     cplat_local_lock_unlock(slot->send_window_mutex);
 }
 
 /*
- * 欠番の処理 (NACK の送信、または RAW で飛ばす処理) に進んでよいかを返す。進んでよい場合は 1、待つ間は 0 を返す。
+ * RAW で、欠番を飛ばす処理に進んでよいかを返す。進んでよい場合は 1、待つ間は 0 を返す。
  * 初めて見つけた欠番では、待つ期限を決めて 0 を返す。待たない設定では常に 1 を返す。
  */
 static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
@@ -748,10 +742,9 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
     potr_context *ctx = slot->ctx;
     potr_internal_recv_gap *gap = slot->recv_gap;
     cplat_monotonic_time now;
-    cplat_timespan wait = ctx->reorder_wait;
     int order = 0;
 
-    if (cplat_timespan_is_zero(wait))
+    if (cplat_timespan_is_zero(ctx->reorder_wait))
     {
         gap->pending = 0;
         return 1; /* 待機しない設定では、欠番を検出した時点で処理する */
@@ -771,29 +764,7 @@ static int reorder_gap_ready(thread_recv_slot *slot, uint32_t nack_num)
     {
         gap->pending = 0;
 
-        /*
-         * マルチキャストとブロードキャストでは、複数の受信者が同じ欠番をほぼ同時に検出しやすい。
-         * 送信者への NACK 集中 (NACK implosion) を抑えるため、取得済みの現在時刻のナノ秒部をジッターとして加算する。
-         * RAW の multicast_raw と broadcast_raw は、NACK を送らないため対象に含まれない。
-         */
-        if (type_uses_shared_destination(ctx->service.type))
-        {
-            int64_t interval_ns = 0;
-            cplat_timespan jitter = {0};
-            cplat_timespan adjusted = {0};
-
-            if (cplat_timespan_to_nanoseconds(&wait, &interval_ns) != CPLAT_OK || interval_ns <= 0 ||
-                cplat_timespan_from_nanoseconds(now.tv_nsec % interval_ns, &jitter) != CPLAT_OK ||
-                cplat_timespan_add(&wait, &jitter, &adjusted) != CPLAT_OK)
-            {
-                POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder jitter");
-                return 1;
-            }
-
-            wait = adjusted;
-        }
-
-        if (cplat_monotonic_time_add_timespan(&now, &wait, &gap->deadline) != CPLAT_OK)
+        if (cplat_monotonic_time_add_timespan(&now, &ctx->reorder_wait, &gap->deadline) != CPLAT_OK)
         {
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "recv: cannot calculate reorder deadline");
             return 1;
@@ -822,37 +793,229 @@ static void fail_clock(potr_context *ctx)
 }
 
 /*
+ * 再送を行う種別で、送信済みと分かった番号の終わりを進める。sent_end_seq の手前までを送信済みとして扱う。
+ * 終わりを 1 つだけ持つことで、DATA、PING、問い合わせのどれで気付いた欠番も、同じ規則で求める。
+ */
+static void note_sent_end(thread_recv_slot *slot, uint32_t sent_end_seq)
+{
+    potr_internal_recv_gap *gap = slot->recv_gap;
+    const uint32_t known_end = (gap->has_sent_end != 0) ? gap->sent_end_seq : slot->recv_window->next_seq;
+
+    if ((int32_t)(sent_end_seq - known_end) > 0)
+    {
+        gap->has_sent_end = 1;
+        gap->sent_end_seq = sent_end_seq;
+    }
+}
+
+/*
+ * 再送を行う種別で、欠けた番号の再送を求める時機を判定し、時機が来ていれば求める。
+ * 1 つの相手につき期限を 1 つだけ持ち、欠けている番号のすべてを 1 つの要求にまとめる。
+ * 番号ごとに求めると、損失が続いたときに要求が増え、送信側の受信バッファーがあふれるためである。
+ * has_arrival は、DATA、PING、問い合わせが届いた契機で呼ぶ場合に 1、期限の判定だけのために呼ぶ場合に 0 とする。
+ */
+static void request_missing(thread_recv_slot *slot, int has_arrival)
+{
+    potr_internal_recv_gap *gap = slot->recv_gap;
+    cplat_monotonic_time now;
+
+    if (gap->has_sent_end == 0 || (int32_t)(gap->sent_end_seq - slot->recv_window->next_seq) <= 0)
+    {
+        /* 追い付いた終わりを残すと、通番の一巡で、先の通番と取り違える。 */
+        gap->has_sent_end = 0;
+
+        if (gap->request_phase == POTR_INTERNAL_REQUEST_PHASE_WAITING)
+        {
+            gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_IDLE;
+        }
+
+        gap->is_request_filled = 1;
+        return;
+    }
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        fail_clock(slot->ctx);
+        return;
+    }
+
+    if (is_resend_wait_over(slot, now) != 0)
+    {
+        /* 届いていた分を読み終えれば切断するため、求め直さない。 */
+        return;
+    }
+
+    if (gap->request_phase == POTR_INTERNAL_REQUEST_PHASE_REQUESTED && gap->is_request_filled != 0 &&
+        is_time_reached(now, gap->request_at) != 0)
+    {
+        /* 前に求めた欠番はすべて埋まり、期限も過ぎている。新しい欠番として、待つところから始める。 */
+        gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_IDLE;
+    }
+
+    gap->is_request_filled = 0;
+
+    if (gap->request_phase == POTR_INTERNAL_REQUEST_PHASE_IDLE)
+    {
+        const cplat_timespan wait = first_request_wait(slot, now);
+
+        if (!cplat_timespan_is_zero(wait))
+        {
+            gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_WAITING;
+            gap->request_at = add_or_keep(now, wait);
+            slot->ctx->may_await_resend = 1;
+            return;
+        }
+    }
+    else if (is_time_reached(now, gap->request_at) == 0 ||
+             (gap->request_phase == POTR_INTERNAL_REQUEST_PHASE_REQUESTED && has_arrival == 0 &&
+              is_time_reached(now, gap->request_retry_at) == 0))
+    {
+        return;
+    }
+    else
+    {
+        /* 期限を過ぎている。欠けている番号の再送を求める。 */
+    }
+
+    send_resend_request(slot, now);
+}
+
+/* 先頭の欠番の再送を待つ期限を過ぎているかを返す。 */
+static int is_resend_wait_over(const thread_recv_slot *slot, cplat_monotonic_time now)
+{
+    const potr_internal_resend_wait *wait = &slot->recv_gap->resend_wait;
+
+    return wait->is_waiting != 0 && wait->seq == slot->recv_window->next_seq &&
+           is_time_reached(now, wait->deadline) != 0;
+}
+
+/*
+ * 欠番に気付いてから、再送を求めるまでに待つ時間を返す。
+ * multicast と broadcast では、複数の受信者が同じ欠番をほぼ同時に見つけやすいため、待つ時間をばらつかせる。
+ * 待つ間に、ほかの受信者の求めに応じた再送が届けば、求めずに済む。
+ */
+static cplat_timespan first_request_wait(const thread_recv_slot *slot, cplat_monotonic_time now)
+{
+    const potr_context *ctx = slot->ctx;
+    cplat_timespan wait = ctx->reorder_wait;
+    cplat_timespan spread = {0, 0};
+    cplat_timespan total = {0, 0};
+    int64_t wait_ns = 0;
+
+    if (!type_uses_shared_destination(ctx->service.type))
+    {
+        return wait;
+    }
+
+    if (cplat_timespan_is_zero(wait))
+    {
+        spread.tv_nsec =
+            (int64_t)potr_internal_spread_value(now, ctx->session_id, FIRST_REQUEST_SPREAD_NANOSECONDS + 1U);
+        return spread;
+    }
+
+    if (cplat_timespan_to_nanoseconds(&wait, &wait_ns) != CPLAT_OK || wait_ns <= 0 ||
+        cplat_timespan_from_nanoseconds(now.tv_nsec % wait_ns, &spread) != CPLAT_OK ||
+        cplat_timespan_add(&wait, &spread, &total) != CPLAT_OK)
+    {
+        /* 足せないほど長い設定では、ばらつきを加えずに待つ。 */
+        return wait;
+    }
+
+    return total;
+}
+
+/* 受信ウィンドウに入る欠けた番号のすべての再送を求め、次に求める時刻を決める。先頭 (next_seq) は必ず欠けている。 */
+static void send_resend_request(thread_recv_slot *slot, cplat_monotonic_time now)
+{
+    potr_context *ctx = slot->ctx;
+    const potr_internal_window *window = slot->recv_window;
+    const uint32_t first_seq = window->next_seq;
+    uint8_t bitmap[POTR_NACK_BITMAP_SIZE] = {0U};
+    uint32_t range = slot->recv_gap->sent_end_seq - first_seq;
+    uint32_t requested_end = first_seq;
+    uint32_t missing_count = 0U;
+    uint32_t i;
+
+    /* window_size は POTR_NACK_BITMAP_BITS 以下のため、ビット列に必ず収まる。 */
+    if (range > (uint32_t)window->window_size)
+    {
+        range = (uint32_t)window->window_size;
+    }
+
+    for (i = 0U; i < range; i++)
+    {
+        if (potr_internal_window_recv_has_packet(window, first_seq + i) == 0)
+        {
+            nack_bitmap_set(bitmap, (size_t)i);
+            requested_end = first_seq + i + 1U;
+            missing_count++;
+        }
+    }
+
+    POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: peer=%" PRIu64 " NACK seq=%u count=%u",
+               ctx->service.service_id, slot->peer_id, (unsigned)first_seq, (unsigned)missing_count);
+
+    note_resend_request(slot, requested_end, now);
+    schedule_next_request(slot, now);
+    slot_send_nack(slot, first_seq, bitmap);
+}
+
+/*
+ * 再送を求めた後の、次に求められる時刻と、何も届かない場合に求め直す時刻を決める。
+ * 次に求められる時刻は、再送が届くまでの間に同じ番号を求め続けないようにする。
+ */
+static void schedule_next_request(thread_recv_slot *slot, cplat_monotonic_time now)
+{
+    potr_internal_recv_gap *gap = slot->recv_gap;
+    const cplat_timespan retry_interval = potr_internal_response_retry_interval(slot->ctx);
+    cplat_timespan interval = {0, 0};
+
+    interval.tv_nsec =
+        (int64_t)REQUEST_INTERVAL_MIN_NANOSECONDS +
+        (int64_t)potr_internal_spread_value(now, slot->ctx->session_id, REQUEST_INTERVAL_SPREAD_NANOSECONDS + 1U);
+    gap->request_phase = POTR_INTERNAL_REQUEST_PHASE_REQUESTED;
+    gap->request_at = add_or_keep(now, interval);
+    gap->request_retry_at = add_or_keep(now, retry_interval);
+    slot->ctx->may_await_resend = 1;
+
+    if (is_time_reached(gap->request_at, gap->request_retry_at) != 0)
+    {
+        /* 再送を待つ期限が短い設定では、求め直す間隔が「次に求められる時刻」より短くならないようにする。 */
+        gap->request_retry_at = gap->request_at;
+    }
+}
+
+/* base に interval を加えた時刻を返す。時刻として表せない場合は base を返す。 */
+static cplat_monotonic_time add_or_keep(cplat_monotonic_time base, cplat_timespan interval)
+{
+    cplat_monotonic_time at = base;
+
+    if (cplat_monotonic_time_add_timespan(&base, &interval, &at) != CPLAT_OK)
+    {
+        return base;
+    }
+
+    return at;
+}
+
+/*
  * 再送を求めたことを記録する。先頭の欠番の再送を初めて求めた時点から、再送を待つ期限を数え始める。
  * 先頭でない欠番は、先頭になった時点から数えるため、求めた範囲だけを記録する。
  */
-static void note_resend_request(thread_recv_slot *slot, uint32_t nack_seq)
+static void note_resend_request(thread_recv_slot *slot, uint32_t requested_end, cplat_monotonic_time now)
 {
     potr_internal_resend_wait *wait = &slot->recv_gap->resend_wait;
     const uint32_t next_seq = slot->recv_window->next_seq;
 
-    if (nack_seq == next_seq)
+    if (wait->is_waiting == 0 || wait->seq != next_seq)
     {
-        cplat_monotonic_time now;
-
-        if (cplat_monotonic_time_now(&now) != CPLAT_OK)
-        {
-            fail_clock(slot->ctx);
-            return;
-        }
-
-        if (wait->is_waiting == 0 || wait->seq != next_seq)
-        {
-            start_resend_wait(slot, next_seq, now);
-        }
-        else
-        {
-            wait->retry_at = next_resend_request_time(slot->ctx, now);
-        }
+        start_resend_wait(slot, next_seq, now);
     }
 
-    if (wait->is_waiting != 0 && (int32_t)(nack_seq + 1U - wait->requested_end) > 0)
+    if (wait->is_waiting != 0 && (int32_t)(requested_end - wait->requested_end) > 0)
     {
-        wait->requested_end = nack_seq + 1U;
+        wait->requested_end = requested_end;
     }
 }
 
@@ -872,27 +1035,12 @@ static void start_resend_wait(thread_recv_slot *slot, uint32_t seq, cplat_monoto
     wait->is_expired = 0;
     wait->is_waiting = 1;
     slot->ctx->may_await_resend = 1;
-    wait->retry_at = next_resend_request_time(slot->ctx, now);
 
     if (cplat_monotonic_time_add_timespan(&now, &timeout, &wait->deadline) != CPLAT_OK)
     {
         /* 時刻として表せないほど長い期限は、来ないものとして扱う。 */
         wait->is_waiting = 0;
     }
-}
-
-/* 再送を次に求め直す時刻を返す。時刻として表せない場合は、期限のほうが先に来る値として now を返す。 */
-static cplat_monotonic_time next_resend_request_time(const potr_context *ctx, cplat_monotonic_time now)
-{
-    cplat_timespan interval = potr_internal_response_retry_interval(ctx);
-    cplat_monotonic_time at = now;
-
-    if (cplat_monotonic_time_add_timespan(&now, &interval, &at) != CPLAT_OK)
-    {
-        return now;
-    }
-
-    return at;
 }
 
 /* now が target に達しているかを返す。比較に失敗した場合は、達していないものとする。 */
@@ -965,9 +1113,7 @@ static int slot_abandon_gap(thread_recv_slot *slot)
     }
 
     potr_internal_window_recv_reset(slot->recv_window, 0U);
-    *slot->frag_buf_size = 0U;
-    *slot->frag_packet_count = 0U;
-    *slot->frag_compressed = 0;
+    thread_recv_session_discard_fragments(slot);
     potr_internal_recv_gap_clear(slot->recv_gap);
     *slot->peer_session_known = 0;
 
@@ -1191,9 +1337,7 @@ static void raw_skip_gap(thread_recv_slot *slot, uint32_t resume_seq)
     }
 
     potr_internal_window_recv_skip(slot->recv_window, resume_seq);
-    *slot->frag_buf_size = 0U;
-    *slot->frag_packet_count = 0U;
-    *slot->frag_compressed = 0;
+    thread_recv_session_discard_fragments(slot);
 
     /* 通知済みの欠番に続く欠番は、同じ場所の欠落であるため、再び通知しない。 */
     if (is_connected && slot->recv_gap->notice == POTR_INTERNAL_GAP_NOTICE_NONE)
@@ -1302,9 +1446,7 @@ static int slot_flow_overflow_disconnect(thread_recv_slot *slot)
     potr_internal_window_recv_reset(slot->recv_window, 0U);
     *slot->pending_fin = 0;
     *slot->fin_target_seq = 0U;
-    *slot->frag_buf_size = 0U;
-    *slot->frag_packet_count = 0U;
-    *slot->frag_compressed = 0;
+    thread_recv_session_discard_fragments(slot);
     potr_internal_recv_gap_clear(slot->recv_gap);
     *slot->peer_session_known = 0;
     slot->flow_overflow = 0;
@@ -1405,13 +1547,24 @@ static void slot_deliver_run(thread_recv_slot *slot)
         {
             size_t offset = 0;
             potr_packet elem;
+            int unpack_result;
 
             slot->packet_expanded_size = 0U;
             slot->packet_has_fragment = 0;
+            slot->packet_seq = pop_pkt.seq_num;
+            unpack_result = potr_internal_packet_unpack_next(&pop_pkt, &offset, &elem);
 
-            while (potr_internal_packet_unpack_next(&pop_pkt, &offset, &elem) == POTR_OK)
+            while (unpack_result == POTR_OK)
             {
                 thread_recv_slot_deliver_payload_elem(slot, &elem);
+                unpack_result = potr_internal_packet_unpack_next(&pop_pkt, &offset, &elem);
+            }
+
+            if (unpack_result != POTR_ERR_EOF && slot->flow_overflow == 0)
+            {
+                /* 残りのエレメントを読めない。結合中の断片に、後の続きをつなぐと欠けたメッセージになるため、合わせて捨てる。 */
+                thread_recv_session_discard_fragments(slot);
+                thread_recv_session_note_lost_data(slot, pop_pkt.seq_num, "malformed");
             }
         }
 
@@ -1419,6 +1572,9 @@ static void slot_deliver_run(thread_recv_slot *slot)
         {
             break;
         }
+
+        /* 通知キューへ入れ終えた後に進める。相手は、この番号の手前までが届いたものとして扱う。 */
+        thread_recv_session_advance_receive(slot, pop_pkt.seq_num + 1U);
 
         /*
          * 順序どおりに受信した DATA パケットを 1 個処理するたびに、送出上限の更新と、
@@ -1448,106 +1604,210 @@ static int slot_finish_reached_fin(thread_recv_slot *slot)
     return has_peer == 0;
 }
 
-/*
- * NACK への応え方を決める。再送する場合は、送信スレッドへ渡す印を送信ウィンドウに付ける。
- * 再送と REJECT の送出番号と時刻は、送った後に、それぞれ送信スレッドと slot_send_reject() が記録する。
- * accepted_counter は、NACK が示す、要求した側が受け入れた最大の送出番号である。
- * payload_size_out には、送信ウィンドウに残っている DATA の大きさを格納する。
- * 呼び出し元は send_window_mutex を保持する。
- */
-static nack_response decide_nack_response(thread_recv_slot *slot, const potr_packet *nack,
-                                          potr_internal_u128 accepted_counter, cplat_monotonic_time now,
-                                          size_t *payload_size_out)
+/* 再送を求めた相手の、除外の有無、確かめた番号、断った記録を写す。断った記録は、双方向では判定の時点で読む。 */
+static void read_requester_state(thread_recv_slot *slot, nack_request *request)
 {
-    const uint32_t ack_num = nack->ack_num;
-    nack_response response = check_nack_dedup(slot, ack_num, accepted_counter, now);
-    potr_packet packet;
+    potr_context *ctx = slot->ctx;
+    potr_internal_delivery *delivery = &request->state.delivery;
+    uint64_t send_limit;
 
-    if (response != NACK_RESPONSE_RESEND)
+    if (!is_bidirectional_udp_type(ctx->service.type))
     {
-        return response;
+        /* 受信報告もフロー制御も届いていない受信者では、状態が 0 のままになる。確かめた番号がないものとして扱う。 */
+        (void)potr_internal_receiver_requester_state(ctx, &request->requester, &request->state);
+        return;
     }
 
-    if (potr_internal_window_send_get(slot->send_window, ack_num, &packet) != POTR_OK)
+    if (slot->peer != NULL)
     {
-        response = NACK_RESPONSE_REJECT_MISSING;
+        *delivery = slot->peer->delivery;
+        send_limit = slot->peer->flow_send_limit;
     }
     else
     {
-        *payload_size_out = (size_t)cplat_ntoh16(packet.payload_size);
+        cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
+        *delivery = ctx->delivery;
+        cplat_local_lock_unlock(ctx->callback_mutex);
+        send_limit = cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
+    }
 
-        /*
-         * 要求した受信者が NACK で知らせた「自局の上限」を超える DATA は、再送しても届かない。
-         * NACK と再送を繰り返して受信が止まり続けないよう、REJECT を返す。
-         * 控えを分けて送り直すことはできない。通番は外側パケットごとに付いており、1 つの通番を複数のパケットにできないためである。
-         */
-        if (nack->max_receive_payload >= POTR_INTERNAL_PAYLOAD_MIN &&
-            *payload_size_out > potr_internal_plaintext_limit(slot->ctx, nack->max_receive_payload))
+    /*
+     * 相手が DATA に範囲を載せて送る間は、受け取った番号の通知が届かないため、範囲の終わりからも求める。
+     * DATA を受けるたびに求めると、send_window_mutex を送信スレッドと奪い合うため、再送を求められた時点だけにする。
+     */
+    if ((send_limit & POTR_FLOW_SEND_LIMIT_STATE_MASK) == POTR_FLOW_SEND_LIMIT_HELD)
+    {
+        uint32_t next_seq;
+
+        cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
+        next_seq = slot->send_window->next_seq;
+        cplat_local_lock_unlock(slot->send_window_mutex);
+
+        potr_internal_delivery_accept_limit(delivery, (uint32_t)(send_limit & UINT32_MAX),
+                                            (uint32_t)ctx->global.window_size, next_seq);
+    }
+}
+
+/*
+ * NACK への応え方を決める。求められた番号を小さい順に調べ、断る番号が 1 つでもあれば、その最初の番号だけを断る。
+ * 断られた相手は受け取り直すため、ほかの番号を再送しても使われないためである。
+ * 断る番号がなければ、重複でない番号に、送信スレッドへ渡す印を付ける。
+ * 再送と REJECT の送出番号と時刻は、送った後に、それぞれ送信スレッドと slot_send_reject() が記録する。
+ * 呼び出し元は send_window_mutex を保持する。
+ */
+static nack_response decide_nack_response(thread_recv_slot *slot, nack_request *request)
+{
+    const uint8_t *bitmap = request->packet->payload + POTR_NACK_OFF_BITMAP;
+    const uint32_t first_seq = request->packet->ack_num;
+    nack_response response = NACK_RESPONSE_NONE;
+    uint32_t i;
+
+    for (i = 0U; i < POTR_NACK_BITMAP_BITS; i++)
+    {
+        const uint32_t seq_num = first_seq + i;
+
+        if (nack_bitmap_test(bitmap, (size_t)i) == 0 || (int32_t)(seq_num - slot->send_window->next_seq) >= 0)
         {
-            response = NACK_RESPONSE_REJECT_TOO_LARGE;
+            continue;
+        }
+
+        response = judge_refusal(slot, request, seq_num);
+
+        if (response != NACK_RESPONSE_NONE)
+        {
+            const potr_internal_response_record *record = &request->state.reject_record;
+            int is_due = 1;
+
+            if (is_bidirectional_udp_type(slot->ctx->service.type))
+            {
+                record = slot->reject_record;
+            }
+
+            /* 同じ番号を断ったばかりなら、返信が相手へ届くのを待つ。 */
+            if (record->is_set != 0U && record->seq_num == seq_num && is_response_due(record, request, &is_due) == 0)
+            {
+                return NACK_RESPONSE_CLOCK_FAILURE;
+            }
+
+            request->reject_seq = seq_num;
+
+            return (is_due != 0) ? response : NACK_RESPONSE_NONE;
         }
     }
 
-    if (response == NACK_RESPONSE_RESEND)
+    for (i = 0U; i < POTR_NACK_BITMAP_BITS; i++)
     {
-        /* 同じロックの下で、送信ウィンドウにあることを確かめた通番のため、失敗しない。戻り値は明示的に破棄する。 */
-        (void)potr_internal_window_send_mark_resend(slot->send_window, ack_num);
+        const uint32_t seq_num = first_seq + i;
+        const potr_internal_response_record *record;
+        int is_due = 1;
+
+        if (nack_bitmap_test(bitmap, (size_t)i) == 0 || (int32_t)(seq_num - slot->send_window->next_seq) >= 0 ||
+            potr_internal_window_send_is_resend_marked(slot->send_window, seq_num) != 0)
+        {
+            continue;
+        }
+
+        record = potr_internal_window_send_resend_record(slot->send_window, seq_num);
+
+        if (record != NULL && is_response_due(record, request, &is_due) == 0)
+        {
+            return NACK_RESPONSE_CLOCK_FAILURE;
+        }
+
+        if (is_due != 0)
+        {
+            /* 同じロックの下で、送信ウィンドウにあることを確かめた通番のため、失敗しない。戻り値は明示的に破棄する。 */
+            (void)potr_internal_window_send_mark_resend(slot->send_window, seq_num, &request->requester);
+            response = NACK_RESPONSE_RESEND;
+        }
     }
 
     return response;
 }
 
 /*
- * 同じ通番の NACK を重複として無視するかを調べる。無視しない場合は NACK_RESPONSE_RESEND を返す。
- * マルチキャストやブロードキャストでは複数の受信者から同じ ack_num の NACK が届き、
- * 同一受信者も再送が届く前に NACK を繰り返すことがある。次の順に調べ、最初に当てはまった条件で決める。
- *  1. 送信スレッドへ渡した再送がまだ送られていない場合は、重複である。
- *  2. 直近に再送または REJECT を送った記録がない場合は、重複ではない。
- *  3. その再送または REJECT が失われたと、送出番号から分かる場合は、重複ではない。
- *  4. その再送または REJECT から 200 ms を過ぎた場合は、重複ではない。後に続くパケットがなく、番号で分からない場合に備える。
- *  5. それ以外は、重複である。
- * 同じ通番を何度も送った場合は、最後に送った分の記録だけを使う。
+ * 送信済みの番号 seq_num の再送を断るかを調べる。断らない場合は NACK_RESPONSE_NONE を返す。
+ * 待つのをやめた受信者には、控えが残っていても断る。範囲を守らずに送っている相手であり、再送しても控えの消えた番号が
+ * 続くためである。断ることで、受信者は、いまの位置から受け取り直せる。再送は受信者の全員へ届くため、遅れた受信者のための再送で、
+ * ほかの受信者の負荷を増やさないためでもある。
+ * 相手がすでに受け取ったと分かっている番号の要求も、無視せずに同じ判定をする。受信の状態を作り直した相手が、遅れて届いた古い
+ * DATA から受け取り直している場合があり、無視すると、再送を待つ期限まで受信が止まるためである。
  * 呼び出し元は send_window_mutex を保持する。
  */
-static nack_response check_nack_dedup(const thread_recv_slot *slot, uint32_t ack_num,
-                                      potr_internal_u128 accepted_counter, cplat_monotonic_time now)
+static nack_response judge_refusal(const thread_recv_slot *slot, nack_request *request, uint32_t seq_num)
 {
-    const cplat_timespan dedup_interval = {0, POTR_NACK_DEDUP_NANOSECONDS};
-    const potr_internal_nack_dedup_entry *latest = NULL;
-    cplat_timespan elapsed = {0, 0};
-    int order = 0;
-    size_t i;
+    const uint16_t receive_limit = request->packet->max_receive_payload;
+    const potr_internal_delivery *delivery = &request->state.delivery;
+    nack_response response = NACK_RESPONSE_NONE;
+    potr_packet packet;
 
-    if (potr_internal_window_send_is_resend_marked(slot->send_window, ack_num) != 0)
+    if (request->state.is_excluded != 0)
     {
-        return NACK_RESPONSE_IGNORE;
+        response = NACK_RESPONSE_REJECT_EXCLUDED;
     }
-
-    /* 次に書き込む位置が最も古いため、その位置から順に調べると、最後に見つけた記録が最も新しい。 */
-    for (i = 0U; i < POTR_NACK_DEDUP_SLOTS; i++)
+    else if (potr_internal_window_send_get(slot->send_window, seq_num, &packet) != POTR_OK)
     {
-        const potr_internal_nack_dedup_entry *entry =
-            &slot->nack_dedup_buf[((size_t)*slot->nack_dedup_next + i) % POTR_NACK_DEDUP_SLOTS];
+        response = NACK_RESPONSE_REJECT_MISSING;
+    }
+    else
+    {
+        request->payload_size = (size_t)cplat_ntoh16(packet.payload_size);
 
-        /* processed_at の未設定は、未使用の要素を表す。 */
-        if (potr_internal_optional_monotonic_time_is_set(&entry->processed_at) && entry->ack_num == ack_num)
+        /*
+         * 要求した受信者が NACK で知らせた「自局の上限」を超える DATA は、再送しても届かない。
+         * NACK と再送を繰り返して受信が止まり続けないよう、REJECT を返す。
+         * 控えを分けて送り直すことはできない。通番は外側パケットごとに付いており、1 つの通番を複数のパケットにできないためである。
+         */
+        if (receive_limit >= POTR_INTERNAL_PAYLOAD_MIN &&
+            request->payload_size > potr_internal_plaintext_limit(slot->ctx, receive_limit))
         {
-            latest = entry;
+            response = NACK_RESPONSE_REJECT_TOO_LARGE;
         }
     }
 
-    if (latest == NULL || is_resend_lost(&latest->sent, accepted_counter) != 0)
+    if (response != NACK_RESPONSE_NONE)
     {
-        return NACK_RESPONSE_RESEND;
+        /* multicast と broadcast では、受信者が番号を知らせるまで、どこから数えるかが決まらない。 */
+        const int has_confirmed_seq =
+            delivery->is_notified != 0 || !type_uses_shared_destination(slot->ctx->service.type);
+
+        /* 遅れて届いた要求や重複した要求では、相手がすでに受け取った番号を求められることがある。 */
+        request->is_known_received = has_confirmed_seq && potr_internal_delivery_has_received(delivery, seq_num) != 0;
     }
 
-    if (cplat_monotonic_time_difference(&now, &latest->processed_at.value, &elapsed) != CPLAT_OK ||
+    return response;
+}
+
+/*
+ * 同じ番号へ再び応えてよいかを調べる。次の順に調べ、最初に当てはまった条件で決める。
+ *  1. 前の再送または REJECT が失われたと、送出番号から分かる場合は、応える。
+ *  2. 前の再送または REJECT から 200 ms を過ぎた場合は、応える。後に続くパケットがなく、番号で分からない場合に備える。
+ *  3. それ以外は、重複として無視する。
+ * multicast と broadcast では複数の受信者から同じ番号の NACK が届き、同じ受信者も再送が届く前に NACK を繰り返すことがある。
+ * 調べられた場合は 1、経過時間を求められない場合は 0 を返す。
+ */
+static int is_response_due(const potr_internal_response_record *record, const nack_request *request, int *is_due_out)
+{
+    const cplat_timespan dedup_interval = {0, POTR_NACK_DEDUP_NANOSECONDS};
+    const potr_internal_nack_sent sent = {record->counter, record->path_count, 0U};
+    cplat_timespan elapsed = {0, 0};
+    int order = 0;
+
+    if (is_resend_lost(&sent, request->accepted_counter) != 0)
+    {
+        *is_due_out = 1;
+        return 1;
+    }
+
+    if (cplat_monotonic_time_difference(&request->now, &record->sent_at, &elapsed) != CPLAT_OK ||
         cplat_timespan_compare(&elapsed, &dedup_interval, &order) != CPLAT_OK)
     {
-        return NACK_RESPONSE_CLOCK_FAILURE;
+        return 0;
     }
 
-    return (order < 0) ? NACK_RESPONSE_IGNORE : NACK_RESPONSE_RESEND;
+    *is_due_out = order >= 0;
+
+    return 1;
 }
 
 /*

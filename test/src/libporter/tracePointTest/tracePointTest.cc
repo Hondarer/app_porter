@@ -102,15 +102,15 @@ class TracePointTest : public Test
     /* DATA のパケットを組み立てて封緘し、通信時の表現を wire に得る。encrypt が true の場合は暗号化する。 */
     void seal_data(uint32_t seq, bool encrypt)
     {
-        ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&plain, &shdr, seq, payload, sizeof(payload)));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&plain, &shdr, seq, payload, sizeof(payload), 256U));
         seal(encrypt);
     }
 
     /* 種別のフラグを書き換えたパケット (PING の形) を封緘する。HANDSHAKE と KEY の組み立てに使う。 */
     void seal_with_flags(uint16_t flags, bool encrypt)
     {
-        ASSERT_EQ(POTR_OK,
-                  potr_internal_packet_build_ping(&plain, &shdr, 0U, payload, static_cast<uint16_t>(sizeof(payload))));
+        ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&plain, &shdr, 0U, 256U, payload,
+                                                           static_cast<uint16_t>(sizeof(payload))));
         plain.flags = cplat_hton16(flags);
         seal(encrypt);
     }
@@ -204,13 +204,14 @@ TEST_F(TracePointTest, Send_MarksRetransmitOnlyForData)
     size_t data_wire_size;
     potr_packet data_plain;
     uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE];
+    const uint8_t bitmap[POTR_NACK_BITMAP_SIZE] = {0x01U};
     seal_data(3U, false); // [状態] - 通番 3 の DATA を封緘する。
     memcpy(data_wire, wire, wire_size);
     data_wire_size = wire_size;
     data_plain = plain;
     // [状態] - 通番 3 を要求する NACK を組み立てる。
     // [状態確認] - potr_internal_packet_build_nack() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_packet_build_nack(&plain, &shdr, 3U, nack_payload, 0U, 0U));
+    ASSERT_EQ(POTR_OK, potr_internal_packet_build_nack(&plain, &shdr, 3U, nack_payload, 0U, 0U, bitmap));
     seal(false); // [状態] - NACK を封緘する。
 
     // Pre-Assert

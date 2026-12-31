@@ -1,0 +1,706 @@
+/**
+ *******************************************************************************
+ *  @file           porterCloseDeliveryTest.cc
+ *  @brief          再送を行う UDP で、損失があっても全件が届くことと、閉じるときの確認を、実ソケットで確かめる結合テストです。
+ *  @author         Tetsuo Honda
+ *  @date           2026/12/31
+ *  @version        1.0.0
+ *
+ *  @copyright      Copyright (C) Tetsuo Honda. 2026. All rights reserved.
+ *
+ *******************************************************************************
+ */
+
+#include "porterCloseDeliveryTest.h"
+
+using namespace testing;
+
+namespace
+{
+
+/** 5 つの通信種別で確かめる土台です。 */
+class porterCloseDeliveryTest : public porterCloseDeliveryFixture, public WithParamInterface<Route>
+{
+};
+
+} // namespace
+
+// 連続で送ってすぐに閉じても、すべての受信側に全件が届き、POTR_OK が返ることの確認
+// potr-req: id=POTR-SERVICE-FUNC-004; uuid=680958c7-6704-4b4d-bd11-1fca3f4d0134
+TEST_P(porterCloseDeliveryTest, everything_is_delivered_when_closed_right_after_sending)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(1000);   // [手順] - 1,000 件を、待ち合わせを指定せずに続けて送る。
+    const CloseResult closed = closeSender(); // [手順] - すぐに送る局を閉じる。受け取る局は開いたままにする。
+    const bool received = waitReceived(1, GetParam().receiver_count); // [手順] - 最後の番号の通知を待つ。
+
+    // Assert
+    EXPECT_EQ(0, failures);         // [確認_正常系 回数=PARAM] - 1,000 件の送信をすべて受け付けたこと。
+    EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+    EXPECT_EQ("", closed.trace);    // [確認_正常系 回数=PARAM] - 確かめられないデータの警告が出ていないこと。
+    EXPECT_TRUE(received);          // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、送った順に、欠落も重複もなく全件が届くこと。
+    EXPECT_EQ(allReceived(GetParam().receiver_count), receivedBy(1, GetParam().receiver_count));
+}
+
+// 最後の DATA だけが失われても、次の PING を待たずに再送され、すぐに POTR_OK で閉じることの確認
+// potr-req: id=POTR-SERVICE-FUNC-004; uuid=680958c7-6704-4b4d-bd11-1fca3f4d0134
+// potr-req: id=POTR-DELIVERY-FUNC-026; uuid=55deaea0-e802-48d3-803e-e25927ee47bb
+TEST_P(porterCloseDeliveryTest, lost_last_data_is_resent_before_next_ping)
+{
+    // Arrange
+    const auto lost = std::make_shared<int64_t>(0);
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    setHealth(10000, 30000); // [状態] - PING の間隔を 10 秒、監視の期限を 30 秒とする。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+
+    // [状態] - これから送る 10 件の最後の DATA を、受け取る局ごとに 1 回だけ失わせる。
+    set_filter(drop_first_time(next_number + 9U, next_number + 9U, lost));
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(10);                             // [手順] - 10 件を続けて送る。
+    const CloseResult closed = closeSender();                         // [手順] - すぐに送る局を閉じる。
+    const bool received = waitReceived(1, GetParam().receiver_count); // [手順] - 最後の番号の通知を待つ。
+
+    // Assert
+    EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 10 件の送信をすべて受け付けたこと。
+
+    // [確認_正常系 回数=PARAM] - 最後の DATA を、受け取る局のすべてで 1 回ずつ失わせたこと。
+    EXPECT_EQ(GetParam().receiver_count, *lost);
+    EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+
+    // [確認_正常系 回数=PARAM] - 閉じる関数が、次の PING を待たず、1 秒より早く戻ること。
+    EXPECT_GT(1000, closed.elapsed_ms);
+    EXPECT_TRUE(received); // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、全件が届くこと。
+    EXPECT_EQ(allReceived(GetParam().receiver_count), receivedBy(1, GetParam().receiver_count));
+}
+
+// DATA と範囲の通知と問い合わせの一部を失わせても、すべての受信側に全件が届くことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-026; uuid=55deaea0-e802-48d3-803e-e25927ee47bb
+TEST_P(porterCloseDeliveryTest, everything_is_delivered_with_partial_loss)
+{
+    // Arrange
+    int64_t flow_count = 0;
+    std::set<std::pair<int, int64_t>> seen;
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    // [状態] - 遅い受信側を待つのをやめない設定にする。(失わせた通知による停止で、除外されないようにするため)
+    disableExclusion();
+    global.close_timeout = porter_test_time_setting_ms(30000U); // [状態] - 閉じる期限を 30 秒とする。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+
+    // [状態] - 番号が 10 の倍数の DATA を局ごとに 1 回と、フロー制御のパケットの 3 個に 1 個を失わせる。
+    set_filter(
+        [&flow_count, &seen](const Wire &wire)
+        {
+            if ((wire.flags & POTR_FLAG_FLOW_CONTROL) != 0U)
+            {
+                return ++flow_count % 3 != 0;
+            }
+
+            return wire.is_to_receiver == 0 || wire.number <= 0 || wire.number % 10 != 0 ||
+                   !seen.insert({wire.station, wire.number}).second;
+        });
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(500);                            // [手順] - 500 件を続けて送る。
+    const CloseResult closed = closeSender();                         // [手順] - すぐに送る局を閉じる。
+    const bool received = waitReceived(1, GetParam().receiver_count); // [手順] - 最後の番号の通知を待つ。
+    set_filter(nullptr);                                              // [手順] - 失わせるのをやめる。
+
+    // Assert
+    EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 500 件の送信をすべて受け付けたこと。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてで、番号が 10 の倍数の DATA を 50 個ずつ失わせたこと。
+    EXPECT_EQ(static_cast<size_t>(GetParam().receiver_count) * 50U, seen.size());
+    EXPECT_LE(3, flow_count);       // [確認_正常系 回数=PARAM] - フロー制御のパケットを 1 個以上失わせたこと。
+    EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+    EXPECT_TRUE(received);          // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、送った順に、欠落も重複もなく全件が届くこと。
+    EXPECT_EQ(allReceived(GetParam().receiver_count), receivedBy(1, GetParam().receiver_count));
+}
+
+// 送ってよい範囲の後ろがすべて失われて送信が止まっても、次の PING を待たずに再送され、送信が続くことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-026; uuid=55deaea0-e802-48d3-803e-e25927ee47bb
+TEST_P(porterCloseDeliveryTest, sending_resumes_before_next_ping_when_end_of_range_is_lost)
+{
+    // Arrange
+    const auto lost = std::make_shared<int64_t>(0);
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    setHealth(10000, 30000); // [状態] - PING の間隔を 10 秒、監視の期限を 30 秒とする。
+    disableExclusion();      // [状態] - 遅い受信側を待つのをやめない設定にする。
+    global.window_size = 16U;
+    receiver_global.window_size = 16U; // [状態] - 両端の window_size を 16 とする。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+
+    // [状態] - 番号 5 から 20 までの 16 個の DATA を、局ごとに 1 回ずつ失わせる。範囲は最大 15 個のため、範囲の最後の DATA が必ず含まれる。
+    set_filter(drop_first_time(5U, 20U, lost));
+
+    // Pre-Assert
+
+    // Act
+    const Clock::time_point started = Clock::now();
+    const int failures = sendNumbers(100);                            // [手順] - 100 件を続けて送る。
+    const bool received = waitReceived(1, GetParam().receiver_count); // [手順] - 最後の番号の通知を待つ。
+    const int64_t elapsed_ms = elapsed_since(started);
+    const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
+
+    // Assert
+    EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 100 件の送信をすべて受け付けたこと。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてで、16 個の DATA を 1 回ずつ失わせたこと。
+    EXPECT_EQ(GetParam().receiver_count * 16, *lost);
+    EXPECT_TRUE(received); // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
+
+    // [確認_正常系 回数=PARAM] - PING の間隔の半分の 5 秒より早く、全件が届くこと。
+    EXPECT_GT(5000, elapsed_ms);
+    EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、全件が届くこと。
+    EXPECT_EQ(allReceived(GetParam().receiver_count), receivedBy(1, GetParam().receiver_count));
+}
+
+// すでに受け取った番号の再送の要求が、控えがなくなった後に届いても、未達にならないことの確認
+// potr-req: id=POTR-SERVICE-FUNC-004; uuid=680958c7-6704-4b4d-bd11-1fca3f4d0134
+TEST_P(porterCloseDeliveryTest, late_request_for_received_data_is_not_undelivered)
+{
+    // Arrange
+    int64_t held_count = 0;
+    const auto lost = std::make_shared<int64_t>(0);
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+
+    // ほかの局も失うと、ほかの局の要求による再送が先に届き、局 1 が要求を送らないことがある。
+    // [状態] - 次の番号の DATA を、局 1 だけ 1 回失わせる。局 1 の最初の再送の要求は、渡さずに残す。
+    const Filter drop_data = drop_first_time(next_number, next_number, lost);
+    set_filter(
+        [&held_count, drop_data](const Wire &wire)
+        {
+            if (wire.station == 1 && wire.is_to_receiver == 0 && (wire.flags & POTR_FLAG_NACK) != 0U && held_count == 0)
+            {
+                held_count++;
+                s_held.emplace_back(wire.data, wire.data + wire.size);
+
+                return false;
+            }
+
+            return wire.station != 1 || drop_data(wire);
+        });
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(200); // [手順] - window_size の 64 より多い 200 件を送り、全件が届くまで待つ。
+    const bool received = waitReceived(1, GetParam().receiver_count);
+    sleep_ms(kConfirmedMs); // [手順] - 送る局が、届いたことを確かめ終えるまで待つ。
+
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_is_replaying = 1; // [手順] - 残しておいた再送の要求を、局 1 から送る。
+    }
+
+    const bool replayed = wait_for([] { return s_held.empty(); });
+    // [手順] - 送る局が、再送の要求を処理するまで待つ。処理したことは通知されないため、状態では待てない。
+    sleep_ms(kReportedMs);
+    const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
+    set_filter(nullptr);                      // [手順] - 失わせるのをやめる。
+
+    // Assert
+    EXPECT_EQ(0, failures);         // [確認_正常系 回数=PARAM] - 200 件の送信をすべて受け付けたこと。
+    EXPECT_TRUE(received);          // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
+    EXPECT_EQ(1, held_count);       // [確認_正常系 回数=PARAM] - 局 1 の再送の要求を 1 個残したこと。
+    EXPECT_TRUE(replayed);          // [確認_正常系 回数=PARAM] - 残しておいた再送の要求を送ったこと。
+    EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、全件が届くこと。
+    EXPECT_EQ(allReceived(GetParam().receiver_count), receivedBy(1, GetParam().receiver_count));
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, porterCloseDeliveryTest, Values(kUnicast, kMulticast, kBroadcast, kBidir, kServer),
+                         route_name);
+
+namespace
+{
+
+/** 両端の window_size の組です。 */
+struct WindowParam
+{
+    const char *name;
+    Route route;
+    uint16_t sender_window;
+    uint16_t receiver_window;
+    int _pad; /**< 8 [byte] アラインメント用の明示パディング。 */
+};
+
+void PrintTo(const WindowParam &, std::ostream *);
+void PrintTo(const WindowParam &param, std::ostream *os)
+{
+    *os << param.name;
+}
+
+class porterCloseDeliveryWindowTest : public porterCloseDeliveryFixture, public WithParamInterface<WindowParam>
+{
+};
+
+} // namespace
+
+// 両端の window_size が違っても、問い合わせを待たずに送信が続き、全件が届くことの確認
+// potr-req: id=POTR-DELIVERY-FUNC-018; uuid=7ec73e14-fe88-4e9c-994a-6d8990caa4ba
+TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    const Route &route = GetParam().route;
+    global.window_size = GetParam().sender_window;
+    receiver_global.window_size = GetParam().receiver_window; // [状態] - 両端の window_size を違う値にする。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(route));
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(1000);                      // [手順] - 1,000 件を続けて送る。
+    const CloseResult closed = closeSender();                    // [手順] - すぐに送る局を閉じる。
+    const bool received = waitReceived(1, route.receiver_count); // [手順] - 最後の番号の通知を待つ。
+
+    // Assert
+    EXPECT_EQ(0, failures);         // [確認_正常系 回数=PARAM] - 1,000 件の送信をすべて受け付けたこと。
+    EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+    EXPECT_TRUE(received);          // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、送った順に、欠落も重複もなく全件が届くこと。
+    EXPECT_EQ(allReceived(route.receiver_count), receivedBy(1, route.receiver_count));
+}
+
+INSTANTIATE_TEST_SUITE_P(Windows, porterCloseDeliveryWindowTest,
+                         Values(WindowParam{"unicast_64_256", kUnicast, 64U, 256U, 0},
+                                WindowParam{"unicast_256_64", kUnicast, 256U, 64U, 0},
+                                WindowParam{"multicast_64_256", kMulticast, 64U, 256U, 0},
+                                WindowParam{"multicast_256_64", kMulticast, 256U, 64U, 0},
+                                WindowParam{"broadcast_64_256", kBroadcast, 64U, 256U, 0},
+                                WindowParam{"broadcast_256_64", kBroadcast, 256U, 64U, 0},
+                                WindowParam{"unicast_bidir_64_256", kBidir, 64U, 256U, 0},
+                                WindowParam{"unicast_bidir_256_64", kBidir, 256U, 64U, 0},
+                                WindowParam{"unicast_bidir_n1_64_256", kServer, 64U, 256U, 0},
+                                WindowParam{"unicast_bidir_n1_256_64", kServer, 256U, 64U, 0}),
+                         [](const TestParamInfo<WindowParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 確認のために渡すパケットの種類です。 */
+enum class Control
+{
+    kQuery,  /**< 確認の問い合わせ。 */
+    kNotice, /**< 範囲の通知。 */
+    kRequest /**< 再送の要求。 */
+};
+
+/** 失わせる確認のパケットです。 */
+struct ControlParam
+{
+    std::string name;
+    Route route;
+    Control control;
+    int _pad; /**< 8 [byte] アラインメント用の明示パディング。 */
+};
+
+void PrintTo(const ControlParam &, std::ostream *);
+void PrintTo(const ControlParam &param, std::ostream *os)
+{
+    *os << param.name;
+}
+
+std::vector<ControlParam> every_control()
+{
+    const std::pair<const char *, Control> controls[] = {
+        {"query", Control::kQuery}, {"notice", Control::kNotice}, {"request", Control::kRequest}};
+    std::vector<ControlParam> params;
+
+    for (const Route &route : {kUnicast, kMulticast, kBroadcast, kBidir, kServer})
+    {
+        for (const auto &control : controls)
+        {
+            params.push_back(ControlParam{std::string(route.name) + "_" + control.first, route, control.second, 0});
+        }
+    }
+
+    return params;
+}
+
+bool is_control(const Wire &wire, Control control)
+{
+    switch (control)
+    {
+    case Control::kQuery:
+        return wire.is_to_receiver != 0 && is_query(wire);
+    case Control::kNotice:
+        return wire.is_to_receiver == 0 && (wire.flags & POTR_FLAG_FLOW_CONTROL) != 0U;
+    case Control::kRequest:
+    default:
+        return wire.is_to_receiver == 0 && (wire.flags & POTR_FLAG_NACK) != 0U;
+    }
+}
+
+class porterCloseDeliveryControlTest : public porterCloseDeliveryFixture, public WithParamInterface<ControlParam>
+{
+};
+
+} // namespace
+
+// 確認の問い合わせ、範囲の通知、再送の要求の 1 回目が失われても、全件が届いて POTR_OK で閉じることの確認
+// potr-req: id=POTR-SERVICE-FUNC-004; uuid=680958c7-6704-4b4d-bd11-1fca3f4d0134
+TEST_P(porterCloseDeliveryControlTest, lost_first_control_packet_is_recovered)
+{
+    // Arrange
+    const Route &route = GetParam().route;
+    const Control control = GetParam().control;
+    const auto lost_data = std::make_shared<int64_t>(0);
+    std::set<int> lost_control;
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(route));
+
+    // [状態] - これから送る 10 件の最後の DATA と、GetParam().control の種類のパケットを、受け取る局ごとに 1 回ずつ失わせる。
+    const Filter drop_data = drop_first_time(next_number + 9U, next_number + 9U, lost_data);
+    set_filter(
+        [&control, drop_data, &lost_control](const Wire &wire)
+        {
+            if (is_control(wire, control) && lost_control.insert(wire.station).second)
+            {
+                return false;
+            }
+
+            return drop_data(wire);
+        });
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(10);                        // [手順] - 10 件を続けて送る。
+    const CloseResult closed = closeSender();                    // [手順] - すぐに送る局を閉じる。
+    const bool received = waitReceived(1, route.receiver_count); // [手順] - 最後の番号の通知を待つ。
+    set_filter(nullptr);                                         // [手順] - 失わせるのをやめる。
+
+    // Assert
+    EXPECT_EQ(0, failures);                      // [確認_正常系 回数=PARAM] - 10 件の送信をすべて受け付けたこと。
+    EXPECT_EQ(route.receiver_count, *lost_data); // [確認_正常系 回数=PARAM] - 最後の DATA を局ごとに失わせたこと。
+
+    // [確認_正常系 回数=PARAM] - 確認のためのパケットを 1 個以上失わせたこと。
+    EXPECT_FALSE(lost_control.empty());
+    EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+    EXPECT_TRUE(received);          // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
+
+    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、全件が届くこと。
+    EXPECT_EQ(allReceived(route.receiver_count), receivedBy(1, route.receiver_count));
+}
+
+INSTANTIATE_TEST_SUITE_P(Controls, porterCloseDeliveryControlTest, ValuesIn(every_control()),
+                         [](const TestParamInfo<ControlParam> &param_info) { return param_info.param.name; });
+
+namespace
+{
+
+/** 受信側を開かない場合の期待値です。 */
+struct AbsentParam
+{
+    Route route;
+    int expected_ret;
+    int _pad; /**< 8 [byte] アラインメント用の明示パディング。 */
+};
+
+void PrintTo(const AbsentParam &, std::ostream *);
+void PrintTo(const AbsentParam &param, std::ostream *os)
+{
+    *os << param.route.name << ", expected_ret: " << param.expected_ret;
+}
+
+class porterCloseDeliveryAbsentTest : public porterCloseDeliveryFixture, public WithParamInterface<AbsentParam>
+{
+};
+
+} // namespace
+
+// 受信側がいないまま送って閉じると、約 1 秒待ち、unicast では未確認、multicast と broadcast では POTR_OK になることの確認
+// potr-req: id=POTR-SERVICE-FUNC-004; uuid=680958c7-6704-4b4d-bd11-1fca3f4d0134
+TEST_P(porterCloseDeliveryAbsentTest, absent_receiver_is_waited_for_one_second)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    // [状態] - 受け取る局を開かず、送る局だけを開く。
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.openStation 回数=PARAM]
+    // [状態確認] - openStation() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(openStation(GetParam().route, kSender));
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(3);      // [手順] - 3 件を送る。
+    const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
+
+    // Assert
+    EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 3 件の送信をすべて受け付けたこと。
+
+    // [確認_異常系 回数=PARAM] - 閉じる関数の戻り値が GetParam().expected_ret であること。
+    EXPECT_EQ(GetParam().expected_ret, closed.ret);
+    EXPECT_LE(kSilenceMinMs, closed.elapsed_ms); // [確認_正常系 回数=PARAM] - 約 1 秒の間、受信側を待つこと。
+    EXPECT_GT(kSilenceMaxMs, closed.elapsed_ms); // [確認_正常系 回数=PARAM] - 1 秒を過ぎたら、待つのをやめること。
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, porterCloseDeliveryAbsentTest,
+                         Values(AbsentParam{kUnicast, POTR_ERR_DISCONNECTED, 0}, AbsentParam{kMulticast, POTR_OK, 0},
+                                AbsentParam{kBroadcast, POTR_OK, 0}),
+                         [](const TestParamInfo<AbsentParam> &param_info)
+                         { return std::string(param_info.param.route.name); });
+
+namespace
+{
+
+/** 受信側から何も届かなくなる理由です。 */
+struct SilentParam
+{
+    const char *name;
+    Route route;
+    int64_t is_receiver_closed; /* 受信側を先に閉じるか。そうでなければ、受信側が送るパケットをすべて失わせる */
+};
+
+void PrintTo(const SilentParam &, std::ostream *);
+void PrintTo(const SilentParam &param, std::ostream *os)
+{
+    *os << param.name;
+}
+
+class porterCloseDeliverySilentTest : public porterCloseDeliveryFixture, public WithParamInterface<SilentParam>
+{
+};
+
+} // namespace
+
+// 受信側から何も届かなくなった後に送って閉じると、約 1 秒で待つのをやめ、確かめられないデータがあることを返すことの確認
+// potr-req: id=POTR-SERVICE-FUNC-004; uuid=680958c7-6704-4b4d-bd11-1fca3f4d0134
+TEST_P(porterCloseDeliverySilentTest, silent_receiver_is_given_up_after_one_second)
+{
+    // Arrange
+    const Route &route = GetParam().route;
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(route));
+    sleep_ms(kReportedMs); // [状態] - 受け取る局のすべての通知が、送る局へ届くまで待つ。
+
+    if (GetParam().is_receiver_closed != 0)
+    {
+        for (int station = 1; station <= route.receiver_count; station++)
+        {
+            // [状態] - 受け取る局をすべて閉じる。データを送っていないため、戻り値は明示的に破棄する。
+            (void)handles.close(station);
+        }
+    }
+    else
+    {
+        set_filter(drop_from_receivers()); // [状態] - 受け取る局が送るパケットを、すべて失わせる。
+    }
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(10);     // [手順] - 10 件を送る。
+    const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
+
+    // Assert
+    EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 10 件の送信をすべて受け付けたこと。
+
+    // [確認_異常系 回数=PARAM] - 閉じる関数の戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
+    EXPECT_LE(kSilenceMinMs, closed.elapsed_ms); // [確認_正常系 回数=PARAM] - 約 1 秒の間、確認を待つこと。
+    EXPECT_GT(kSilenceMaxMs, closed.elapsed_ms); // [確認_正常系 回数=PARAM] - 1 秒を過ぎたら、待つのをやめること。
+
+    // [確認_異常系 回数=PARAM] - 受け取る局の数だけ確かめられなかったことと、それまでに未達がないことが、警告に出ること。
+    EXPECT_THAT(closed.trace,
+                HasSubstr("(unconfirmed=" + std::to_string(route.receiver_count) + " undelivered=0 result="));
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, porterCloseDeliverySilentTest,
+                         Values(SilentParam{"unicast", kUnicast, 0}, SilentParam{"multicast", kMulticast, 0},
+                                SilentParam{"broadcast", kBroadcast, 0}, SilentParam{"unicast_bidir", kBidir, 0},
+                                SilentParam{"unicast_bidir_n1", kServer, 0}, SilentParam{"unicast_closed", kUnicast, 1},
+                                SilentParam{"multicast_closed", kMulticast, 1},
+                                SilentParam{"broadcast_closed", kBroadcast, 1}),
+                         [](const TestParamInfo<SilentParam> &param_info)
+                         { return std::string(param_info.param.name); });
+
+namespace
+{
+
+/** 送信待ちが残ったまま、受信側がいなくなる場面を確かめる土台です。 */
+class porterCloseDeliveryVanishedTest : public porterCloseDeliveryFixture, public WithParamInterface<Route>
+{
+};
+
+} // namespace
+
+// 送ってよい範囲の外のデータが残ったまま受信側がいなくなっても、範囲で止まる 1 秒と確認の 1 秒を重ねて待たずに閉じることの確認
+// potr-req: id=POTR-SERVICE-FUNC-004; uuid=680958c7-6704-4b4d-bd11-1fca3f4d0134
+TEST_P(porterCloseDeliveryVanishedTest, vanished_receiver_with_queued_data_is_waited_once)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    disableExclusion(); // [状態] - 遅い相手を切断しない設定にする。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+    sleep_ms(kReportedMs);             // [状態] - 範囲の通知が、送る局へ届くまで待つ。
+    set_filter(drop_from_receivers()); // [状態] - 受け取る局が送るパケットを、すべて失わせる。
+
+    // Pre-Assert
+
+    // Act
+    const int failures = sendNumbers(200);    // [手順] - window_size の 64 より多い 200 件を送る。
+    const CloseResult closed = closeSender(); // [手順] - すぐに送る局を閉じる。
+
+    // Assert
+    EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 200 件の送信をすべて受け付けたこと。
+
+    // [確認_異常系 回数=PARAM] - 閉じる関数の戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
+    EXPECT_LE(kSilenceMinMs, closed.elapsed_ms);  // [確認_正常系 回数=PARAM] - 約 1 秒の間、受信側を待つこと。
+    EXPECT_GT(kSilenceOnceMs, closed.elapsed_ms); // [確認_正常系 回数=PARAM] - 1 秒の待機を 2 回は行わないこと。
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, porterCloseDeliveryVanishedTest,
+                         Values(kUnicast, kMulticast, kBroadcast, kBidir, kServer), route_name);
+
+namespace
+{
+
+/** 閉じる期限を確かめる土台です。 */
+class porterCloseDeliveryTimeoutTest : public porterCloseDeliveryFixture, public WithParamInterface<Route>
+{
+};
+
+} // namespace
+
+// close_timeout が 0 秒の場合、確かめていないデータがあれば、待たずに POTR_ERR_TIMEOUT を返すことの確認
+// potr-req: id=POTR-SERVICE-FUNC-006; uuid=0e5fbec0-ea7c-45a5-a2f2-6db90b4acdd5
+TEST_P(porterCloseDeliveryTimeoutTest, zero_timeout_does_not_wait_for_unconfirmed_data)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    global.close_timeout = porter_test_time_setting_ms(0U); // [状態] - 閉じる期限を 0 秒とする。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+    sleep_ms(kReportedMs);             // [状態] - 受け取る局のすべての通知が、送る局へ届くまで待つ。
+    set_filter(drop_from_receivers()); // [状態] - 受け取る局が送るパケットを、すべて失わせる。
+
+    // [状態] - 1 件を送り、受け取る局のすべてに届くまで待つ。
+    ASSERT_EQ(POTR_OK, sendNumber());                        // [状態確認] - 送信の戻り値が POTR_OK であること。
+    ASSERT_TRUE(waitReceived(1, GetParam().receiver_count)); // [状態確認] - 受け取る局のすべてに届くこと。
+
+    // Pre-Assert
+
+    // Act
+    const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_TIMEOUT, closed.ret); // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_TIMEOUT であること。
+    EXPECT_GT(500, closed.elapsed_ms);       // [確認_正常系 回数=PARAM] - 閉じる関数が 500 ミリ秒より早く戻ること。
+}
+
+// close_timeout が 0 秒でも、1 件も送っていなければ POTR_OK を返すことの確認
+// potr-req: id=POTR-SERVICE-FUNC-006; uuid=0e5fbec0-ea7c-45a5-a2f2-6db90b4acdd5
+TEST_P(porterCloseDeliveryTimeoutTest, zero_timeout_without_data_succeeds)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    global.close_timeout = porter_test_time_setting_ms(0U); // [状態] - 閉じる期限を 0 秒とする。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.openAll 回数=PARAM]
+    // [状態確認] - openAll() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(openAll(GetParam()));
+
+    // Pre-Assert
+
+    // Act
+    const CloseResult closed = closeSender(); // [手順] - 1 件も送らずに、送る局を閉じる。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, closed.ret);    // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
+    EXPECT_GT(500, closed.elapsed_ms); // [確認_正常系 回数=PARAM] - 閉じる関数が 500 ミリ秒より早く戻ること。
+}
+
+// 送信の速さの制限で送り切れない場合、閉じる関数が期限で戻り、待っていた送信を取り消すことの確認
+// potr-req: id=POTR-SERVICE-FUNC-006; uuid=0e5fbec0-ea7c-45a5-a2f2-6db90b4acdd5
+TEST_P(porterCloseDeliveryTimeoutTest, rate_limited_close_returns_at_deadline_and_cancels_waiting_send)
+{
+    // Arrange
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    global.close_timeout = porter_test_time_setting_ms(1000U); // [状態] - 閉じる期限を 1 秒とする。
+    send_rate_limit = 80000U; // [状態] - 送信の速さを毎秒 80 kbit (メッセージで毎秒約 9 件) に制限する。
+
+    // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
+    // [状態確認] - connect() で致命的な失敗が発生しないこと。
+    ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
+    ASSERT_EQ(0, sendNumbers(60)); // [状態確認] - 送り終えるまでに約 6 秒かかる 60 件の送信を、すべて受け付けること。
+    int waiting_ret = POTR_ERR_UNKNOWN;
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 別のスレッドから、待ち合わせを指定して 1 件を送り、待ち始めるまで 200 ミリ秒待つ。待っていることは、外から読めないため、状態では待てない。
+    std::thread waiting([this, &waiting_ret] { waiting_ret = sendNumber(kMessageSize, POTR_SEND_BLOCKING); });
+    sleep_ms(200);
+    const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
+    waiting.join();
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_TIMEOUT, closed.ret); // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_TIMEOUT であること。
+    EXPECT_LE(1000, closed.elapsed_ms);      // [確認_異常系 回数=PARAM] - 閉じる関数が、期限の 1 秒まで待つこと。
+
+    // [確認_異常系 回数=PARAM] - 閉じる関数が、期限に 1 秒を加えた 2 秒以内に戻ること。
+    EXPECT_GE(2000, closed.elapsed_ms);
+
+    // [確認_異常系 回数=PARAM] - 待っていた送信の戻り値が POTR_ERR_CANCELED であること。
+    EXPECT_EQ(POTR_ERR_CANCELED, waiting_ret);
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, porterCloseDeliveryTimeoutTest,
+                         Values(kUnicast, kMulticast, kBroadcast, kBidir, kServer), route_name);

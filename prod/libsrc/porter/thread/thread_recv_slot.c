@@ -19,9 +19,10 @@
 #include <porter/infra/potr_trace.h>
 #include <cplat/compress/compress.h>
 
+#include "thread_recv_session.h"
 #include "thread_recv_slot.h"
 
-static void slot_note_dropped_data(thread_recv_slot *slot);
+static void slot_note_dropped_data(thread_recv_slot *slot, const char *reason);
 static void slot_count_fragment_packet(thread_recv_slot *slot);
 static void slot_report_message_too_large(thread_recv_slot *slot, size_t size);
 static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t size);
@@ -37,6 +38,8 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->peer_id = POTR_PEER_NA;
     slot->flow_overflow = 0;
     slot->packet_expanded_size = 0U;
+    slot->packet_seq = 0U;
+    slot->_pad_packet_seq = 0U;
     slot->packet_has_fragment = 0;
     slot->recv_window = &ctx->recv_window;
     slot->send_window = &ctx->send_window;
@@ -44,8 +47,9 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->session_id = &ctx->session_id;
     slot->session_ts = &ctx->session_ts;
     slot->dest_addr = ctx->dest_addr;
-    slot->nack_dedup_buf = ctx->nack_dedup_buf;
-    slot->nack_dedup_next = &ctx->nack_dedup_next;
+    slot->reject_record = &ctx->reject_record;
+    slot->receive_start = &ctx->receive_start;
+    slot->peer_window_size = &ctx->peer_window_size;
     slot->tx_session = &ctx->tx_session;
     slot->accepted_counter = &ctx->accepted_counter;
     slot->peer_session_id = &ctx->peer_session_id;
@@ -58,6 +62,7 @@ void thread_recv_slot_init_ctx(thread_recv_slot *slot, potr_context *ctx)
     slot->frag_buf_size = &ctx->frag_buf_size;
     slot->frag_packet_count = &ctx->frag_packet_count;
     slot->frag_compressed = &ctx->frag_compressed;
+    slot->frag_first_seq = &ctx->frag_first_seq;
     slot->health_alive = &ctx->health_alive;
     slot->last_recv_at = &ctx->last_recv_at;
     slot->path_last_recv_at = ctx->path_last_recv_at;
@@ -74,6 +79,8 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->peer_id = peer->peer_id;
     slot->flow_overflow = 0;
     slot->packet_expanded_size = 0U;
+    slot->packet_seq = 0U;
+    slot->_pad_packet_seq = 0U;
     slot->packet_has_fragment = 0;
     slot->recv_window = &peer->recv_window;
     slot->send_window = &peer->send_window;
@@ -81,8 +88,9 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->session_id = &peer->session_id;
     slot->session_ts = &peer->session_ts;
     slot->dest_addr = peer->dest_addr;
-    slot->nack_dedup_buf = peer->nack_dedup_buf;
-    slot->nack_dedup_next = &peer->nack_dedup_next;
+    slot->reject_record = &peer->reject_record;
+    slot->receive_start = &peer->receive_start;
+    slot->peer_window_size = &peer->peer_window_size;
     slot->tx_session = &peer->tx_session;
     slot->accepted_counter = &peer->accepted_counter;
     slot->peer_session_id = &peer->peer_session_id;
@@ -95,6 +103,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
     slot->frag_buf_size = &peer->frag_buf_size;
     slot->frag_packet_count = &peer->frag_packet_count;
     slot->frag_compressed = &peer->frag_compressed;
+    slot->frag_first_seq = &peer->frag_first_seq;
     slot->health_alive = &peer->health_alive;
     slot->last_recv_at = &peer->last_recv_at;
     slot->path_last_recv_at = peer->path_last_recv_at;
@@ -107,6 +116,7 @@ void thread_recv_slot_init_peer(thread_recv_slot *slot, potr_context *ctx, potr_
 void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_packet *elem)
 {
     potr_context *ctx = slot->ctx;
+    int is_first_element;
 
     /*
      * 未接続状態では DATA を破棄する。接続確立前/DISCONNECTED 後の DATA が
@@ -116,7 +126,10 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
     {
         POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE, "recv[service_id=%" PRId64 "]: drop DATA elem while health_alive=0",
                    ctx->service.service_id);
-        slot_note_dropped_data(slot);
+        slot_note_dropped_data(slot, "not_connected");
+
+        /* 残すと、次に届く続きの断片とつながり、欠けたメッセージを完全なものとして渡す。 */
+        thread_recv_slot_clear_fragments(slot);
         return;
     }
 
@@ -125,6 +138,9 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
     {
         return;
     }
+
+    is_first_element = (slot->receive_start->is_first_element_checked == 0);
+    slot->receive_start->is_first_element_checked = 1;
 
     if ((elem->flags & POTR_FLAG_CONTINUATION) != 0U)
     {
@@ -138,16 +154,30 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
             POTR_TRACE(CPLAT_TRACE_LEVEL_VERBOSE,
                        "recv[service_id=%" PRId64 "]: drop fragment without its first fragment (size=%u)",
                        ctx->service.service_id, (unsigned)elem->payload_size);
-            slot_note_dropped_data(slot);
+
+            /*
+             * 1 対 1 の UDP では、受け取り始めた後の最初の要素が続きの場合に、渡せなかったと記録する。前の相手が
+             * 先頭を受け取った後に替わった場合は、受け取り始めの番号が、確かめた番号とつながるため、相手は、
+             * この記録がなければ、メッセージが失われたことに気付けない。
+             * multicast と broadcast では記録しない。分割したメッセージの送信中に加わった受信者は、正常な使い方で
+             * ここを通るためである。受け取り始めた後に先頭を失った場合は、失った原因の側ですでに記録している。
+             */
+            if (is_tcp_type(ctx->service.type) || (is_first_element != 0 && is_reliable_udp_type(ctx->service.type) &&
+                                                   !type_uses_shared_destination(ctx->service.type)))
+            {
+                slot_note_dropped_data(slot, "first_fragment_missing");
+            }
+
             return;
         }
     }
     else if (*slot->frag_buf_size > 0U)
     {
-        /* 新しいメッセージの先頭を受け取った。送信側が残りを送らなかった前のメッセージは、完成しないため捨てる。 */
-        *slot->frag_buf_size = 0U;
-        *slot->frag_packet_count = 0U;
-        *slot->frag_compressed = 0;
+        /*
+         * 新しいメッセージの先頭を受け取った。送信側が残りを送らなかった前のメッセージは、完成しないため捨てる。
+         * 送信側が、送信の関数のエラーか未達の記録で利用者へ知らせているため、渡せなかったと記録しない。
+         */
+        thread_recv_slot_clear_fragments(slot);
     }
 
     if (elem->flags & POTR_FLAG_MORE_FRAG)
@@ -167,6 +197,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
                 }
 
                 *slot->frag_packet_count = 0U;
+                *slot->frag_first_seq = slot->packet_seq;
             }
 
             memcpy(slot->frag_buf + *slot->frag_buf_size, elem->payload, elem->payload_size);
@@ -176,9 +207,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
         else
         {
             slot_report_message_too_large(slot, *slot->frag_buf_size + elem->payload_size);
-            *slot->frag_buf_size = 0;
-            *slot->frag_packet_count = 0U;
-            *slot->frag_compressed = 0;
+            thread_recv_slot_clear_fragments(slot);
         }
     }
     else if (*slot->frag_buf_size > 0)
@@ -201,9 +230,7 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
             slot_report_message_too_large(slot, *slot->frag_buf_size + elem->payload_size);
         }
 
-        *slot->frag_buf_size = 0;
-        *slot->frag_packet_count = 0U;
-        *slot->frag_compressed = 0;
+        thread_recv_slot_clear_fragments(slot);
     }
     else if ((elem->flags & POTR_FLAG_COMPRESSED) == 0U && elem->payload_size > ctx->global.max_message_size)
     {
@@ -236,16 +263,27 @@ void thread_recv_slot_deliver_payload_elem(thread_recv_slot *slot, const potr_pa
 }
 
 /*
- * TCP で、受け取った DATA を通知キューへ入れずに捨てたことを、接続の状態に残す。
- * 通番は受信済みとして先へ進むため、この記録がなければ、相手の FIN に対して、すべて届いたと返すことになる。
- * 呼び出し元は tcp_recv_mutex を保持する。
+ * 受け取った DATA を通知キューへ入れずに捨てたことを記録する。reason は、診断出力に載せる理由である。
+ * 通番は受信済みとして先へ進むため、この記録がなければ、相手は、すべて届いたと判断する。
+ * 分割したメッセージでは、先頭の断片が載っていた番号を記録する。相手が、届いた分を多く数えないためである。
+ * 結合中の断片を捨てる前に呼ぶ。TCP では、呼び出し元が tcp_recv_mutex を保持する。
  */
-static void slot_note_dropped_data(thread_recv_slot *slot)
+static void slot_note_dropped_data(thread_recv_slot *slot, const char *reason)
 {
+    uint32_t lost_seq = slot->packet_seq;
+
     if (is_tcp_type(slot->ctx->service.type))
     {
         slot->ctx->tcp_recv_data_dropped = 1;
+        return;
     }
+
+    if (*slot->frag_buf_size > 0U)
+    {
+        lost_seq = *slot->frag_first_seq;
+    }
+
+    thread_recv_session_note_lost_data(slot, lost_seq, reason);
 }
 
 /*
@@ -271,7 +309,7 @@ static void slot_report_message_too_large(thread_recv_slot *slot, size_t size)
     potr_context *ctx = slot->ctx;
     uint64_t count = cplat_atomic_fetch_add_u64(&ctx->oversized_message_count, 1U, CPLAT_MEMORY_ORDER_RELAXED) + 1U;
 
-    slot_note_dropped_data(slot);
+    slot_note_dropped_data(slot, "message_too_large");
 
     if ((count & (count - 1U)) != 0U)
     {
@@ -296,11 +334,26 @@ static void slot_emit_data(thread_recv_slot *slot, const uint8_t *data, size_t s
         POTR_OK)
     {
         slot->flow_overflow = 1;
-        slot_note_dropped_data(slot);
+
+        /*
+         * UDP では、処理中のパケットの番号を、受け取った番号として知らせずに切断する。ただし、前のパケットから
+         * 続くメッセージは、先頭の断片の番号をすでに知らせているため、渡せなかったと記録する。
+         */
+        if (is_tcp_type(ctx->service.type) || (*slot->frag_buf_size > 0U && *slot->frag_first_seq != slot->packet_seq))
+        {
+            slot_note_dropped_data(slot, "capacity");
+        }
+
         return;
     }
 
     potr_internal_callback_emit(ctx, slot->peer_id, POTR_EVENT_DATA, data, size);
+
+    /* 通知の領域を確保できない場合など、サービスを続けられない異常の後は、通知キューへ入れずに捨てている。 */
+    if (cplat_atomic_load_i32(&ctx->fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE) != POTR_OK)
+    {
+        slot_note_dropped_data(slot, "fatal_error");
+    }
 }
 
 /* 受信データを必要に応じて展開し、コールバックへ渡す。 */
@@ -333,7 +386,7 @@ static void slot_recv_deliver(thread_recv_slot *slot, const uint8_t *payload, si
             POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR,
                        "recv[service_id=%" PRId64 "]: decompress failed (src_len=%zu result=%d)",
                        ctx->service.service_id, payload_size, ret);
-            slot_note_dropped_data(slot);
+            slot_note_dropped_data(slot, "decompress_failed");
         }
     }
     else

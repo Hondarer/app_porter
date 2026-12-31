@@ -155,7 +155,7 @@ potr_global_config make_global()
     global.udp_health_timeout = porter_test_time_setting_ms(10000U);
     global.tcp_health_interval = porter_test_time_setting_ms(100U);
     global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
-    global.tcp_close_timeout = porter_test_time_setting_ms(30000U);
+    global.close_timeout = porter_test_time_setting_ms(30000U);
     return global;
 }
 
@@ -472,7 +472,8 @@ TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
     {
         EXPECT_EQ(POTR_OK, ret); // [確認_正常系 回数=4] - potr_peer_disconnect() の戻り値が POTR_OK であること。
     }
-    EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - 切断と送信の後もサーバーを正常に閉じられること。
+    // [確認_正常系] - 切断と送信の後もサーバーを閉じられ、戻り値が POTR_OK または POTR_ERR_DISCONNECTED であること。(切断の時点で未確認のデータがあるかは、時機によって変わるため)
+    EXPECT_THAT(close_ret, AnyOf(POTR_OK, POTR_ERR_DISCONNECTED));
 }
 // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 

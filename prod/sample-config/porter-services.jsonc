@@ -2,7 +2,7 @@
 {
   // すべてのサービスに共通する既定値。
   "global": {
-    "window_size": 64,
+    "window_size": 256,
     "max_payload": 1376,
     "udp_health_interval": "3s",
     "udp_health_timeout": "10s",
@@ -22,10 +22,6 @@
     // "flow_control_excluded_receiver_count": 1,
     // "flow_control_excluded_receiver_percent": 10,
     // "flow_control_grace": "200ms",
-    // multicast と broadcast の送信側が監視対象から受けるフロー制御パケットの予算 (DATA 100 パケットあたりの数) と、
-    // 監視する数の下限 (台数)。説明は docs/config.md の「multicast と broadcast の監視対象」を参照。
-    // "flow_control_feedback_percent": 5,
-    // "flow_control_monitored_receiver_count": 4,
     // 送信の速さの制限: サービスごとの、送信の速度の上限 (ビット毎秒) と、一度に送れる量の上限 (バイト)。省略で制限しない。
     // 一度に送れる量は、速度 / 8 * 0.02 以上を目安にする。説明は docs/config.md の「送信の速さの制限」を参照。
     // "send_rate_limit": 100000000,

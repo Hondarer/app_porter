@@ -64,10 +64,11 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     ctx.n_path = 1;
     ctx.recv_buf = wire.data();
     potr_internal_tx_session_init(&ctx.tx_session);
-    // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+    // [状態] - サービスの生存中に常にある、送信ウィンドウと相手の状態の排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
-    // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0U, 4U, 1400U));
+    porter_test_owned_lock callback_lock(&ctx.callback_mutex);
+    // [状態確認] - potr_internal_window_send_init() の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, potr_internal_window_send_init(&ctx.send_window, 0U, 4U, 1400U, 1));
     potr_packet data = {};
     data.flags = cplat_hton16(POTR_FLAG_DATA);
     data.payload = payload.data();
@@ -82,11 +83,11 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     slot.session_id = &ctx.session_id;
     slot.session_ts = &ctx.session_ts;
     slot.dest_addr = ctx.dest_addr;
-    slot.nack_dedup_buf = ctx.nack_dedup_buf;
-    slot.nack_dedup_next = &ctx.nack_dedup_next;
+    slot.reject_record = &ctx.reject_record;
     slot.tx_session = &ctx.tx_session;
     ctx.tx_session.next_counter_lo = 1U; // [状態] - 番号 0 で DATA を送り終えたことにする。
     uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE] = {};
+    nack_bitmap_set(nack_payload + POTR_NACK_OFF_BITMAP, 0U);
     potr_packet nack = {};
     nack.flags = POTR_FLAG_NACK;
     nack.payload = nack_payload;
@@ -117,6 +118,9 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
               sent_flags);
     // [確認_正常系] - 通番 0 の再送を待つ印が、param.expected_resend と一致すること。
     EXPECT_EQ(param.expected_resend, potr_internal_window_send_is_resend_marked(&ctx.send_window, 0U));
+    // [確認_正常系] - REJECT を返した場合だけ、未達を記録すること。
+    EXPECT_EQ((param.expected_resend != 0) ? 0 : 1,
+              cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));
 
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);

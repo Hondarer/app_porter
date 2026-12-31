@@ -206,7 +206,7 @@ class porterBlockTest : public TestWithParam<BlockParam>
         global.udp_health_timeout = porter_test_time_setting_ms(30000U);
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
         global.tcp_health_timeout = porter_test_time_setting_ms(30000U);
-        global.tcp_close_timeout = porter_test_time_setting_ms(10000U);
+        global.close_timeout = porter_test_time_setting_ms(10000U);
         service.service_id = 7501;
         service.type = GetParam().type;
         service.dst_port = ports[0];
@@ -343,10 +343,13 @@ TEST_P(porterBlockTest, communication_stops_and_resumes_on_the_same_handles)
     // [状態確認] - openPair() で致命的な失敗がないこと。
     ASSERT_NO_FATAL_FAILURE(openPair());
 
-    // [状態] - TCP の送信役の close の期待値を POTR_ERR_DISCONNECTED とする。(閉塞で切れた接続のデータは、届いたことを確かめられないため)
-    sender_close_ret = (param.type == POTR_TYPE_TCP) ? POTR_ERR_DISCONNECTED : POTR_OK;
-
     const bool is_sender = param.role == POTR_ROLE_SENDER;
+    const bool is_resending =
+        param.type == POTR_TYPE_UNICAST || param.type == POTR_TYPE_MULTICAST || param.type == POTR_TYPE_BROADCAST;
+
+    // [状態] - TCP と、再送を行う UDP で受信役を閉塞する場合の、送信役の close の期待値を POTR_ERR_DISCONNECTED とする。
+    // (TCP では、閉塞で切れた接続のデータが届いたことを確かめられないため。再送を行う UDP では、受信役が閉塞中のデータを受け取らないため)
+    sender_close_ret = (param.type == POTR_TYPE_TCP || (is_resending && !is_sender)) ? POTR_ERR_DISCONNECTED : POTR_OK;
 
     // Pre-Assert
 
@@ -815,7 +818,9 @@ TEST(porterBlockSilenceTest, unmonitored_udp_receiver_reports_disconnection)
 
     // [確認_正常系] - 閉塞中に送った "lost" が、解除した後にも届かないこと。
     EXPECT_EQ(std::vector<std::string>({"first", "after"}), received);
-    EXPECT_EQ(POTR_OK, potr_service_close(sender));   // [確認_正常系] - sender を閉じる戻り値が POTR_OK であること。
+
+    // [確認_異常系] - "lost" を受け取らなかったため、sender を閉じる戻り値が POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(POTR_ERR_DISCONNECTED, potr_service_close(sender));
     EXPECT_EQ(POTR_OK, potr_service_close(receiver)); // [確認_正常系] - receiver を閉じる戻り値が POTR_OK であること。
 }
 

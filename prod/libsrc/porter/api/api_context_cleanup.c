@@ -209,6 +209,8 @@ void api_context_dispose_resources(potr_context *ctx)
         ctx->group_member_count = 0U;
     }
 
+    dispose_lock(&ctx->delivery_mutex);
+    dispose_condvar(&ctx->delivery_cv);
     potr_internal_block_dispose(ctx);
     potr_internal_callback_mutex_dispose(ctx);
 }

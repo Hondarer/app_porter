@@ -420,7 +420,8 @@ int potr_internal_certificate_receive(potr_context *ctx, potr_packet *packet, co
         packet->payload[DTLS_HS_OFF_MSG_TYPE] == DTLS_HS_CLIENT_HELLO &&
         elapsed_reaches(&now, &state->retry_at, retry_interval(ctx)))
     {
-        potr_internal_group_key_renewal_restart_receiver_locked(ctx, state);
+        potr_internal_group_key_renewal_restart_receiver_locked(ctx, state, receiver, now);
+        has_released_receiver = (receiver != NULL);
     }
 
     if (state->failed)
@@ -863,7 +864,7 @@ int potr_internal_certificate_key(potr_context *ctx, const potr_internal_tx_sess
 
     /*
      * 一対多の送信者から受信者への向きは、グループ鍵で保護する。この向きのフロー制御パケットは、
-     * 送信者が送る監視対象の一覧であり、PING と同じ鍵を使う。受信者から送信者への向きは、受信者ごとの鍵を使う。
+     * 送信者が送る問い合わせであり、PING と同じ鍵を使う。受信者から送信者への向きは、受信者ごとの鍵を使う。
      */
     if (uses_group_key(ctx) &&
         (flags & (POTR_FLAG_DATA | POTR_FLAG_PING | POTR_FLAG_REJECT | POTR_FLAG_FIN | POTR_FLAG_FLOW_CONTROL)) != 0U &&
@@ -1751,7 +1752,7 @@ static int send_record(potr_context *ctx, potr_internal_certificate_state *state
     header.member_id = ctx->self_member_id;
     header.session_id = state->local_identifier;
     session_ts_to_hdr(&state->local_timestamp, &header.session_tv_sec, &header.session_tv_nsec);
-    ret = potr_internal_packet_build_ping(&packet, &header, 0U, record, (uint16_t)size);
+    ret = potr_internal_packet_build_ping(&packet, &header, 0U, 0U, record, (uint16_t)size);
     if (ret != POTR_OK)
     {
         return ret;

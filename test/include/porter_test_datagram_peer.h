@@ -95,6 +95,7 @@ struct porter_test_datagram_peer
         std::vector<uint8_t> nack(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(POTR_PACKET_HEADER_SIZE));
         const uint16_t flags = cplat_hton16(POTR_FLAG_NACK);
         const uint16_t payload_size = cplat_hton16(static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE));
+        uint8_t bitmap[POTR_NACK_BITMAP_SIZE] = {0U};
         size_t sent = 0U;
 
         memcpy(&nack[POTR_PKT_OFF_ACK_NUM], &data[POTR_PKT_OFF_SEQ_NUM], POTR_PKT_SIZE_ACK_NUM);
@@ -102,7 +103,9 @@ struct porter_test_datagram_peer
         memcpy(&nack[POTR_PKT_OFF_FLAGS], &flags, sizeof(flags));
         memcpy(&nack[POTR_PKT_OFF_PAYLOAD_SIZE], &payload_size, sizeof(payload_size));
         nack.insert(nack.end(), data.begin() + POTR_PKT_OFF_TX_COUNTER_HIGH,
-                    data.begin() + POTR_PKT_OFF_TX_COUNTER_HIGH + POTR_NACK_PAYLOAD_SIZE);
+                    data.begin() + POTR_PKT_OFF_TX_COUNTER_HIGH + POTR_NACK_OFF_BITMAP);
+        nack_bitmap_set(bitmap, 0U); /* 求めるのは、受けた DATA の 1 個だけとする。 */
+        nack.insert(nack.end(), bitmap, bitmap + sizeof(bitmap));
 
         return cplat_socket_sendto(socket, nack.data(), nack.size(), &sender, &sent, nullptr) == CPLAT_OK;
     }

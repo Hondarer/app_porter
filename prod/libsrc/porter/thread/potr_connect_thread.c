@@ -29,6 +29,7 @@
 
 #include <porter/potr_block.h>
 #include <porter/potr_context.h>
+#include <porter/potr_delivery.h>
 #include <porter/potr_path_event.h>
 #include <porter/protocol/packet.h>
 #include <porter/infra/potr_send_queue.h>
@@ -394,7 +395,7 @@ static void end_send_connection_locked(potr_context *ctx)
     if (ctx->tcp_has_unconfirmed != 0)
     {
         ctx->tcp_has_unconfirmed = 0;
-        ctx->tcp_has_undelivered = 1;
+        potr_internal_mark_undelivered(ctx);
         POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
                    "connect_thread[service_id=%" PRId64 "]: TCP connection lost with unconfirmed data",
                    ctx->service.service_id);

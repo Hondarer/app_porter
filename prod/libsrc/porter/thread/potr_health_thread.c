@@ -193,7 +193,8 @@ void potr_internal_peer_send_ping(potr_context *ctx, potr_internal_peer_context 
      * パケットとヘッダーはどちらもローカル変数のアドレスで、NULL の場合だけ失敗する契約のため、
      * 戻り値は明示的に破棄する。
      */
-    (void)potr_internal_packet_build_ping(&ping_pkt, &shdr, seq, health_states, (uint16_t)POTR_MAX_PATH);
+    (void)potr_internal_packet_build_ping(&ping_pkt, &shdr, seq, potr_internal_advertised_window_size(ctx),
+                                          health_states, (uint16_t)POTR_MAX_PATH);
 
     for (k = 0; k < (int)POTR_MAX_PATH; k++)
     {
@@ -812,7 +813,7 @@ static int tcp_write_ping_locked(potr_context *ctx, int path_idx, int force)
     shdr.service_id = ctx->service.service_id;
     shdr.session_id = ctx->session_id;
     session_ts_to_hdr(&ctx->session_ts, &shdr.session_tv_sec, &shdr.session_tv_nsec);
-    build_result = potr_internal_packet_build_ping(&ping_pkt, &shdr, ctx->send_window.next_seq, health_states,
+    build_result = potr_internal_packet_build_ping(&ping_pkt, &shdr, ctx->send_window.next_seq, 0U, health_states,
                                                    (uint16_t)POTR_MAX_PATH);
     if (build_result != POTR_OK)
     {
@@ -989,7 +990,8 @@ static void health_thread_func(void *arg)
             cplat_local_lock_lock(ctx->send_window_mutex, cplat_timespan_infinity());
             seq = ctx->send_window.next_seq;
             build_result =
-                potr_internal_packet_build_ping(&ping_pkt, &shdr, seq, health_states, (uint16_t)POTR_MAX_PATH);
+                potr_internal_packet_build_ping(&ping_pkt, &shdr, seq, potr_internal_advertised_window_size(ctx),
+                                                health_states, (uint16_t)POTR_MAX_PATH);
             cplat_local_lock_unlock(ctx->send_window_mutex);
 
             if (build_result != POTR_OK)
