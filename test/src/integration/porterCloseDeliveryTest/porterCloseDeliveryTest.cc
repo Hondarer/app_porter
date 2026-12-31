@@ -97,7 +97,8 @@ TEST_P(porterCloseDeliveryTest, lost_last_data_is_resent_before_next_ping)
 TEST_P(porterCloseDeliveryTest, everything_is_delivered_with_partial_loss)
 {
     // Arrange
-    int64_t flow_count = 0;
+    int64_t flow_counts[kStations] = {};
+    int64_t lost_flow_count = 0;
     std::set<std::pair<int, int64_t>> seen;
 
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
@@ -109,13 +110,21 @@ TEST_P(porterCloseDeliveryTest, everything_is_delivered_with_partial_loss)
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(GetParam()));
 
-    // [状態] - 番号が 10 の倍数の DATA を局ごとに 1 回と、フロー制御のパケットの 3 個に 1 個を失わせる。
+    /*
+     * フロー制御のパケットは、局ごとに数える。まとめて数えると、1 個の問い合わせが 3 つの局に届いてちょうど 3 個になり、
+     * 届く順番が変わらない環境では、同じ局に宛てた問い合わせだけを失わせ続ける。
+     */
+    // [状態] - 番号が 10 の倍数の DATA を局ごとに 1 回と、フロー制御のパケットを局ごとに 3 個に 1 個、失わせる。
     set_filter(
-        [&flow_count, &seen](const Wire &wire)
+        [&flow_counts, &lost_flow_count, &seen](const Wire &wire)
         {
             if ((wire.flags & POTR_FLAG_FLOW_CONTROL) != 0U)
             {
-                return ++flow_count % 3 != 0;
+                const bool is_passed = ++flow_counts[wire.station] % 3 != 0;
+
+                lost_flow_count += is_passed ? 0 : 1;
+
+                return is_passed;
             }
 
             return wire.is_to_receiver == 0 || wire.number <= 0 || wire.number % 10 != 0 ||
@@ -135,7 +144,7 @@ TEST_P(porterCloseDeliveryTest, everything_is_delivered_with_partial_loss)
 
     // [確認_正常系 回数=PARAM] - 受け取る局のすべてで、番号が 10 の倍数の DATA を 50 個ずつ失わせたこと。
     EXPECT_EQ(static_cast<size_t>(GetParam().receiver_count) * 50U, seen.size());
-    EXPECT_LE(3, flow_count);       // [確認_正常系 回数=PARAM] - フロー制御のパケットを 1 個以上失わせたこと。
+    EXPECT_LE(1, lost_flow_count);  // [確認_正常系 回数=PARAM] - フロー制御のパケットを 1 個以上失わせたこと。
     EXPECT_EQ(POTR_OK, closed.ret); // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。
     EXPECT_TRUE(received);          // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
 
@@ -592,16 +601,19 @@ TEST_P(porterCloseDeliveryVanishedTest, vanished_receiver_with_queued_data_is_wa
     // Pre-Assert
 
     // Act
-    const int failures = sendNumbers(200);    // [手順] - window_size の 64 より多い 200 件を送る。
-    const CloseResult closed = closeSender(); // [手順] - すぐに送る局を閉じる。
+    /* N 対 1 では、範囲を使い切ると、受け付けられるまで送り直す。その間も受信側を待つため、送り始めてからの時間を測る。 */
+    const Clock::time_point started = Clock::now();
+    const int failures = sendNumbers(200);             // [手順] - window_size の 64 より多い 200 件を送る。
+    const CloseResult closed = closeSender();          // [手順] - すぐに送る局を閉じる。
+    const int64_t elapsed_ms = elapsed_since(started); // [手順] - 送り始めてから閉じ終えるまでの時間を測る。
 
     // Assert
     EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 200 件の送信をすべて受け付けたこと。
 
     // [確認_異常系 回数=PARAM] - 閉じる関数の戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
-    EXPECT_LE(kSilenceMinMs, closed.elapsed_ms);  // [確認_正常系 回数=PARAM] - 約 1 秒の間、受信側を待つこと。
-    EXPECT_GT(kSilenceOnceMs, closed.elapsed_ms); // [確認_正常系 回数=PARAM] - 1 秒の待機を 2 回は行わないこと。
+    EXPECT_LE(kSilenceMinMs, elapsed_ms);  // [確認_正常系 回数=PARAM] - 約 1 秒の間、受信側を待つこと。
+    EXPECT_GT(kSilenceOnceMs, elapsed_ms); // [確認_正常系 回数=PARAM] - 1 秒の待機を 2 回は行わないこと。
 }
 
 INSTANTIATE_TEST_SUITE_P(Routes, porterCloseDeliveryVanishedTest,
