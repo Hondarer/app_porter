@@ -975,8 +975,7 @@ class Mock_porter
                 (potr_context * ctx, uint32_t member_id, const cplat_ipv4_endpoint *sender_addr, int path_idx,
                  int *full_out));
     MOCK_METHOD(int, potr_internal_peer_ensure_recv_state, (potr_context * ctx, potr_internal_peer_context *peer));
-    MOCK_METHOD(void, potr_internal_peer_rebase_recv_window,
-                (potr_internal_peer_context * peer, uint32_t seq_num));
+    MOCK_METHOD(void, potr_internal_peer_rebase_recv_window, (potr_internal_peer_context * peer, uint32_t seq_num));
     MOCK_METHOD(void, potr_internal_peer_release_recv_state, (potr_internal_peer_context * peer));
     MOCK_METHOD(void, potr_internal_recv_release_held, (potr_context * ctx, potr_internal_peer_context *peer));
     MOCK_METHOD(void, potr_internal_recv_report_oversized,
@@ -1005,8 +1004,7 @@ class Mock_porter
     MOCK_METHOD(int, api_open_paths_unicast_raw_group, (potr_context * ctx));
     MOCK_METHOD(int, api_group_retry_unbound_paths, (potr_context * ctx, cplat_monotonic_time now));
     MOCK_METHOD(int, thread_recv_update_path_health, (thread_recv_slot * slot, int path_idx));
-    MOCK_METHOD(int, thread_recv_window_accept_outer,
-                (thread_recv_slot * slot, const potr_packet *pkt, int path_idx));
+    MOCK_METHOD(int, thread_recv_window_accept_outer, (thread_recv_slot * slot, const potr_packet *pkt, int path_idx));
     MOCK_METHOD(void, thread_recv_window_scan_ping_gap,
                 (thread_recv_slot * slot, const potr_packet *pkt, int path_idx));
 
@@ -1046,7 +1044,7 @@ class Mock_porter
     MOCK_METHOD(size_t, potr_internal_receiver_stalled_list,
                 (potr_context * ctx, uint32_t next_seq, potr_internal_packet_session_hdr *list, size_t capacity));
     MOCK_METHOD(size_t, potr_internal_receiver_unconfirmed_list,
-                (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq, size_t skip,
+                (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq, size_t *position,
                  potr_internal_packet_session_hdr *list, size_t capacity));
     MOCK_METHOD(potr_internal_receiver_close_status, potr_internal_receiver_get_close_status,
                 (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq,

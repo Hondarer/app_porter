@@ -933,15 +933,15 @@ TEST_P(porterResendTimeoutFinTest, pending_fin_ends_at_deadline)
     const bool recovered = sendUntilReceived("after"); // [手順] - "after" が届くまで、20 ミリ秒ごとに送る。
 
     // Assert
-    EXPECT_EQ(POTR_OK, lost_ret);  // [確認_正常系 回数=PARAM] - "lost" の送信の戻り値が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, held_ret);  // [確認_正常系 回数=PARAM] - "held" の送信の戻り値が POTR_OK であること。
-    EXPECT_TRUE(is_requested);     // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
-    EXPECT_TRUE(is_ping_read);     // [確認_正常系 回数=PARAM] - 時計を進めた後の PING を kReceiver が読んだこと。
+    EXPECT_EQ(POTR_OK, lost_ret); // [確認_正常系 回数=PARAM] - "lost" の送信の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, held_ret); // [確認_正常系 回数=PARAM] - "held" の送信の戻り値が POTR_OK であること。
+    EXPECT_TRUE(is_requested);    // [確認_正常系 回数=PARAM] - kReceiver が再送を求めたこと。
+    EXPECT_TRUE(is_ping_read);    // [確認_正常系 回数=PARAM] - 時計を進めた後の PING を kReceiver が読んだこと。
 
     // [確認_異常系 回数=PARAM] - "lost" が届かないため、kSender を閉じる処理の戻り値が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, close_ret);
-    EXPECT_TRUE(is_fin_read);      // [確認_正常系 回数=PARAM] - kReceiver が FIN を読んだこと。
-    EXPECT_FALSE(is_early);        // [確認_異常系 回数=PARAM] - 再送を待つ期限の前に、切断の通知がないこと。
+    EXPECT_TRUE(is_fin_read); // [確認_正常系 回数=PARAM] - kReceiver が FIN を読んだこと。
+    EXPECT_FALSE(is_early);   // [確認_異常系 回数=PARAM] - 再送を待つ期限の前に、切断の通知がないこと。
 
     // [確認_異常系 回数=PARAM] - 再送を待つ期限を過ぎると、監視の期限の前に、切断の通知があること。
     EXPECT_TRUE(disconnected);
@@ -1534,6 +1534,7 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         peer = s_logs[kReceiver].peer;
+        s_logs[kReceiver].data.clear(); // [状態] - 送出上限を受け取るために送ったメッセージの記録を消す。
     }
 
     // [状態] - 経路が戻った後に送出上限が進まないように、kReceiver から DATA を送り、いまの送出上限を kSender へ知らせる。
@@ -1543,18 +1544,25 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
     // [状態確認] - kSender に "limit" が届くこと。
     ASSERT_TRUE(wait_for([] { return !s_logs[kSender].data.empty(); }));
     setCut(1); // [状態] - kSender が渡すパケットを、すべて失わせる。
+    std::vector<std::string> accepted;
     std::atomic<int> is_stopping{0};
     int is_returned = 0; /* s_mutex で守る。 */
     potr_context *const handle = handles.values[kSender];
 
     // [状態] - 別のスレッドから、900 バイトのメッセージをブロッキング送信で送り続ける。
     std::thread sender(
-        [&is_stopping, &is_returned, handle]
+        [&is_stopping, &is_returned, &accepted, handle]
         {
-            const std::string text(900U, 'b');
+            size_t sequence = 0U;
             while (is_stopping.load() == 0)
             {
-                (void)potr_service_send(handle, POTR_PEER_NA, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr);
+                std::string text = "b" + std::to_string(sequence++);
+                text.resize(900U, 'b');
+                if (potr_service_send(handle, POTR_PEER_NA, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr) ==
+                    POTR_OK)
+                {
+                    accepted.push_back(text);
+                }
             }
             std::lock_guard<std::mutex> lock(s_mutex);
             is_returned = 1;
@@ -1585,6 +1593,13 @@ TEST_P(porterResendTimeoutBlockedSendTest, blocked_send_returns_after_lost_windo
     EXPECT_TRUE(returned);  // [確認_異常系 回数=PARAM] - 待っていた送信が 30 秒以内に戻ること。
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - その後に "after" が届くこと。
     std::lock_guard<std::mutex> lock(s_mutex);
+
+    // [確認_正常系 回数=PARAM] - 送信が成功した連番付きのメッセージが、欠落や重複なく順に届くこと。
+    EXPECT_FALSE(accepted.empty());
+    const std::vector<std::string> &received = s_logs[kReceiver].data;
+    ASSERT_GT(received.size(), accepted.size()); // [確認_正常系 回数=PARAM] - 連番の後に "after" が届くこと。
+    accepted.resize(received.size(), "after");
+    EXPECT_EQ(accepted, received); // [確認_正常系 回数=PARAM] - 連番の後には "after" だけが届くこと。
 
     // [確認_正常系 回数=PARAM] - 失わせた DATA が再送で届き、切断を通知していないこと。
     EXPECT_EQ(0, s_logs[kReceiver].disconnected);

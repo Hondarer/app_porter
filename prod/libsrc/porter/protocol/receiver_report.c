@@ -270,9 +270,10 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
         }
 
         int retired_order = 0;
-        if (!receiver->active && (oldest == NULL || (monotonic_compare(receiver->retired_at, oldest->retired_at,
-                                                                       &retired_order) == CPLAT_OK &&
-                                                     retired_order < 0)))
+        if (!receiver->active && has_range_only(ctx, receiver) == 0 &&
+            (oldest == NULL ||
+             (monotonic_compare(receiver->retired_at, oldest->retired_at, &retired_order) == CPLAT_OK &&
+              retired_order < 0)))
         {
             oldest = receiver;
         }
@@ -373,7 +374,11 @@ int potr_internal_receiver_accept(potr_context *ctx, const potr_packet *packet, 
             handle_was_unnotified = prev_state == POTR_FLOW_SEND_LIMIT_UNNOTIFIED;
             handle_base_seq = (uint32_t)(prev_handle & 0xFFFFFFFFU);
 
-            /* 受信者の管理表で追跡を始めた後は、ハンドル側の初期の幅を解除する。 */
+            /*
+             * 上限なしを公開する前に、送信スレッドに管理表を調べさせる。
+             * 管理表の更新が終わるまでは callback_mutex を保持している。
+             */
+            cplat_atomic_store_i32(&ctx->flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
             cplat_atomic_store_u64(&ctx->flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELEASE);
             cplat_local_lock_unlock(ctx->flow_limit_mutex);
         }
@@ -739,23 +744,25 @@ void potr_internal_receiver_record_reject(potr_context *ctx, const potr_internal
 /* Doxygen コメントは、宣言に記載 */
 
 size_t potr_internal_receiver_unconfirmed_list(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
-                                               size_t skip, potr_internal_packet_session_hdr *list, size_t capacity)
+                                               size_t *position, potr_internal_packet_session_hdr *list,
+                                               size_t capacity)
 {
     potr_internal_receiver *receiver;
+    size_t index = 0U;
     size_t count = 0U;
 
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
 
     for (receiver = ctx->receivers; receiver != NULL && count < capacity; receiver = receiver->next)
     {
-        if (is_close_target(receiver) == 0 || is_all_confirmed(receiver, next_seq) != 0)
+        /* 問い合わせの合間に確認が進んでも、走査済みの項目の数は変わらない。 */
+        if (index++ < *position)
         {
             continue;
         }
 
-        if (skip != 0U)
+        if (is_close_target(receiver) == 0 || is_all_confirmed(receiver, next_seq) != 0)
         {
-            skip--;
             continue;
         }
 
@@ -768,6 +775,7 @@ size_t potr_internal_receiver_unconfirmed_list(potr_context *ctx, cplat_monotoni
         count++;
     }
 
+    *position = index;
     cplat_local_lock_unlock(ctx->callback_mutex);
 
     return count;

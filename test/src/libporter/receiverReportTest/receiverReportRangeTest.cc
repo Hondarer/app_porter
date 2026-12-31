@@ -450,6 +450,91 @@ TEST_F(receiverReportRangeTest, requester_state_is_kept_for_each_receiver)
 }
 // [サブ手順参照 名前=receiverReportRangeTest.TearDown]
 
+// unicast の初回通知で、ハンドルの上限を解除した時点で管理表を調べる必要があることの確認
+TEST_F(receiverReportRangeTest, unicast_tracks_receiver_before_releasing_initial_limit)
+{
+    // Arrange
+    // [サブ手順参照 名前=receiverReportRangeTest.SetUp]
+    ctx->service.type = POTR_TYPE_UNICAST;
+    int pending = -1;
+    // [状態] - 上限なしが初めて見えたロック解放時点の、管理表の追跡状態を記録する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
+        .WillByDefault(
+            [this, &pending](cplat_local_lock *)
+            {
+                if (pending == -1 && cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) ==
+                                         POTR_FLOW_SEND_LIMIT_UNLIMITED)
+                {
+                    pending = cplat_atomic_load_i32(&ctx->flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE);
+                }
+            });
+
+    // Pre-Assert
+
+    // Act
+    const int result = acceptNotice(1U, 0U, 0U); // [手順] - 最初の範囲の通知を受ける。
+
+    // Assert
+    EXPECT_EQ(POTR_OK, result); // [確認_正常系] - 通知を受理すること。
+    EXPECT_EQ(1, pending);      // [確認_正常系] - 上限なしを読んだ送信側が管理表を調べること。
+}
+// [サブ手順参照 名前=receiverReportRangeTest.TearDown]
+
+// 範囲の通知だけを受けた受信者の項目を、監視の期限が切れたときから再利用できることの確認
+TEST_F(receiverReportRangeTest, range_only_receiver_keeps_slot_until_expiry)
+{
+    // Arrange
+    // [サブ手順参照 名前=receiverReportRangeTest.SetUp]
+    ctx->service.max_peers = 1U;
+    ctx->health_timeout.control = POTR_TIME_CONTROL_VALUE;
+    ctx->health_timeout.value = cplat_timespan{3, 0};
+    // [状態確認] - 時刻 1,000 ミリ秒に最初の通知を受け、管理表が満杯になること。
+    ASSERT_EQ(POTR_OK, acceptNotice(1U, 0U, 0U));
+
+    // Pre-Assert
+
+    // Act
+    now_ms = 3999;
+    const int before = acceptNotice(2U, 0U, 0U); // [手順] - 期限の直前に別の受信者から通知を受ける。
+    const uint32_t retained = ctx->receivers->session_id;
+    now_ms = 4000;
+    const int expired = acceptNotice(2U, 0U, 0U); // [手順] - 期限に達した時点でもう一度受ける。
+
+    // Assert
+    EXPECT_EQ(POTR_ERR_FULL, before);          // [確認_異常系] - 期限の前は満杯を返すこと。
+    EXPECT_EQ(1U, retained);                   // [確認_正常系] - 最初の受信者を残すこと。
+    EXPECT_EQ(POTR_OK, expired);               // [確認_正常系] - 期限が切れたら受理すること。
+    EXPECT_EQ(2U, ctx->receivers->session_id); // [確認_正常系] - 新しい受信者を登録すること。
+    EXPECT_EQ(nullptr, ctx->receivers->next);  // [確認_正常系] - 項目を増やさないこと。
+}
+// [サブ手順参照 名前=receiverReportRangeTest.TearDown]
+
+// 分割した問い合わせの間に先頭の受信者が応答しても、次の受信者を飛ばさないことの確認
+TEST_F(receiverReportRangeTest, confirmation_between_queries_keeps_next_receiver)
+{
+    // Arrange
+    // [サブ手順参照 名前=receiverReportRangeTest.SetUp]
+    addReceiver(1U, 100U);
+    potr_internal_receiver *first = addReceiver(2U, 100U);
+    potr_internal_packet_session_hdr list[2] = {};
+    size_t position = 0U;
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 1 件ずつ問い合わせ、最初の受信者だけが直ちに最後までの受け取りを知らせる。
+    const size_t head = potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1000), 10U, &position, list, 1U);
+    confirm(first, 10U);
+    const size_t tail = potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1001), 10U, &position, list + 1, 1U);
+
+    // Assert
+    EXPECT_EQ(1U, head);               // [確認_正常系] - 初回は 1 件を返すこと。
+    EXPECT_EQ(2U, list[0].session_id); // [確認_正常系] - 先頭の受信者を返すこと。
+    EXPECT_EQ(1U, tail);               // [確認_正常系] - 続きも 1 件を返すこと。
+    EXPECT_EQ(1U, list[1].session_id); // [確認_正常系] - 残った受信者を返すこと。
+}
+// [サブ手順参照 名前=receiverReportRangeTest.TearDown]
+
 // 閉じるときの問い合わせに載せる受信者として、最後まで受け取ったことを確かめていない受信者だけを、分割して選び、最初に問い合わせた時刻を残すことの確認
 // potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
 TEST_F(receiverReportRangeTest, unconfirmed_receivers_are_listed_in_parts)
@@ -465,17 +550,21 @@ TEST_F(receiverReportRangeTest, unconfirmed_receivers_are_listed_in_parts)
     // [状態] - 受け取り終えた受信者 1、終えていない受信者 2 と 5、範囲を知らせていない受信者 3、活動中でない受信者 4 を用意する。
     std::vector<potr_internal_packet_session_hdr> list(2U);
 
+    size_t position = 0U;
     // Pre-Assert
 
     // Act
-    // [手順] - 次に使う番号が 10 の時点で、2 個ずつ選ぶ。2 回目は時刻を 100 ミリ秒進める。
-    const std::vector<uint32_t> head = sessionIds(
-        list, potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1000), 10U, 0U, list.data(), list.size()));
-    const std::vector<uint32_t> tail = sessionIds(
-        list, potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1000), 10U, 2U, list.data(), list.size()));
+    // [手順] - 次に使う番号が 10 の時点で、2 個ずつ選ぶ。先頭から選び直すときは時刻を 100 ミリ秒進める。
+    const std::vector<uint32_t> head =
+        sessionIds(list, potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1000), 10U, &position, list.data(),
+                                                                 list.size()));
+    const std::vector<uint32_t> tail =
+        sessionIds(list, potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1000), 10U, &position, list.data(),
+                                                                 list.size()));
     const size_t end =
-        potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1000), 10U, 3U, list.data(), list.size());
-    (void)potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1100), 10U, 0U, list.data(), list.size());
+        potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1000), 10U, &position, list.data(), list.size());
+    position = 0U;
+    (void)potr_internal_receiver_unconfirmed_list(ctx, monotonicMs(1100), 10U, &position, list.data(), list.size());
 
     // Assert
     // [確認_正常系] - 先頭の 2 個が、受信者 5 と 3 であること。

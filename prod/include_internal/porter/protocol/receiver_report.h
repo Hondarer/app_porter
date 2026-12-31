@@ -71,11 +71,11 @@ typedef struct potr_internal_receiver
     potr_internal_delivery
         delivery; /**< multicast と broadcast で、この受信者に届いたことを確かめた番号。callback_mutex で保護。 */
     potr_internal_response_record reject_record; /**< この受信者へ最後に REJECT を返した記録。callback_mutex で保護。 */
-    int64_t session_tv_sec;  /**< 受信者のセッション開始 UTC 秒。 */
-    int64_t session_tv_nsec; /**< 受信者のセッション開始 UTC ナノ秒部。 */
-    uint32_t session_id;     /**< 受信者のセッション識別子。 */
-    uint8_t path_state[POTR_MAX_PATH];  /**< 受信者が報告した経路受信状態。 */
-    int active;                         /**< 期限内に REPORT を受信したエントリ。 */
+    int64_t session_tv_sec;                      /**< 受信者のセッション開始 UTC 秒。 */
+    int64_t session_tv_nsec;                     /**< 受信者のセッション開始 UTC ナノ秒部。 */
+    uint32_t session_id;                         /**< 受信者のセッション識別子。 */
+    uint8_t path_state[POTR_MAX_PATH];           /**< 受信者が報告した経路受信状態。 */
+    int active;                                  /**< 期限内に REPORT を受信したエントリ。 */
     int flow_excluded; /**< multicast と broadcast で、送信を待たせる対象から除外しているか (1: 除外中)。 */
     int flow_silent; /**< 送出上限に達した後、何も届かずに有効期限が経過し、送出上限を破棄したか (1: 破棄した)。何か届くと 0 に戻します。 */
     potr_internal_flow_stall_kind
@@ -83,7 +83,7 @@ typedef struct potr_internal_receiver
     int flow_unexclude_pending; /**< 除外を解く条件を満たし始めた時刻を記録中か (1: 記録中)。 */
     uint8_t
         flow_request_reasons; /**< 最後に受理した抑制の要求の理由 (POTR_FLOW_CONTROL_REASON_*)。要求なしでは 0。callback_mutex で保護。 */
-    uint8_t _pad[3];          /**< パディング (payload_limit を 4 [byte] 境界に揃える)。 */
+    uint8_t _pad[3];        /**< パディング (payload_limit を 4 [byte] 境界に揃える)。 */
     uint32_t payload_limit; /**< この受信者が知らせた「自局の上限」[byte]。0 は不明。callback_mutex で保護。 */
 } potr_internal_receiver;
 
@@ -271,14 +271,14 @@ extern "C"
      *  @param[in,out]  ctx         送信者。NULL は許可しません。
      *  @param[in]      now         単調増加時刻。
      *  @param[in]      next_seq    次に割り当てる DATA の通番。
-     *  @param[in]      skip        先頭から読み飛ばす数。
+     *  @param[in,out]  position    確認済みを含む管理表の走査位置。初回は 0。次に調べる位置を返します。NULL は許可しません。
      *  @param[out]     list        受信者のセッション識別子の格納先 (service_id は設定しません)。NULL は許可しません。
      *  @param[in]      capacity    list に格納できる数。
      *  @return         格納した数。数を返す値関数のため結果コードの対象外です。
      *  @note           callback_mutex を内部で取得します。所有権は移動しません。
      */
     size_t potr_internal_receiver_unconfirmed_list(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
-                                                   size_t skip, potr_internal_packet_session_hdr *list,
+                                                   size_t *position, potr_internal_packet_session_hdr *list,
                                                    size_t capacity);
 
     /**

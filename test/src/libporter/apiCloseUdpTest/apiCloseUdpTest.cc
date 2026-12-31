@@ -191,9 +191,14 @@ class apiCloseUdpFixture : public Test
 
         // [状態] - potr_internal_receiver_unconfirmed_list() から、確認が終わっていない受信者の残りの数を、capacity までで返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_receiver_unconfirmed_list(_, _, _, _, _, _))
-            .WillByDefault([this](potr_context *, cplat_monotonic_time, uint32_t, size_t skip,
-                                  potr_internal_packet_session_hdr *, size_t capacity)
-                           { return std::min(shared_status.unconfirmed - skip, capacity); });
+            .WillByDefault(
+                [this](potr_context *, cplat_monotonic_time, uint32_t, size_t *position,
+                       potr_internal_packet_session_hdr *, size_t capacity)
+                {
+                    const size_t count = std::min(shared_status.unconfirmed - *position, capacity);
+                    *position += count;
+                    return count;
+                });
 
         // [状態] - potr_internal_flow_control_send_receiver_query() から、時刻と載せた数を残し、send_ms だけ時刻を進めて戻るように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_flow_control_send_receiver_query(_, _, _))

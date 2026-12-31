@@ -448,7 +448,7 @@ static int send_receiver_queries(potr_context *ctx)
     const size_t capacity = potr_internal_flow_control_query_capacity(ctx);
     const uint32_t next_seq = read_next_seq(ctx);
     cplat_monotonic_time now;
-    size_t skip = 0U;
+    size_t position = 0U;
     size_t count;
 
     do
@@ -458,14 +458,13 @@ static int send_receiver_queries(potr_context *ctx)
             return 0;
         }
 
-        if (skip != 0U && potr_internal_close_is_expired(ctx) != 0)
+        if (position != 0U && potr_internal_close_is_expired(ctx) != 0)
         {
             return 1;
         }
 
-        count = potr_internal_receiver_unconfirmed_list(ctx, now, next_seq, skip, receivers, capacity);
+        count = potr_internal_receiver_unconfirmed_list(ctx, now, next_seq, &position, receivers, capacity);
         potr_internal_flow_control_send_receiver_query(ctx, receivers, count);
-        skip += count;
     } while (count == capacity);
 
     return 0;

@@ -167,10 +167,11 @@ class apiCloseUdpDeadlineTest : public Test, public WithParamInterface<ManyPeerS
         // [状態] - potr_internal_receiver_unconfirmed_list() から、確認が終わっていない受信者の残りの数を、capacity までで返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_receiver_unconfirmed_list(_, _, _, _, _, _))
             .WillByDefault(
-                [](potr_context *, cplat_monotonic_time, uint32_t, size_t skip, potr_internal_packet_session_hdr *list,
-                   size_t capacity)
+                [](potr_context *, cplat_monotonic_time, uint32_t, size_t *position,
+                   potr_internal_packet_session_hdr *list, size_t capacity)
                 {
-                    const size_t count = std::min(kPeerCount - skip, capacity);
+                    const size_t count = std::min(kPeerCount - *position, capacity);
+                    *position += count;
 
                     std::memset(list, 0, sizeof(*list) * count);
                     return count;

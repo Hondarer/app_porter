@@ -278,3 +278,39 @@ TEST_F(potrSendThreadProbeTest, closing_service_does_not_query)
     EXPECT_EQ(1U, sent_.size());   // [確認_正常系] - DATA を 1 個送ること。
     EXPECT_TRUE(queries_.empty()); // [確認_正常系] - 問い合わせないこと。
 }
+
+class potrSendThreadUnconfirmedTest : public potrSendThreadProbeTest, public WithParamInterface<potr_type>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(Types, potrSendThreadUnconfirmedTest,
+                         Values(POTR_TYPE_UNICAST, POTR_TYPE_UNICAST_BIDIR, POTR_TYPE_UNICAST_BIDIR_N1));
+
+// 未確認の DATA が通番の半周に達した時点で、一巡する前に未達を記録することの確認
+TEST_P(potrSendThreadUnconfirmedTest, records_loss_at_half_sequence_space)
+{
+    // Arrange
+    // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp 回数=PARAM]
+    prepare_probe(GetParam()); // [サブ手順参照 名前=potrSendThreadProbeTest.prepare_probe 回数=PARAM]
+    const potr_peer_id peer_id = (target() != nullptr) ? target()->peer_id : POTR_PEER_NA;
+    delivery()->confirmed_seq = 0x80000002U; // [状態] - 通番 0 からあと 2 個送ると、未確認の数が半周に達する。
+    after(50, [this]() { push_data(); });    // [状態] - 50 ミリ秒後に 2 個目を送る。
+    stop_after(80);
+    std::vector<uint32_t> reported;
+    // [状態] - 未達を記録したときの次の通番を残す。
+    ON_CALL(mock_porter_,
+            potr_internal_report_undelivered(&ctx_, peer_id, POTR_UNDELIVERED_REASON_PEER_GONE, 0x80000002U, _))
+        .WillByDefault([&reported](potr_context *, potr_peer_id, potr_internal_undelivered_reason, uint32_t,
+                                   uint32_t next_seq) { reported.push_back(next_seq); });
+
+    // Pre-Assert
+
+    // Act
+    // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread 回数=PARAM]
+    runSendThread(); // [手順] - 確認の通知を受けないまま DATA を 2 個送る。
+
+    // Assert
+    EXPECT_EQ(2U, sent_.size()); // [確認_正常系 回数=PARAM] - DATA を 2 個送ること。
+    // [確認_異常系 回数=PARAM] - 半周の直前は記録せず、半周に達した時点で未達を記録すること。
+    EXPECT_EQ(std::vector<uint32_t>{2U}, reported);
+}

@@ -2948,8 +2948,7 @@ static void note_data_sent(potr_context *ctx, potr_internal_peer_context *peer, 
     uint32_t confirmed_seq;
 
     /* multicast と broadcast では、いなくなった受信者の分を未達にしないため、送信中には確かめない。 */
-    if (!type_confirms_udp_delivery(ctx->service.type, ctx->role) || type_uses_shared_destination(ctx->service.type) ||
-        cplat_monotonic_time_now(&now) != CPLAT_OK)
+    if (!type_confirms_udp_delivery(ctx->service.type, ctx->role) || type_uses_shared_destination(ctx->service.type))
     {
         return;
     }
@@ -2963,6 +2962,22 @@ static void note_data_sent(potr_context *ctx, potr_internal_peer_context *peer, 
         cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
         confirmed_seq = ctx->delivery.confirmed_seq;
         cplat_local_lock_unlock(ctx->callback_mutex);
+    }
+
+    /*
+     * 未確認の数が通番の半周に達すると、番号の前後を判定できなくなる。
+     * 相手が戻らないまま一巡しても、番号の一致を到達とみなさないようにする。
+     */
+    if (next_seq - confirmed_seq > INT32_MAX &&
+        cplat_atomic_load_i32(&ctx->has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
+    {
+        const potr_peer_id peer_id = (peer != NULL) ? peer->peer_id : POTR_PEER_NA;
+        potr_internal_report_undelivered(ctx, peer_id, POTR_UNDELIVERED_REASON_PEER_GONE, confirmed_seq, next_seq);
+    }
+
+    if (cplat_monotonic_time_now(&now) != CPLAT_OK)
+    {
+        return;
     }
 
     if (!potr_internal_optional_monotonic_time_is_set(&probe->unconfirmed_since_at) ||
@@ -3961,13 +3976,14 @@ static int flow_control_sender_idle(potr_context *ctx)
 
     if (ctx->service.type == POTR_TYPE_UNICAST)
     {
+        /* 上限なしを acquire で読んだ後なら、その公開に先立つ管理表の追跡開始も見える。 */
+        limit_state =
+            cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
         if (cplat_atomic_load_i32(&ctx->flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
             return 0;
         }
 
-        limit_state =
-            cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
         if (limit_state != POTR_FLOW_SEND_LIMIT_UNLIMITED && limit_state != POTR_FLOW_SEND_LIMIT_NO_PEER)
         {
             return 0;
