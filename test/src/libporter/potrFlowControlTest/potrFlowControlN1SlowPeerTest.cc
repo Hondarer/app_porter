@@ -985,7 +985,7 @@ TEST_F(potrFlowControlN1SlowPeerTest, stopping_ratio_over_half_disconnects_and_u
             size_t collected = collect_slow(slow_peers, slow_accum, &next_check);
             now = flow_test_monotonic_add_ms(base, (int64_t)(cycle * 100U + stop_ms[i]));
             collected += collect_slow(slow_peers, slow_accum, &next_check);
-            max_accum_ms[i] = std::max(max_accum_ms[i], (int64_t)flow_test_timespan_to_ms(peer->flow_stall_accum));
+            max_accum_ms[i] = (std::max)(max_accum_ms[i], (int64_t)flow_test_timespan_to_ms(peer->flow_stall_accum));
             set_peer_stopping(peer, false);
             collected += collect_slow(slow_peers, slow_accum, &next_check);
             disconnect_cycle[i] = (collected != 0U) ? cycle + 1U : 0U;

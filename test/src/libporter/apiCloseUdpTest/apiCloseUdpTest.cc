@@ -195,7 +195,7 @@ class apiCloseUdpFixture : public Test
                 [this](potr_context *, cplat_monotonic_time, uint32_t, size_t *position,
                        potr_internal_packet_session_hdr *, size_t capacity)
                 {
-                    const size_t count = std::min(shared_status.unconfirmed - *position, capacity);
+                    const size_t count = (std::min)(shared_status.unconfirmed - *position, capacity);
                     *position += count;
                     return count;
                 });
@@ -544,7 +544,7 @@ TEST_P(apiCloseUdpPeerTest, waits_only_for_reachable_peer)
     // [状態] - param.last_packet_ms まで、待機から戻るたびに相手からパケットが届くようにする。
     on_wait = [&]()
     {
-        const cplat_monotonic_time at = timeOf(std::min(now_ms, param.last_packet_ms));
+        const cplat_monotonic_time at = timeOf((std::min)(now_ms, param.last_packet_ms));
 
         if (param.last_packet_ms != 0)
         {

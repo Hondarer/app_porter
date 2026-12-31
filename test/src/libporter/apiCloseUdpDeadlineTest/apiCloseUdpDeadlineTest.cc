@@ -170,7 +170,7 @@ class apiCloseUdpDeadlineTest : public Test, public WithParamInterface<ManyPeerS
                 [](potr_context *, cplat_monotonic_time, uint32_t, size_t *position,
                    potr_internal_packet_session_hdr *list, size_t capacity)
                 {
-                    const size_t count = std::min(kPeerCount - *position, capacity);
+                    const size_t count = (std::min)(kPeerCount - *position, capacity);
                     *position += count;
 
                     std::memset(list, 0, sizeof(*list) * count);

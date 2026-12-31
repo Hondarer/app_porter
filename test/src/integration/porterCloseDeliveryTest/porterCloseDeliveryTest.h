@@ -280,7 +280,7 @@ inline bool pass(int station, int is_to_receiver, uint8_t *data, size_t size)
 
     if (is_to_receiver != 0 && (wire.flags & POTR_FLAG_DATA) != 0U)
     {
-        s_logs[station].newest = std::max(s_logs[station].newest, wire.number);
+        s_logs[station].newest = (std::max)(s_logs[station].newest, wire.number);
         s_logs[station].packets++;
         s_changed.notify_all();
     }

@@ -380,7 +380,7 @@ TEST_P(porterCloseDeliveryQuerySplitTest, query_is_split_when_payload_is_small)
             if (wire.is_to_receiver != 0 && is_query(wire) && wire.payload_size > POTR_FLOW_CTRL_OFF_QUERY_COUNT)
             {
                 query_count++;
-                largest_payload = std::max(largest_payload, wire.payload_size);
+                largest_payload = (std::max)(largest_payload, wire.payload_size);
                 largest_receivers = std::max<size_t>(largest_receivers, wire.payload[POTR_FLOW_CTRL_OFF_QUERY_COUNT]);
             }
 
