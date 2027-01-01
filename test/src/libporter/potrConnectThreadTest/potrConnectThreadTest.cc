@@ -1198,20 +1198,23 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
 namespace
 {
 
-/** 最初のパケットの読み取りに失敗した位置と、大きすぎるパケットの報告の回数の組です。 */
+/** 最初のパケットの読み取りに失敗した位置と、大きすぎるパケットの報告と版の違いの警告の回数の組です。 */
 struct FirstPacketParam
 {
     const char *name;
     size_t read_size;
     int after_certificate;
     int expected_reports;
+    int expected_version_warnings;
+    int _pad;
 };
 
 void PrintTo(const FirstPacketParam &, std::ostream *);
 void PrintTo(const FirstPacketParam &p, std::ostream *os)
 {
     *os << "name: " << p.name << ", read_size: " << p.read_size << ", after_certificate: " << p.after_certificate
-        << ", expected_reports: " << p.expected_reports;
+        << ", expected_reports: " << p.expected_reports
+        << ", expected_version_warnings: " << p.expected_version_warnings;
 }
 
 } // namespace
@@ -1220,7 +1223,7 @@ class potrConnectThreadFirstPacketTest : public TestWithParam<FirstPacketParam>
 {
 };
 
-// 受け入れた接続の最初のパケットが受信容量を超える場合だけ、大きすぎるパケットとして報告して閉じることの確認
+// 受け入れた接続の最初のパケットが受信容量を超える場合だけ、大きすぎるパケットとして報告し、版が違う場合は警告して、閉じることの確認
 TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported)
 {
     // Arrange
@@ -1319,6 +1322,12 @@ TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported
     // [Pre-Assert確認_異常系] - 大きすぎるパケットの報告を、param.expected_reports 回行うこと。
     EXPECT_CALL(mock_porter, potr_internal_recv_report_oversized(&ctx, 0, NotNull(), nullptr))
         .Times(param.expected_reports);
+    // [Pre-Assert確認_異常系] - ほかの出力を、任意の回数行うこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+    // [Pre-Assert確認_異常系] - 版が違うことの警告を、param.expected_version_warnings 回出すこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
+                                                   HasSubstr("unsupported protocol version, disconnecting")))
+        .Times(param.expected_version_warnings);
 
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 受け入れ処理を準備する。
@@ -1334,11 +1343,11 @@ TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported
 }
 
 INSTANTIATE_TEST_SUITE_P(Lengths, potrConnectThreadFirstPacketTest,
-                         Values(FirstPacketParam{"oversized", POTR_PACKET_HEADER_SIZE, 0, 1},
-                                FirstPacketParam{"other_version", POTR_PACKET_VERSION_PREFIX_SIZE, 0, 0},
-                                FirstPacketParam{"oversized_after_certificate", POTR_PACKET_HEADER_SIZE, 1, 1},
+                         Values(FirstPacketParam{"oversized", POTR_PACKET_HEADER_SIZE, 0, 1, 0, 0},
+                                FirstPacketParam{"other_version", POTR_PACKET_VERSION_PREFIX_SIZE, 0, 0, 1, 0},
+                                FirstPacketParam{"oversized_after_certificate", POTR_PACKET_HEADER_SIZE, 1, 1, 0, 0},
                                 FirstPacketParam{"other_version_after_certificate", POTR_PACKET_VERSION_PREFIX_SIZE, 1,
-                                                 0}),
+                                                 0, 0, 0}),
                          [](const TestParamInfo<FirstPacketParam> &param_info)
                          { return std::string(param_info.param.name); });
 

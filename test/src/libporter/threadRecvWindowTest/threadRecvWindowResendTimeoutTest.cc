@@ -272,7 +272,7 @@ TEST_P(threadRecvWindowResendTimeoutTest, arrived_resend_after_deadline_keeps_co
 {
     // Arrange
     // [サブ手順参照 名前=threadRecvWindowResendTest.SetUp 回数=PARAM]
-    receiveData(kFirstSeq + 1U);          // [状態] - 通番 100 を受けずに、通番 101 の DATA を受ける。
+    receiveData(kFirstSeq + 1U); // [状態] - 通番 100 を受けずに、通番 101 の DATA を受ける。
     waitFirstRequest();
     (void)checkFor(kResendTimeoutMs); // [状態] - 期限を過ぎ、届いていた分を読み終えるのを待っている状態にする。
     ASSERT_NE(0, slot.recv_gap->resend_wait.is_expired); // [状態確認] - 期限を過ぎた状態であること。
@@ -452,31 +452,50 @@ TEST_P(threadRecvWindowResendTimeoutTest, clock_failure_is_fatal)
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
 
+/** 監視の期限が短い場合の、再送を待つ期限を確かめる土台です。 */
+class threadRecvWindowShortTimeoutTest : public threadRecvWindowResendTest,
+                                         public WithParamInterface<std::tuple<ResendType, int64_t>>
+{
+  protected:
+    const ResendType &resendType() const override
+    {
+        return std::get<0>(GetParam());
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    Types, threadRecvWindowShortTimeoutTest, Combine(ValuesIn(kResendTypes), Values(int64_t{40}, int64_t{200})),
+    [](const TestParamInfo<std::tuple<ResendType, int64_t>> &p)
+    { return std::string(std::get<0>(p.param).name) + "_" + std::to_string(std::get<1>(p.param)) + "_ms"; });
+
 // 監視の期限が短くても、最初の要求から期限までは切断せず、期限で切断することと、求め直す間隔が 10 ミリ秒より短くならないことの確認
 // potr-req: id=POTR-DELIVERY-FUNC-048; uuid=e18fa287-858a-4a8c-bb0d-5c178bdc8c4e
-TEST_P(threadRecvWindowResendTimeoutTest, short_timeout_keeps_deadline_and_minimum_interval)
+TEST_P(threadRecvWindowShortTimeoutTest, short_timeout_keeps_deadline_and_minimum_interval)
 {
     // Arrange
     // [サブ手順参照 名前=threadRecvWindowResendTest.SetUp 回数=PARAM]
-    constexpr int64_t kShortTimeoutMs = 40;
-    ctx.health_timeout.value = cplat_timespan{0, kShortTimeoutMs * 1000000}; // [状態] - 監視の期限を 40 ミリ秒とする。
+    const int64_t timeout_ms = std::get<1>(GetParam());
+    const size_t max_retries = static_cast<size_t>(timeout_ms / 10 - 1);
+    // [状態] - 監視の期限を timeout_ms とする。
+    ctx.health_timeout.value = cplat_timespan{0, timeout_ms * 1000000};
 
     // Pre-Assert
 
     // Act
     receiveData(kFirstSeq + 1U); // [手順] - 通番 100 を受けずに、通番 101 の DATA を受ける。
     waitFirstRequest();          // [手順] - 最初の再送を求めるまで、期限の経過を処理する。
-    (void)checkFor(kShortTimeoutMs - 1);
-    (void)checkAfterEmptied(); // [手順] - 39 ミリ秒後に、ソケットを空にして期限の経過を処理する。
+    (void)checkFor(timeout_ms - 1);
+    (void)checkAfterEmptied(); // [手順] - 期限の 1 ミリ秒前に、ソケットを空にして期限の経過を処理する。
     const size_t before = countEvent(POTR_EVENT_DISCONNECTED);
     const size_t retries = requested.size() - 1U;
     (void)checkFor(1);
-    (void)checkAfterEmptied(); // [手順] - 40 ミリ秒後に、ソケットを空にして期限の経過を処理する。
+    (void)checkAfterEmptied(); // [手順] - 期限に、ソケットを空にして期限の経過を処理する。
 
     // Assert
     EXPECT_EQ(0U, before);  // [確認_正常系 回数=PARAM] - 期限の前に切断の通知がないこと。
     EXPECT_LE(1U, retries); // [確認_正常系 回数=PARAM] - 期限までに求め直した回数が 1 回以上であること。
-    EXPECT_GE(3U, retries); // [確認_正常系 回数=PARAM] - 期限までに求め直した回数が 3 回以下であること。
+    // [確認_正常系 回数=PARAM] - 求め直す間隔が 10 ミリ秒より短くならない回数であること。
+    EXPECT_GE(max_retries, retries);
     EXPECT_EQ(1U, countEvent(POTR_EVENT_DISCONNECTED)); // [確認_異常系 回数=PARAM] - 期限で切断の通知があること。
 }
 

@@ -1034,11 +1034,21 @@ static void receiver_accept_loop(potr_context *ctx, int path_idx)
                 POTR_PACKET_HEADER_SIZE + ctx->recv_payload_capacity, &pkt_len, first_pkt_timeout);
             if (r != POTR_OK)
             {
-                /* タイムアウトまたは解除/EOF/エラー */
-                POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-                           "connect_thread[service_id=%" PRId64 " path=%d]: "
-                           "first packet read failed (r=%d), closing",
-                           ctx->service.service_id, path_idx, r);
+                if (r == POTR_ERR_PROTOCOL && pkt_len != POTR_PACKET_HEADER_SIZE)
+                {
+                    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                               "connect_thread[service_id=%" PRId64 " path=%d]: "
+                               "unsupported protocol version, disconnecting",
+                               ctx->service.service_id, path_idx);
+                }
+                else
+                {
+                    /* タイムアウト、解除、EOF、エラー、または長さ超過 */
+                    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+                               "connect_thread[service_id=%" PRId64 " path=%d]: "
+                               "first packet read failed (r=%d), closing",
+                               ctx->service.service_id, path_idx, r);
+                }
 
                 if (r == POTR_ERR_PROTOCOL && pkt_len == POTR_PACKET_HEADER_SIZE)
                 {

@@ -293,14 +293,21 @@ void PrintTo(const StallShareParam &p, std::ostream *os)
 
 } // namespace
 
-class receiverReportStallShareTest : public receiverReportRangeTest, public WithParamInterface<StallShareParam>
+class receiverReportStallShareTest : public receiverReportRangeTest,
+                                     public WithParamInterface<std::tuple<potr_type, StallShareParam>>
 {
 };
 
 INSTANTIATE_TEST_SUITE_P(Shares, receiverReportStallShareTest,
-                         Values(StallShareParam{49, 0, 0}, StallShareParam{50, 0, 0}, StallShareParam{51, 1, 0}),
-                         [](const TestParamInfo<StallShareParam> &p)
-                         { return "stalled_" + std::to_string(p.param.stalled_ms) + "_of_100_ms"; });
+                         Combine(Values(POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST),
+                                 Values(StallShareParam{49, 0, 0}, StallShareParam{50, 0, 0},
+                                        StallShareParam{51, 1, 0})),
+                         [](const TestParamInfo<std::tuple<potr_type, StallShareParam>> &p)
+                         {
+                             return std::string((std::get<0>(p.param) == POTR_TYPE_MULTICAST) ? "multicast"
+                                                                                              : "broadcast") +
+                                    "_stalled_" + std::to_string(std::get<1>(p.param).stalled_ms) + "_of_100_ms";
+                         });
 
 // 送信を待たせる割合が 50% を超える状態が続いた受信者だけを、待つのをやめる対象にすることの確認
 // potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
@@ -308,6 +315,8 @@ TEST_P(receiverReportStallShareTest, receiver_is_excluded_only_over_half)
 {
     // Arrange
     // [サブ手順参照 名前=receiverReportRangeTest.SetUp 回数=PARAM]
+    const StallShareParam &param = std::get<1>(GetParam());
+    ctx->service.type = std::get<0>(GetParam());
     ctx->flow_control_config.grace = cplat_timespan{0, 200000000};
     ctx->flow_control_config.excluded_receiver_count = 1U;
     ctx->flow_control_config.excluded_receiver_percent = 10U;
@@ -335,11 +344,11 @@ TEST_P(receiverReportStallShareTest, receiver_is_excluded_only_over_half)
 
         slow->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 100U;
         (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(start_ms), 100U, &tracked, &until, &allowance);
-        (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(start_ms + GetParam().stalled_ms), 100U, &tracked,
+        (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(start_ms + param.stalled_ms), 100U, &tracked,
                                                      &until, &allowance);
         is_excluded = slow->flow_excluded;
         slow->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 1000U;
-        (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(start_ms + GetParam().stalled_ms), 100U, &tracked,
+        (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(start_ms + param.stalled_ms), 100U, &tracked,
                                                      &until, &allowance);
         (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(start_ms + 100), 100U, &tracked, &until,
                                                      &allowance);
@@ -347,7 +356,7 @@ TEST_P(receiverReportStallShareTest, receiver_is_excluded_only_over_half)
 
     // Assert
     // [確認_正常系 回数=PARAM] - 50% を超える場合だけ、待つのをやめること。
-    EXPECT_EQ(GetParam().is_excluded, is_excluded);
+    EXPECT_EQ(param.is_excluded, is_excluded);
 }
 // [サブ手順参照 名前=receiverReportRangeTest.TearDown 回数=PARAM]
 
