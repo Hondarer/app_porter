@@ -260,8 +260,8 @@ TEST_F(unicastRawGroupBlockTest, overlapping_blocks_are_released_only_by_the_sam
     const int repeated_ret = potr_service_unblock(ha, &node, POTR_BLOCK_ALL_PATHS);
 
     // 局 2 は、FIN を受けてから監視の期限の間、局 1 の同じセッションを受け入れない。
-    // [手順] - 局 2 が FIN による切断を通知するまで待機し、時計を監視の期限より進める。
-    const bool released = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U);
+    // [手順] - 局 2 が FIN による切断を通知し、期限を記録するまで待機し、時計を監視の期限より進める。
+    const bool released = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U) && waitForFinRecorded(hb, 1U);
     clock.advance(kExpiryMs + 1000);
 
     // [手順] - 経路 0 を解除し、両方の局が経路 0 で再び接続するまで待機してから、局 2 へ "again" を送信する。
@@ -728,8 +728,8 @@ TEST_F(unicastRawGroupBlockTest, connected_station_is_identified_by_any_of_its_a
     const int send_ret = potr_service_send(ha, b_id, "x", 1U, POTR_SEND_BLOCKING, nullptr);
 
     // 端局は、FIN を受けてから監視の期限の間、局 1 の同じセッションを受け入れない。
-    // [手順] - 端局が FIN による切断を通知するまで待機し、時計を監視の期限より進める。
-    const bool released = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U);
+    // [手順] - 端局が FIN による切断を通知し、期限を記録するまで待機し、時計を監視の期限より進める。
+    const bool released = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U) && waitForFinRecorded(hb, 1U);
     clock.advance(kExpiryMs + 1000);
     sent.clear();
 
@@ -1139,9 +1139,9 @@ TEST_F(unicastRawGroupBlockTest, blocked_certificate_peer_restarts_the_key_agree
     const int block_ret = potr_service_block(ha, &second, POTR_BLOCK_ALL_PATHS); // [手順] - 相手を閉塞する。
     const int blocked_established = readPeerState(ha, 2U).established;
 
-    // [手順] - FIN による相手の切断の通知を待ち、時計を監視の期限より進めてから解除し、再び接続するまで待つ。
+    // [手順] - FIN による相手の切断の通知と期限の記録を待ち、時計を監視の期限より進めてから解除し、再び接続するまで待つ。
     // 相手は、FIN を受けてから監視の期限の間、同じセッションを受け入れない。
-    const bool disconnected = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000);
+    const bool disconnected = logs[1].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000) && waitForFinRecorded(hb, 1U);
     clock.advance(kExpiryMs + 1000);
     sent.clear();
     const int unblock_ret = potr_service_unblock(ha, &second, POTR_BLOCK_ALL_PATHS);

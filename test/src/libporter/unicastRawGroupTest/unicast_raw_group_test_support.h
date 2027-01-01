@@ -796,7 +796,7 @@ struct PeerState
     uint32_t next_seq = 0U;
     int recv_allocated = 0;
     int established = 0;
-    int _pad = 0;
+    potr_internal_released_kind released_kind = POTR_INTERNAL_RELEASED_NONE;
 };
 
 /** member_id の相手 (範囲の端局では最初の 1 局) の状態を、ピアの表のロックを取って写します。 */
@@ -822,11 +822,23 @@ inline PeerState readPeerState(potr_context *handle, uint32_t member_id)
             state.next_seq = peer.recv_window.next_seq;
             state.recv_allocated = peer.recv_allocated;
             state.established = peer.certificate.established;
+            state.released_kind = peer.released_kind;
             break;
         }
     }
     cplat_local_lock_unlock(access.ctx->peers_mutex);
     return state;
+}
+
+/**
+ * 固定の相手 member_id の FIN を処理し終え、同じセッションを受け入れない期限を記録するまで待ちます。
+ * 切断の通知は、期限の記録より先に届きます。通知の直後に時計を進めると、進めた後の時刻から期限を数えることがあるため、
+ * 時計を進める前に使います。
+ */
+inline bool waitForFinRecorded(potr_context *handle, uint32_t member_id)
+{
+    return waitUntil([&handle, &member_id]
+                     { return readPeerState(handle, member_id).released_kind == POTR_INTERNAL_RELEASED_CLOSED; });
 }
 
 /**
