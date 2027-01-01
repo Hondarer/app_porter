@@ -27,7 +27,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_receiver_get_close_status(_, _, _, _))
         .WillByDefault(Return(potr_internal_receiver_close_status{}));
     ON_CALL(*this, potr_internal_receiver_unconfirmed_list(_, _, _, _, _, _)).WillByDefault(Return(0U));
-    ON_CALL(*this, potr_internal_receiver_stalled_list(_, _, _, _)).WillByDefault(Return(0U));
+    ON_CALL(*this, potr_internal_receiver_query_list(_, _, _, _, _)).WillByDefault(Return(0U));
     ON_CALL(*this, potr_internal_window_send_resend_record(_, _)).WillByDefault(Return(nullptr));
     ON_CALL(*this, potr_internal_window_send_record_resend(_, _, _, _)).WillByDefault(Return());
     ON_CALL(*this, potr_internal_packet_build_flow_control_query(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
@@ -459,8 +459,7 @@ Mock_porter::Mock_porter()
     // 公開関数は既定で実関数へ委譲する。
     ON_CALL(*this, potr_service_open_from_config(_, _, _, _, _, _, _, _, _, _))
         .WillByDefault(delegate_real_potr_service_open_from_config);
-    ON_CALL(*this, potr_service_get_type(_, _, _))
-        .WillByDefault(delegate_real_potr_service_get_type);
+    ON_CALL(*this, potr_service_get_type(_, _, _)).WillByDefault(delegate_real_potr_service_get_type);
     ON_CALL(*this, potr_service_send(_, _, _, _, _, _)).WillByDefault(delegate_real_potr_service_send);
     ON_CALL(*this, potr_service_close(_)).WillByDefault(delegate_real_potr_service_close);
     ON_CALL(*this, potr_member_id_resolve_from_config(_, _, _))

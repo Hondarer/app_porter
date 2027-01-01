@@ -39,6 +39,8 @@ typedef struct potr_internal_receive_notice
     uint32_t received_next;  /**< 相手が次に受け取る番号。 */
     uint32_t received_first; /**< 相手の受け取り始めの番号。 */
     int is_skipped;          /**< 相手が途中のデータを利用者へ渡せなかったことがあるか (1: ある)。 */
+    int has_pending;         /**< 相手に処理待ちのデータがあるか (1: ある)。 */
+    int _pad;                /**< パディング (構造体を 8 [byte] 境界に揃える)。 */
 } potr_internal_receive_notice;
 
 /**
@@ -63,8 +65,10 @@ typedef struct potr_internal_delivery
         hinted_seq;  /**< DATA に載った範囲から、この番号の手前まで届いたと分かる番号。has_hint が 1 の間だけ有効。 */
     int is_notified; /**< 相手から、受け取り始めの番号を知らされたか (1: 知らされた)。 */
     int is_skipped;  /**< 相手が途中のデータを利用者へ渡せなかったことを、すでに記録したか (1: 記録した)。 */
-    int has_hint;    /**< hinted_seq が有効か (1: 有効)。 */
+    int has_pending; /**< 最後の通知の時点で、相手に処理待ちのデータがあったか (1: あった)。is_notified が 1 の間だけ有効。 */
+    int has_hint; /**< hinted_seq が有効か (1: 有効)。 */
     int is_peer_closed; /**< 相手の FIN を受けたか (1: 受けた)。1 対 1 の種別だけで使い、新しいセッションの採用で 0 に戻します。 */
+    int _pad; /**< パディング (構造体を 8 [byte] 境界に揃える)。 */
 } potr_internal_delivery;
 
 /** 1 対 1 の種別で、送信中に届いたことを確かめる問い合わせの状態です。送信スレッドだけが更新します。 */

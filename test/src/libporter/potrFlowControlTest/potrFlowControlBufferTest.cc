@@ -377,7 +377,8 @@ TEST_F(potrFlowControlBufferTest, zero_capacity_receiver_notifies_first_and_upda
     received(POTR_PEER_NA, 10U, 0); // [手順] - 次に受信する通番 10 で、PING の受理として on_received を呼び出す。
     received(POTR_PEER_NA, 30U); // [手順] - 次に受信する通番 30 (範囲 41 のうち 20 を受信) で on_received を呼び出す。
     size_t count_at_30 = states.size();
-    received(POTR_PEER_NA, 31U); // [手順] - 次に受信する通番 31 (範囲の半分を超える 21 を受信) で on_received を呼び出す。
+    received(POTR_PEER_NA,
+             31U); // [手順] - 次に受信する通番 31 (範囲の半分を超える 21 を受信) で on_received を呼び出す。
     // Assert
     EXPECT_NE(nullptr, ctx.flow_control); // [確認_正常系] - 容量 0 でも資源を生成すること。
     EXPECT_EQ(POTR_OK, actual_ret_admit); // [確認_正常系] - 占有量を数えず POTR_OK を返すこと。
@@ -449,9 +450,9 @@ TEST_F(potrFlowControlBufferTest, disabled_receive_buffer_uses_window_size_only)
     received(POTR_PEER_NA, 10U, 0);                          // [手順] - 次に受信する通番 10 で on_received を呼び出す。
     received(POTR_PEER_NA, 11U, 1); // [手順] - 同じセッションで 2 回目の on_received を呼び出す。
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);           // [確認_正常系] - start が POTR_OK であること。
-    EXPECT_EQ(0, receive_buffer_query_count); // [確認_正常系] - OS の受信バッファーの大きさを取得しないこと。
-    EXPECT_NE(nullptr, ctx.flow_control);     // [確認_正常系] - 送出上限を知らせるために資源を生成すること。
+    EXPECT_EQ(POTR_OK, actual_ret);                   // [確認_正常系] - start が POTR_OK であること。
+    EXPECT_EQ(0, receive_buffer_query_count);         // [確認_正常系] - OS の受信バッファーの大きさを取得しないこと。
+    EXPECT_NE(nullptr, ctx.flow_control);             // [確認_正常系] - 送出上限を知らせるために資源を生成すること。
     EXPECT_EQ(std::vector<uint8_t>{kResume}, states); // [確認_正常系] - 状態「解除」を 1 回だけ送出すること。
     EXPECT_EQ(std::vector<uint32_t>{265U}, limits);   // [確認_正常系] - 送出上限が 10 + 255 であること。
     EXPECT_EQ(1, sendto_count);                       // [確認_正常系] - 1 回だけ送出すること。
@@ -1095,14 +1096,15 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_queries_with_backoff_and_res
                 c->flow_receiver_limit_stalled = mock_limit_stalled;
                 return mock_suppressed;
             }); // [状態] - 受信者管理表の判定結果 (送出上限停止、抑制要求のみ、解除) を制御する。
-    ON_CALL(mock_porter, potr_internal_receiver_stalled_list(_, _, _, _))
+    ON_CALL(mock_porter, potr_internal_receiver_query_list(_, _, _, _, _))
         .WillByDefault(
-            [](const potr_context *, uint32_t, potr_internal_packet_session_hdr *list, size_t) -> size_t
+            [](const potr_context *, cplat_monotonic_time, uint32_t, potr_internal_packet_session_hdr *list,
+               size_t) -> size_t
             {
                 list[0] = {};
                 list[0].session_id = 1U;
                 return 1U;
-            }); // [状態] - 送信を止めている受信者 1 個を返す。
+            }); // [状態] - 問い合わせに載せる受信者 1 個を返す。
     ON_CALL(mock_porter, potr_internal_packet_build_flow_control_query(_, _, _, _, _, _, _))
         .WillByDefault(
             [&](potr_packet *packet, const potr_internal_packet_session_hdr *, uint8_t *payload, uint32_t, uint32_t,
@@ -1144,13 +1146,13 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_queries_with_backoff_and_res
         potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1600U), &wait_span, &allowance);
     (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1800U), &wait_span, &allowance);
     int sent_suppress_only = sendto_count;
-    // [手順] - 抑制の要求だけで止まっている状態に切り替え、送出しないことを確認する。
+    // [手順] - 抑制の要求だけで止まっている状態に切り替え、同じ間隔で送出し続けることを確認する。
     mock_limit_stalled = 1;
     (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
-    cplat_timespan wait_after_suppress_reset = wait_span;
+    cplat_timespan wait_after_switch = wait_span;
     (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2010U), &wait_span, &allowance);
-    int sent_after_suppress_reset = sendto_count;
-    // [手順] - 再び送出上限で止まり、間隔が 10 [ms] に戻っていることを確認する。
+    int sent_after_switch = sendto_count;
+    // [手順] - 止まったまま、止まる理由が送出上限に変わっても、間隔が変わらないことを確認する。
     mock_suppressed = 0;
     mock_limit_stalled = 0;
     int sup_open =
@@ -1176,16 +1178,16 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_queries_with_backoff_and_res
     EXPECT_EQ(5, sent_before_cap);                    // [確認_正常系] - 40, 80, 160 [ms] 後に計 5 回送出すること。
     EXPECT_EQ(5, sent_cap_before);                    // [確認_正常系] - 上限 200 [ms] 未満では 6 回目を送出しないこと。
     EXPECT_EQ(6, sent_cap);                           // [確認_正常系] - 上限 200 [ms] 後に 6 回目を送出すること。
-    EXPECT_EQ(1, sup_suppress_only);  // [確認_正常系] - 抑制の要求だけでも抑制を返すこと。
-    EXPECT_EQ(6, sent_suppress_only); // [確認_正常系] - 抑制の要求だけでは問い合わせを送出しないこと。
-    // [確認_正常系] - 送出上限停止が解けた後は間隔が 10 [ms] に戻ること。
-    EXPECT_EQ(10, flow_test_timespan_to_ms(wait_after_suppress_reset));
-    EXPECT_EQ(7, sent_after_suppress_reset); // [確認_正常系] - 再停止の 10 [ms] 後に 7 回目を送出すること。
-    EXPECT_EQ(0, sup_open);                  // [確認_正常系] - 停止解除時は 0 を返すこと。
+    EXPECT_EQ(1, sup_suppress_only);                  // [確認_正常系] - 抑制の要求だけでも抑制を返すこと。
+    EXPECT_EQ(7, sent_suppress_only); // [確認_正常系] - 抑制の要求だけでも、200 [ms] 後に 7 回目を送出すること。
+    // [確認_正常系] - 止まる理由が変わっても間隔を戻さず、確認し直すまでの上限 50 [ms] を返すこと。
+    EXPECT_EQ(50, flow_test_timespan_to_ms(wait_after_switch));
+    EXPECT_EQ(8, sent_after_switch); // [確認_正常系] - 7 回目の 200 [ms] 後に 8 回目を送出すること。
+    EXPECT_EQ(0, sup_open);          // [確認_正常系] - 停止解除時は 0 を返すこと。
     // [確認_正常系] - broadcast でも再停止時は 10 [ms] に戻ること。
     EXPECT_EQ(10, flow_test_timespan_to_ms(wait_broadcast));
-    EXPECT_EQ(8, sent_broadcast);       // [確認_正常系] - broadcast でも 10 [ms] 後に問い合わせを送出すること。
-    EXPECT_EQ(8U, built_counts.size()); // [確認_正常系] - 受信者 1 個の問い合わせを 8 回組み立てること。
+    EXPECT_EQ(9, sent_broadcast);       // [確認_正常系] - broadcast でも 10 [ms] 後に問い合わせを送出すること。
+    EXPECT_EQ(9U, built_counts.size()); // [確認_正常系] - 受信者 1 個の問い合わせを 9 回組み立てること。
 }
 // [サブ手順参照 名前=potrFlowControlBufferTest.TearDown]
 

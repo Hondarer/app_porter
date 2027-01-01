@@ -368,6 +368,48 @@ TEST_F(potrFlowControlWindowTest, notice_carries_received_numbers_and_skipped_ma
 }
 // [サブ手順参照 名前=potrFlowControlWindowTest.TearDown]
 
+// 容量を設定した受信側が、コールバックから復帰していないデータがある間だけ、処理待ちの印を付けることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-022; uuid=2afb0842-3057-414d-a6a8-91085ef935e3
+// [サブ手順参照 名前=potrFlowControlWindowTest.SetUp]
+TEST_F(potrFlowControlWindowTest, notice_marks_pending_data_until_callback_returns)
+{
+    // Arrange
+    ctx.flow_control_config.capacity = 10000U; // [状態] - 容量を 10000 とする。
+    // [状態確認] - 受信側の資源を生成できること。
+    ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    tell_window_size(256U);
+    received(10U, 0);
+    // [状態確認] - 100 バイトのデータが容量に収まること。
+    ASSERT_EQ(POTR_OK, admit(100U));
+    received(11U);
+    uint8_t payload[POTR_FLOW_CONTROL_QUERY_PAYLOAD_SIZE] = {(uint8_t)POTR_FLOW_CONTROL_STATE_QUERY};
+    potr_packet query = {};
+    query.flags = POTR_FLAG_FLOW_CONTROL;
+    query.session_id = kPeerSessionId;
+    query.session_tv_sec = peer_ts.tv_sec;
+    query.session_tv_nsec = peer_ts.tv_nsec;
+    query.seq_num = 11U;
+    query.ack_num = 256U;
+    query.payload = payload;
+    query.payload_size = sizeof(payload); // [状態] - 相手からの問い合わせを用意する。
+    notices.clear(); // [状態] - 100 バイトのデータが 1 個、コールバックから復帰していない状態にする。
+
+    // Pre-Assert
+
+    // Act
+    potr_internal_flow_control_on_packet(&ctx, NULL, &query); // [手順] - データがある間に、問い合わせを受ける。
+    potr_internal_flow_control_release(&ctx, POTR_PEER_NA, 100U);
+    // [手順] - コールバックから復帰した後に、問い合わせを受ける。
+    potr_internal_flow_control_on_packet(&ctx, NULL, &query);
+
+    // Assert
+    ASSERT_EQ(2U, notices.size()); // [確認_正常系] - 応答を 2 回送出すること。
+    // [確認_正常系] - データがある間の応答に、処理待ちの印だけが載ること。
+    EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_PENDING, notices[0].reasons);
+    EXPECT_EQ(0U, notices[1].reasons); // [確認_正常系] - 復帰した後の応答に、印がないこと。
+}
+// [サブ手順参照 名前=potrFlowControlWindowTest.TearDown]
+
 // 番号を変えずに途中を飛ばした印だけが付いた場合も、次の契機で知らせ直すことの確認
 // potr-req: id=POTR-DELIVERY-FUNC-048; uuid=e18fa287-858a-4a8c-bb0d-5c178bdc8c4e
 // [サブ手順参照 名前=potrFlowControlWindowTest.SetUp]

@@ -80,11 +80,13 @@ typedef struct potr_internal_receiver
     int flow_silent; /**< 送出上限に達した後、何も届かずに有効期限が経過し、送出上限を破棄したか (1: 破棄した)。何か届くと 0 に戻します。 */
     potr_internal_flow_stall_kind
         flow_last_stall; /**< 前回の判定時点の状態 (止める状態か、積算を据え置くか)。除外中も活動中なら記録します。callback_mutex で保護。 */
+    int flow_last_other_idle; /**< 前回の判定時点で、ほかの受信者の 1 台以上が手待ちだったか (1: 手待ちだった)。multicast と broadcast だけで使います。callback_mutex で保護。 */
     int flow_unexclude_pending; /**< 除外を解く条件を満たし始めた時刻を記録中か (1: 記録中)。 */
     uint8_t
         flow_request_reasons; /**< 最後に受理した抑制の要求の理由 (POTR_FLOW_CONTROL_REASON_*)。要求なしでは 0。callback_mutex で保護。 */
     uint8_t _pad[3];        /**< パディング (payload_limit を 4 [byte] 境界に揃える)。 */
     uint32_t payload_limit; /**< この受信者が知らせた「自局の上限」[byte]。0 は不明。callback_mutex で保護。 */
+    int _pad_payload_limit; /**< パディング (構造体を 8 [byte] 境界に揃える)。 */
 } potr_internal_receiver;
 
 /** 片方向 UDP の送信者が、再送の要求 (NACK) に応えるために調べる、求めた受信者の状態です。 */
@@ -189,8 +191,11 @@ extern "C"
  *  (next_seq が送出上限以上である) ことです。通番は循環を考慮した差で比較します。\n
  *  unicast では、「止める状態」の受信者が 1 台でもあれば抑制します。\n
  *  multicast と broadcast では、除外していない受信者のうち 1 台でも「止める状態」であれば抑制します。
- *  受信者ごとに、その受信者が止める状態で送信者が送出を止めていた時間を積算し、止めていない間は経過時間だけ
- *  減算します (0 を下回らない)。経過区間には前回の判定時点の停止状態を使います。
+ *  受信者ごとに、その受信者が止める状態で送信者が送出を止めていて、待つ対象のほかの受信者の 1 台以上が
+ *  手待ちである時間を積算し、それ以外の間は経過時間だけ減算します (0 を下回らない)。経過区間には前回の
+ *  判定時点の状態を使います。手待ちとは、送ったデータをすべて受け取り、処理待ちのデータがなく、有効な
+ *  要求もない状態です。ほかの受信者も受け取りか処理の途中なら、その受信者だけのために止まっているとは
+ *  言えないためです。\n
  *  前回の止める状態の数 (活動中の除外受信者を含む) が除外上限を超える区間は、全員の積算を経過時間だけ減算します。
  *  有効な要求の理由が通信記録だけの受信者は、送出を止める判定には使いますが、送出上限に達していても積算を据え置き、
  *  この数に含めず、除外もしません (flow_stall_classify())。
@@ -222,20 +227,25 @@ extern "C"
                                                uint32_t *allowance_out);
 
     /**
-     *  @brief          multicast と broadcast の送信者が、送信を止めている受信者を、送出上限が手前のものから順に返します。
+     *  @brief          multicast と broadcast の送信者が、問い合わせに載せる受信者を返します。
      *
-     *  除外していない受信者のうち、送出上限に達している受信者が対象です。
+     *  除外していない受信者を、次の順に選びます。\n
+     *  1. 送出上限に達している受信者を、送出上限が手前のものから順に。\n
+     *  2. 手待ち (potr_internal_receiver_flow_suppressed()) か分からない活動中の受信者を、知らせた番号が先にあるものから順に。
+     *     番号を知らせていない受信者は最後です。有効な要求がある受信者は、手待ちでないと分かるため含めません。\n
+     *  1 の受信者が多い場合も、capacity が 2 以上なら、2 の受信者のために 1 個分を空けます。
      *
      *  @param[in,out]  ctx         送信者。NULL は許可しません。
+     *  @param[in]      now         単調増加時刻。
      *  @param[in]      next_seq    次に割り当てる DATA の通番。
      *  @param[out]     list        受信者のセッション識別子の格納先 (service_id は設定しません)。NULL は許可しません。
      *  @param[in]      capacity    list に格納できる数。POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX を超える分は使いません。
-     *  @return         格納した数。送信を止めている受信者がない場合と、引数が NULL の場合は 0。
+     *  @return         格納した数。該当する受信者がない場合と、引数が NULL の場合は 0。
      *                  数を返す値関数のため結果コードの対象外です。
      *  @note           callback_mutex を内部で取得します。所有権は移動しません。
      */
-    size_t potr_internal_receiver_stalled_list(potr_context *ctx, uint32_t next_seq,
-                                               potr_internal_packet_session_hdr *list, size_t capacity);
+    size_t potr_internal_receiver_query_list(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
+                                             potr_internal_packet_session_hdr *list, size_t capacity);
 
     /**
      *  @brief          再送を求めた受信者の状態を返します。

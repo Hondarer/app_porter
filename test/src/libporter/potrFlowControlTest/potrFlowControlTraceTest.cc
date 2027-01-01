@@ -36,6 +36,7 @@ const uint8_t kCapacity = (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY;
 const uint8_t kTrace = (uint8_t)POTR_FLOW_CONTROL_REASON_TRACE;
 const uint8_t kNoSendLimit = (uint8_t)POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT;
 const uint8_t kBoth = (uint8_t)(POTR_FLOW_CONTROL_REASON_CAPACITY | POTR_FLOW_CONTROL_REASON_TRACE);
+const uint8_t kPending = (uint8_t)POTR_FLOW_CONTROL_REASON_PENDING;
 const uint8_t kTraceWithoutLimit = (uint8_t)(POTR_FLOW_CONTROL_REASON_TRACE | POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT);
 const uint32_t kSenderSessionId = 1U; // 採用している送信者のセッション識別子
 const uint32_t kOwnSessionId = 0x77U; // 受信者自身のセッション識別子
@@ -259,22 +260,23 @@ TEST_F(potrFlowControlTraceTest, reason_changes_are_sent_once_and_resume_only_wh
     std::vector<sent_packet> trace_on_last = take_sent(); // [手順] - 要求中に、記録による抑制を加える。
     // Assert
     EXPECT_EQ(POTR_OK, ret_admit); // [確認_正常系] - 容量の範囲の DATA を受け入れること。
+    // 占有量が 0 でない間は、どの送出にも処理待ちの印が加わる。
     // [確認_正常系] - 記録だけを理由に、送出上限 19 (10 + 800 ÷ 100 + 1) を載せて 1 回要求すること。
     EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 19U, kTrace)}, trace_on);
     // [確認_正常系] - 容量が加わると、占有量から求めた許可数 0 の送出上限と、両方の理由で 1 回要求すること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kBoth)}, capacity_on);
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kBoth | kPending)}, capacity_on);
     // [確認_正常系] - 容量だけが解けると、解除ではなく、記録だけの要求を 1 回送ること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 14U, kTrace)}, capacity_off);
-    // [確認_正常系] - 最後の理由が解けると、理由のない解除を 1 回送ること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kResume, 14U, 0U)}, trace_off);
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 14U, kTrace | kPending)}, capacity_off);
+    // [確認_正常系] - 最後の理由が解けると、処理待ちの印だけを載せた解除を 1 回送ること。
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kResume, 14U, kPending)}, trace_off);
     // [確認_正常系] - 記録だけが解けると、容量だけの要求を 1 回送ること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kCapacity)}, trace_off_first);
-    // [確認_正常系] - 最後に容量が解けると、理由のない解除を 1 回送ること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kResume, 14U, 0U)}, capacity_off_last);
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kCapacity | kPending)}, trace_off_first);
+    // [確認_正常系] - 最後に容量が解けると、処理待ちの印だけを載せた解除を 1 回送ること。
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kResume, 14U, kPending)}, capacity_off_last);
     // [確認_正常系] - 記録による抑制がない間は、容量だけを理由に 1 回要求すること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kCapacity)}, capacity_on_first);
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kCapacity | kPending)}, capacity_on_first);
     // [確認_正常系] - 容量の要求中に記録が加わると、次の再送を待たずに、両方の理由で 1 回要求すること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kBoth)}, trace_on_last);
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 10U, kBoth | kPending)}, trace_on_last);
 }
 // [サブ手順参照 名前=potrFlowControlTraceTest.TearDown]
 
@@ -352,10 +354,10 @@ TEST_F(potrFlowControlTraceTest, unknown_sequence_uses_no_send_limit_mark)
     EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 0U, kTraceWithoutLimit)}, trace_on);
     // [確認_正常系] - 送出上限を運ばない印だけを立て、送出上限の欄を 0 にして解除すること。
     EXPECT_EQ(std::vector<sent_packet>{Sent(kResume, 0U, kNoSendLimit)}, trace_off);
-    // [確認_正常系] - 容量を理由に含む要求では、印を立てずに両方の理由を載せること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 0U, kBoth)}, with_capacity);
-    // [確認_正常系] - 最初の通知が、送出上限 1 と両方の理由を載せた要求であること。
-    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 1U, kBoth)}, first_notice);
+    // [確認_正常系] - 容量を理由に含む要求では、送出上限を運ばない印を立てずに、両方の理由と処理待ちの印を載せること。
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 0U, kBoth | kPending)}, with_capacity);
+    // [確認_正常系] - 最初の通知が、送出上限 1、両方の理由、処理待ちの印を載せた要求であること。
+    EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 1U, kBoth | kPending)}, first_notice);
 }
 // [サブ手順参照 名前=potrFlowControlTraceTest.TearDown]
 
@@ -539,7 +541,7 @@ TEST_F(potrFlowControlTraceTest, multicast_receiver_without_limit_sends_only_tra
     EXPECT_EQ(0, attached_before_recording); // [確認_正常系] - 受付を始めるまで、資源を受け取らないこと。
     EXPECT_EQ(1, attached);                  // [確認_正常系] - 受付を始めた後に、資源を受け取ること。
     EXPECT_TRUE(idle.empty());               // [確認_正常系] - 上限なし、最初の通知、問い合わせへの応答を送らないこと。
-    EXPECT_EQ(0, has_report_limit); // [確認_正常系] - 受信報告に載せる送出上限がないこと。
+    EXPECT_EQ(0, has_report_limit);          // [確認_正常系] - 受信報告に載せる送出上限がないこと。
     // [確認_正常系] - 送出上限を運ばない要求を送ること。
     EXPECT_EQ(std::vector<sent_packet>{Sent(kSuppress, 0U, kTraceWithoutLimit)}, trace_on);
     // [確認_正常系] - 記録が止まった時点で、送出上限を運ばない解除を送ること。

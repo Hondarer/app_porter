@@ -545,16 +545,28 @@ TEST(receiverReportTest, malformed_report_does_not_register)
 
 namespace
 {
-// 受信者の一覧へ、指定した状態の受信者を 1 件追加する。
+// 受信者の一覧へ、指定した状態の受信者を 1 件追加する。次の番号まで受け取り、処理も終えた状態にする。
 potr_internal_receiver *AddReceiver(potr_context *ctx, int active, uint64_t now_ms, uint64_t expire_ms)
 {
     auto *receiver = static_cast<potr_internal_receiver *>(std::calloc(1, sizeof(potr_internal_receiver)));
     receiver->active = active;
     receiver->last_report_at = active ? MonoMs(now_ms) : MonoMs(0);
     potr_internal_optional_monotonic_time_set(&receiver->flow_request_expires_at, MonoMs(expire_ms));
+    receiver->delivery.is_notified = 1;
+    receiver->delivery.confirmed_seq = ctx->send_window.next_seq;
     receiver->next = ctx->receivers;
     ctx->receivers = receiver;
     return receiver;
+}
+
+// すべての受信者を、next_seq の手前まで受け取り、処理も終えた状態にする。
+void FinishReceiving(potr_context *ctx, uint32_t next_seq)
+{
+    for (potr_internal_receiver *receiver = ctx->receivers; receiver != nullptr; receiver = receiver->next)
+    {
+        receiver->delivery.is_notified = 1;
+        receiver->delivery.confirmed_seq = next_seq;
+    }
 }
 
 // 次に割り当てる通番の DATA の送出を止めるかを判定する。範囲までの残りを使わないテストで呼ぶ。
@@ -1803,6 +1815,7 @@ TEST(receiverReportTest, flow_suppressed_excludes_at_grace_boundary_and_resumes)
     ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 150U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     // [状態確認] - AcceptFlowControl() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U));
+    FinishReceiving(&ctx, 100U); // [状態] - すべての受信者を、送ったデータの受け取りと処理を終えた状態にする。
     // [状態] - 受信者 1 が止める状態 (抑制要求 + 送出上限到達) である。
     // Pre-Assert
     // Act
@@ -2134,6 +2147,7 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
     ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 160U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     // [状態確認] - AcceptFlowControl() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U));
+    FinishReceiving(&ctx, 100U); // [状態] - すべての受信者を、送ったデータの受け取りと処理を終えた状態にする。
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(1100U), 100U, &tracked, &until_ms);
     potr_internal_receiver *r1 = FindReceiver(&ctx, 1U);
@@ -2231,6 +2245,7 @@ TEST(receiverReportTest, session_change_starts_with_zero_accum_and_not_excluded)
     ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 3U, 1U, 160U)); // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     // [状態確認] - AcceptFlowControl() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U));
+    FinishReceiving(&ctx, 100U); // [状態] - すべての受信者を、送ったデータの受け取りと処理を終えた状態にする。
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(1100U), 100U, &tracked, &until_ms);
     // [状態] - セッション 1 が除外された状態にする。
@@ -2447,6 +2462,7 @@ TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit
         AddReceiver(&ctx, 1, 1000U, 0U);
         size_t tracked = 0U;
         potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
+        FinishReceiving(&ctx, 100U); // [状態] - すべての受信者を、送ったデータの受け取りと処理を終えた状態にする。
         (void)JudgeSuppressed(&ctx, MonoMs(1000U), 100U, &tracked, &until_ms);
         (void)JudgeSuppressed(&ctx, MonoMs(1200U), 100U, &tracked, &until_ms);
         actual_accum[i] = slow->flow_stall_accum;

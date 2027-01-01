@@ -197,14 +197,14 @@ static_assert(POTR_IDENTITY_UTC_NSEC_OFF == 8U && POTR_IDENTITY_ID_OFF == 16U &&
 /** 送信側が解釈する理由のビットの全体。ほかのビットを立てたパケットは破棄する。 */
 #define POTR_FLOW_CONTROL_REASON_MASK \
     (POTR_FLOW_CONTROL_REASON_CAPACITY | POTR_FLOW_CONTROL_REASON_TRACE | POTR_FLOW_CONTROL_REASON_SKIPPED | \
-     POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT)
+     POTR_FLOW_CONTROL_REASON_PENDING | POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT)
 
 static_assert(POTR_FLOW_CTRL_OFF_LIMIT == POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE - 4U &&
                   POTR_FLOW_CTRL_OFF_REASONS == POTR_FLOW_CTRL_OFF_LIMIT + 4U &&
                   POTR_FLOW_CONTROL_PAYLOAD_SIZE == POTR_FLOW_CTRL_OFF_REASONS + 1U,
               "porter: flow control reasons must follow the 4-byte send limit");
 static_assert(POTR_FLOW_CONTROL_REASON_MASK == POTR_FLOW_CONTROL_REASON_CAPACITY + POTR_FLOW_CONTROL_REASON_TRACE +
-                                                   POTR_FLOW_CONTROL_REASON_SKIPPED +
+                                                   POTR_FLOW_CONTROL_REASON_SKIPPED + POTR_FLOW_CONTROL_REASON_PENDING +
                                                    POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT &&
                   POTR_FLOW_CONTROL_REASON_MASK <= UINT8_MAX,
               "porter: flow control reason bits must fit in 1 byte and must not overlap");
@@ -304,13 +304,14 @@ static inline int session_ts_compare(const cplat_utc_time *left, const cplat_utc
  *  - 抑制の要求で、容量と「送出上限を運ばない」印の両方が立っている。容量を使う受信側は、必ず送出上限を使うためである。
  *  - 解除に、抑制の理由が残っている。
  *  - 「送出上限を運ばない」印が立っているのに、送出上限の欄が 0 でない。
- *  - 「送出上限を運ばない」印と「途中のデータを利用者へ渡せなかった」印の両方が立っている。送出上限を載せない通知は、番号も載せないためである。
+ *  - 「送出上限を運ばない」印と、「途中のデータを利用者へ渡せなかった」印または「処理待ちのデータがある」印の両方が立っている。送出上限を載せない通知は、番号も載せないためである。
  */
 static inline int flow_control_reasons_valid(potr_flow_control_state state, uint32_t send_limit, uint8_t reasons)
 {
     const int has_capacity = (reasons & POTR_FLOW_CONTROL_REASON_CAPACITY) != 0U;
     const int has_trace = (reasons & POTR_FLOW_CONTROL_REASON_TRACE) != 0U;
     const int has_skipped = (reasons & POTR_FLOW_CONTROL_REASON_SKIPPED) != 0U;
+    const int has_pending = (reasons & POTR_FLOW_CONTROL_REASON_PENDING) != 0U;
     const int has_no_send_limit = (reasons & POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT) != 0U;
 
     if (((uint32_t)reasons & ~(uint32_t)POTR_FLOW_CONTROL_REASON_MASK) != 0U)
@@ -318,7 +319,7 @@ static inline int flow_control_reasons_valid(potr_flow_control_state state, uint
         return 0;
     }
 
-    if (has_no_send_limit && (send_limit != 0U || has_skipped))
+    if (has_no_send_limit && (send_limit != 0U || has_skipped || has_pending))
     {
         return 0;
     }
@@ -490,7 +491,7 @@ static inline int flow_control_is_well_formed(potr_type type, const potr_packet 
     if (is_tcp_type(type))
     {
         return state != POTR_FLOW_CONTROL_STATE_QUERY && packet->seq_num == 0U && packet->ack_num == 0U &&
-               (reasons & POTR_FLOW_CONTROL_REASON_SKIPPED) == 0U;
+               (reasons & (POTR_FLOW_CONTROL_REASON_SKIPPED | POTR_FLOW_CONTROL_REASON_PENDING)) == 0U;
     }
 
     if (state == POTR_FLOW_CONTROL_STATE_UNLIMITED)

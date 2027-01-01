@@ -32,6 +32,8 @@ potr_internal_receive_notice potr_internal_receive_notice_from_packet(const potr
     notice.received_next = packet->seq_num;
     notice.received_first = packet->ack_num;
     notice.is_skipped = (reasons & POTR_FLOW_CONTROL_REASON_SKIPPED) != 0U;
+    notice.has_pending = (reasons & POTR_FLOW_CONTROL_REASON_PENDING) != 0U;
+    notice._pad = 0;
 
     return notice;
 }
@@ -312,6 +314,7 @@ static void adopt_notice(potr_internal_delivery *delivery, const potr_internal_r
     delivery->session_tv_nsec = notice->session_tv_nsec;
     delivery->session_id = notice->session_id;
     delivery->received_first = notice->received_first;
+    delivery->has_pending = notice->has_pending;
 
     if ((int32_t)(notice->received_next - delivery->confirmed_seq) > 0)
     {

@@ -67,7 +67,7 @@ extern "C"
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_requester_state")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_get_close_status")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_unconfirmed_list")
-    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_stalled_list")
+    #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_receiver_query_list")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_resend_record")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_window_send_record_resend")
     #pragma comment(linker, "/INCLUDE:_mock_impl_potr_internal_packet_build_flow_control_query")
@@ -1041,8 +1041,9 @@ class Mock_porter
                  cplat_monotonic_time sent_at));
     MOCK_METHOD(const potr_internal_response_record *, potr_internal_window_send_resend_record,
                 (const potr_internal_window *win, uint32_t seq_num));
-    MOCK_METHOD(size_t, potr_internal_receiver_stalled_list,
-                (potr_context * ctx, uint32_t next_seq, potr_internal_packet_session_hdr *list, size_t capacity));
+    MOCK_METHOD(size_t, potr_internal_receiver_query_list,
+                (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq,
+                 potr_internal_packet_session_hdr *list, size_t capacity));
     MOCK_METHOD(size_t, potr_internal_receiver_unconfirmed_list,
                 (potr_context * ctx, cplat_monotonic_time now, uint32_t next_seq, size_t *position,
                  potr_internal_packet_session_hdr *list, size_t capacity));

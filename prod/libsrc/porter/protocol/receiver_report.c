@@ -86,6 +86,11 @@ static potr_internal_receiver *find_receiver(const potr_context *ctx, const potr
 static int is_close_target(const potr_internal_receiver *receiver);
 static int is_all_confirmed(const potr_internal_receiver *receiver, uint32_t next_seq);
 static void fill_session(const potr_internal_receiver *receiver, potr_internal_packet_session_hdr *session);
+static int is_at_send_limit(const potr_internal_receiver *receiver, uint32_t next_seq);
+static int is_idle_receiver(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq);
+static int is_idle_unknown(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq);
+static size_t insert_query_target(potr_internal_packet_session_hdr *list, uint32_t *keys, size_t first, size_t count,
+                                  size_t capacity, const potr_internal_receiver *receiver, uint32_t key);
 static potr_internal_flow_stall_kind excluded_receiver_stall_kind(const potr_internal_receiver *receiver,
                                                                   cplat_monotonic_time now, uint32_t next_seq);
 static potr_internal_send_limit_state
@@ -636,12 +641,15 @@ int potr_internal_receiver_flow_suppressed(potr_context *ctx, cplat_monotonic_ti
 
 /* Doxygen コメントは、宣言に記載 */
 
-size_t potr_internal_receiver_stalled_list(potr_context *ctx, uint32_t next_seq, potr_internal_packet_session_hdr *list,
-                                           size_t capacity)
+size_t potr_internal_receiver_query_list(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
+                                         potr_internal_packet_session_hdr *list, size_t capacity)
 {
-    int32_t remaining_list[POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX]; /* list と同じ順の、送出上限までの残り (0 以下)。 */
+    uint32_t keys[POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX]; /* list と同じ順の、並べ替えの値。小さいほど前に置く。 */
     const potr_internal_receiver *receiver;
+    size_t stalled_capacity;
     size_t count = 0U;
+    size_t first;
+    int has_unknown = 0;
 
     if (ctx == NULL || list == NULL || !is_shared_destination_sender(ctx->service.type, ctx->role))
     {
@@ -655,37 +663,37 @@ size_t potr_internal_receiver_stalled_list(potr_context *ctx, uint32_t next_seq,
 
     cplat_local_lock_lock(ctx->callback_mutex, cplat_timespan_infinity());
 
+    for (receiver = ctx->receivers; receiver != NULL && has_unknown == 0; receiver = receiver->next)
+    {
+        has_unknown = is_idle_unknown(receiver, now, next_seq);
+    }
+
+    /* 止めている受信者が多くても、手待ちの受信者がいるかを確かめられるように、1 個分を空ける。 */
+    stalled_capacity = (has_unknown != 0 && capacity > 1U) ? capacity - 1U : capacity;
+
+    /* 止めている受信者を、送出上限が手前のものから順に載せる。 */
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
-        const int32_t remaining = (int32_t)((uint32_t)(receiver->flow_send_limit & 0xFFFFFFFFU) - next_seq);
-        size_t position = count;
-
-        if (receiver->flow_excluded != 0 || receiver->flow_send_limit == 0U || remaining > 0)
+        if (receiver->flow_excluded == 0 && is_at_send_limit(receiver, next_seq))
         {
-            continue;
-        }
+            const uint32_t over = next_seq - (uint32_t)(receiver->flow_send_limit & 0xFFFFFFFFU);
 
-        /* 送出上限が手前のものから順に並べ、入りきらない分は後ろから捨てる。 */
-        while (position > 0U && remaining < remaining_list[position - 1U])
+            count = insert_query_target(list, keys, 0U, count, stalled_capacity, receiver, UINT32_MAX - over);
+        }
+    }
+
+    first = count;
+
+    /* 続けて、手待ちか分からない受信者を、知らせた番号が先にあるものから順に載せる。 */
+    for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
+    {
+        if (is_idle_unknown(receiver, now, next_seq))
         {
-            position--;
-        }
+            const uint32_t key =
+                (receiver->delivery.is_notified != 0) ? next_seq - receiver->delivery.confirmed_seq : UINT32_MAX;
 
-        if (position >= capacity)
-        {
-            continue;
+            count = insert_query_target(list, keys, first, count, capacity, receiver, key);
         }
-
-        if (count < capacity)
-        {
-            count++;
-        }
-
-        memmove(&list[position + 1U], &list[position], (count - position - 1U) * sizeof(list[0]));
-        memmove(&remaining_list[position + 1U], &remaining_list[position],
-                (count - position - 1U) * sizeof(remaining_list[0]));
-        fill_session(receiver, &list[position]);
-        remaining_list[position] = remaining;
     }
 
     cplat_local_lock_unlock(ctx->callback_mutex);
@@ -1033,6 +1041,67 @@ static potr_internal_flow_stall_kind receiver_stall_kind(const potr_internal_rec
     return flow_stall_classify(request_valid || limit_reached, request_valid, receiver->flow_request_reasons);
 }
 
+/* 受信者の送出上限に達しているかを返す。callback_mutex を保持して呼ぶ。 */
+static int is_at_send_limit(const potr_internal_receiver *receiver, uint32_t next_seq)
+{
+    return receiver->flow_send_limit != 0U &&
+           (int32_t)((uint32_t)(receiver->flow_send_limit & 0xFFFFFFFFU) - next_seq) <= 0;
+}
+
+/*
+ * 待つ対象の受信者が手待ちか (送ったデータをすべて受け取り、処理も終えているか) を返す。
+ * 知らせを受けていない受信者は、手待ちとしない。callback_mutex を保持して呼ぶ。
+ */
+static int is_idle_receiver(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq)
+{
+    return receiver->active != 0 && receiver->flow_excluded == 0 && receiver->delivery.is_notified != 0 &&
+           receiver->delivery.has_pending == 0 && receiver->delivery.confirmed_seq == next_seq &&
+           !optional_monotonic_is_after(receiver->flow_request_expires_at, now);
+}
+
+/*
+ * 送信を止めていない、待つ対象の受信者で、手待ちかどうかを問い合わせる必要があるかを返す。
+ * callback_mutex を保持して呼ぶ。
+ */
+static int is_idle_unknown(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq)
+{
+    return receiver->active != 0 && receiver->flow_excluded == 0 && !is_at_send_limit(receiver, next_seq) &&
+           !optional_monotonic_is_after(receiver->flow_request_expires_at, now) &&
+           !is_idle_receiver(receiver, now, next_seq);
+}
+
+/*
+ * 問い合わせの宛先の並びの first 番目以降へ、key の小さい順になるように受信者を加え、加えた後の数を返す。
+ * key が同じなら先に加えたものを前に置き、capacity に入りきらない分は後ろから捨てる。
+ */
+static size_t insert_query_target(potr_internal_packet_session_hdr *list, uint32_t *keys, size_t first, size_t count,
+                                  size_t capacity, const potr_internal_receiver *receiver, uint32_t key)
+{
+    size_t position = count;
+
+    while (position > first && key < keys[position - 1U])
+    {
+        position--;
+    }
+
+    if (position >= capacity)
+    {
+        return count;
+    }
+
+    if (count < capacity)
+    {
+        count++;
+    }
+
+    memmove(&list[position + 1U], &list[position], (count - position - 1U) * sizeof(list[0]));
+    memmove(&keys[position + 1U], &keys[position], (count - position - 1U) * sizeof(keys[0]));
+    fill_session(receiver, &list[position]);
+    keys[position] = key;
+
+    return count;
+}
+
 /* 受信者の送出上限を上書きする。callback_mutex を保持して呼ぶ。 */
 static void apply_send_limit(potr_context *ctx, potr_internal_receiver *receiver, uint32_t send_limit,
                              cplat_monotonic_time now)
@@ -1112,9 +1181,7 @@ static potr_internal_flow_stall_kind excluded_receiver_stall_kind(const potr_int
         return POTR_FLOW_STALL_NONE;
     }
 
-    return receiver_stall_kind(receiver, now,
-                               receiver->flow_send_limit != 0U &&
-                                   (int32_t)((uint32_t)(receiver->flow_send_limit & 0xFFFFFFFFU) - next_seq) <= 0);
+    return receiver_stall_kind(receiver, now, is_at_send_limit(receiver, next_seq));
 }
 
 /*
@@ -1165,6 +1232,23 @@ judge_shared_receiver_limit(const potr_context *ctx, potr_internal_receiver *rec
     return limit_state;
 }
 
+/* multicast と broadcast で、手待ちの受信者の数を返す。callback_mutex を保持して呼ぶ。 */
+static size_t idle_receiver_count(const potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq)
+{
+    const potr_internal_receiver *receiver;
+    size_t count = 0U;
+
+    for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
+    {
+        if (is_idle_receiver(receiver, now, next_seq))
+        {
+            count++;
+        }
+    }
+
+    return count;
+}
+
 /*
  * multicast と broadcast の送信者について、積算、除外、除外の解除、および止める判定を行う。
  * callback_mutex を保持して呼ぶ。
@@ -1188,6 +1272,7 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
     size_t limit_reached_count = 0U;
     int prev_stalled = 0;
     uint32_t min_allowance = UINT32_MAX;
+    size_t idle_count;
     size_t previous_stopping_count = 0U;
     size_t current_stopping_count = 0U;
     int previous_all_slow;
@@ -1258,7 +1343,10 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
     previous_all_slow = previous_stopping_count > excluded_limit;
     current_all_slow = current_stopping_count > excluded_limit;
 
-    /* 第 1 走査: 除外の解除と、直前の区間の積算。全体が遅い区間は、1 個の受信者のための停止ではないため減算する。 */
+    /*
+     * 第 1 走査: 除外の解除と、直前の区間の積算。
+     * 全体が遅い区間と、手待ちの受信者がいなかった区間は、1 個の受信者のための停止ではないため減算する。
+     */
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
         if (receiver->flow_excluded)
@@ -1321,9 +1409,10 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
         /* 通信記録だけを理由とする要求で止まっていた区間は、加算も減算もしない。 */
         if (receiver->flow_last_stall != POTR_FLOW_STALL_HELD)
         {
-            receiver->flow_stall_accum = flow_stall_accum_update(
-                receiver->flow_stall_accum, elapsed,
-                !previous_all_slow && prev_stalled && receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED);
+            receiver->flow_stall_accum =
+                flow_stall_accum_update(receiver->flow_stall_accum, elapsed,
+                                        !previous_all_slow && prev_stalled && receiver->flow_last_other_idle != 0 &&
+                                            receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED);
         }
     }
 
@@ -1383,6 +1472,8 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
                    ctx->service.service_id, (unsigned)victim->session_id);
     }
 
+    idle_count = idle_receiver_count(ctx, now, next_seq);
+
     /* 第 3 走査: 積算の上限の丸め、止める状態の集計、追跡対象の集計、および次の判定時刻の算出。 */
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
@@ -1412,6 +1503,7 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
         valid = optional_monotonic_is_after(receiver->flow_request_expires_at, now);
         stopping = valid || limit_state == POTR_SEND_LIMIT_REACHED;
         receiver->flow_last_stall = receiver_stall_kind(receiver, now, limit_state == POTR_SEND_LIMIT_REACHED);
+        receiver->flow_last_other_idle = (idle_count > (is_idle_receiver(receiver, now, next_seq) ? 1U : 0U)) ? 1 : 0;
 
         if (limit_state == POTR_SEND_LIMIT_REACHED)
         {
@@ -1443,7 +1535,7 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
             }
 
             /* まだ除外できる余地がある場合は、積算が猶予時間に達しうる時刻より後まで待たないようにする。 */
-            if (!current_all_slow && excluded_count < excluded_limit &&
+            if (!current_all_slow && excluded_count < excluded_limit && receiver->flow_last_other_idle != 0 &&
                 receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED)
             {
                 cplat_timespan remaining = {0, 0};

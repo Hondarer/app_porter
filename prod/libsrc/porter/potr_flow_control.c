@@ -208,7 +208,7 @@ static potr_internal_optional_monotonic_time earlier_monotonic_time(potr_interna
 static cplat_monotonic_time later_monotonic_time(cplat_monotonic_time first, cplat_monotonic_time second);
 static void send_query_packet(potr_context *ctx, potr_internal_tx_session *session, const potr_packet *packet,
                               const cplat_ipv4_endpoint *dest);
-static void send_stalled_receiver_query(potr_context *ctx, uint32_t next_seq);
+static void send_receiver_progress_query(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq);
 static int query_timer_due_typed(potr_internal_optional_monotonic_time *next_at, cplat_timespan *interval,
                                  cplat_timespan max_interval, cplat_monotonic_time now);
 static potr_internal_optional_monotonic_time advance_query_timer(potr_context *ctx,
@@ -1841,7 +1841,8 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
                     cplat_atomic_store_i32(&ctx->flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
                 }
 
-                if (suppressed != 0 && ctx->flow_receiver_limit_stalled != 0)
+                if (suppressed != 0 &&
+                    (ctx->flow_receiver_limit_stalled != 0 || type_uses_shared_destination(ctx->service.type)))
                 {
                     until = earlier_monotonic_time(receiver_until, advance_query_timer(ctx, NULL, now, next_seq));
                 }
@@ -1926,7 +1927,8 @@ int potr_internal_flow_control_suppressed(potr_context *ctx, cplat_monotonic_tim
                 cplat_atomic_store_i32(&ctx->flow_request_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
             }
 
-            if (suppressed != 0 && ctx->flow_receiver_limit_stalled != 0)
+            if (suppressed != 0 &&
+                (ctx->flow_receiver_limit_stalled != 0 || type_uses_shared_destination(ctx->service.type)))
             {
                 until = earlier_monotonic_time(receiver_until, advance_query_timer(ctx, NULL, now, next_seq));
             }
@@ -2959,6 +2961,12 @@ static int send_state(potr_context *ctx, struct potr_internal_flow_control *fc, 
         if (account->is_skipped != 0)
         {
             reasons = (uint8_t)(reasons | POTR_FLOW_CONTROL_REASON_SKIPPED);
+        }
+
+        /* 占有量は容量を設定した場合だけ数える。容量のない受信側は、処理の遅れで相手を止めないため、印も付けない。 */
+        if (account->occupancy != 0U)
+        {
+            reasons = (uint8_t)(reasons | POTR_FLOW_CONTROL_REASON_PENDING);
         }
     }
 
@@ -4239,16 +4247,16 @@ static void send_query_packet(potr_context *ctx, potr_internal_tx_session *sessi
 }
 
 /*
- * multicast と broadcast の送信者が、送信を止めている受信者へ問い合わせる。
- * 1 パケットに収まらない受信者には、次の周期で問い合わせる。範囲の終わりが手前のものから選ぶため、
- * 応答した受信者から順に入れ替わる。
+ * multicast と broadcast の送信者が、送信を止めている受信者と、手待ちか分からない受信者へ問い合わせる。
+ * 1 パケットに収まらない受信者には、次の周期で問い合わせる。送信を止めている受信者は、範囲の終わりが
+ * 手前のものから選ぶため、応答した受信者から順に入れ替わる。
  */
-static void send_stalled_receiver_query(potr_context *ctx, uint32_t next_seq)
+static void send_receiver_progress_query(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq)
 {
     potr_internal_packet_session_hdr list[POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX];
     size_t count;
 
-    count = potr_internal_receiver_stalled_list(ctx, next_seq, list, potr_internal_flow_control_query_capacity(ctx));
+    count = potr_internal_receiver_query_list(ctx, now, next_seq, list, potr_internal_flow_control_query_capacity(ctx));
     potr_internal_flow_control_send_receiver_query(ctx, list, count);
 }
 
@@ -4340,7 +4348,7 @@ static potr_internal_optional_monotonic_time advance_query_timer(potr_context *c
     {
         if (type_uses_shared_destination(ctx->service.type))
         {
-            send_stalled_receiver_query(ctx, next_seq);
+            send_receiver_progress_query(ctx, now, next_seq);
         }
         else
         {

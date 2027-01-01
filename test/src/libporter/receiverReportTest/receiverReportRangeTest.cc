@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <ostream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace testing;
@@ -311,8 +312,9 @@ TEST_P(receiverReportStallShareTest, receiver_is_excluded_only_over_half)
     ctx->flow_control_config.excluded_receiver_count = 1U;
     ctx->flow_control_config.excluded_receiver_percent = 10U;
     potr_internal_receiver *slow = addReceiver(1U, 1000U);
-    addReceiver(2U, 1000U);
-    addReceiver(3U, 1000U); // [状態] - 猶予時間が 200 ミリ秒で、受信者が 3 個の送信者を用意する。
+    confirm(addReceiver(2U, 1000U), 100U);
+    confirm(addReceiver(3U, 1000U), 100U);
+    // [状態] - 猶予時間が 200 ミリ秒で、ほかの 2 個が手待ちの、受信者が 3 個の送信者を用意する。
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until = potr_internal_optional_monotonic_time_none();
     uint32_t allowance = 0U;
@@ -349,6 +351,207 @@ TEST_P(receiverReportStallShareTest, receiver_is_excluded_only_over_half)
 }
 // [サブ手順参照 名前=receiverReportRangeTest.TearDown 回数=PARAM]
 
+namespace
+{
+
+/** 手待ちかどうかを確かめる受信者の状態です。 */
+enum class OtherState
+{
+    IDLE,       /**< すべて受け取り、処理も終えている。 */
+    BEHIND,     /**< 最後の 1 個を受け取っていない。 */
+    PENDING,    /**< すべて受け取ったが、処理待ちのデータがある。 */
+    REQUESTING, /**< すべて受け取ったが、止めるよう求めている。 */
+    UNKNOWN,    /**< 番号を知らせていない。 */
+    EXCLUDED,   /**< 待つのをやめている。 */
+    INACTIVE,   /**< 活動していない。 */
+    ABSENT      /**< ほかの受信者がいない。 */
+};
+
+/** 送信を止めている受信者と、ほかの受信者の状態、および積算の期待値の組です。 */
+struct IdleParam
+{
+    const char *name;
+    OtherState other_state; /**< ほかの受信者の状態。 */
+    int is_at_limit;        /**< 止めている受信者が、範囲の終わりに達しているか。 */
+    int expected_ms;        /**< 100 ミリ秒の積算が、30 ミリ秒止まった後になる値。 */
+    uint8_t reasons;        /**< 止めている受信者の有効な要求の理由。0 は要求なし。 */
+    uint8_t is_self_idle;   /**< 止めている受信者自身が、すべて受け取り、処理も終えているか。 */
+    uint8_t _pad[2];
+};
+
+void PrintTo(const IdleParam &, std::ostream *);
+void PrintTo(const IdleParam &p, std::ostream *os)
+{
+    *os << p.name;
+}
+
+} // namespace
+
+class receiverReportIdleTest : public receiverReportRangeTest,
+                               public WithParamInterface<std::tuple<potr_type, uint32_t, IdleParam>>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    Cases, receiverReportIdleTest,
+    Combine(Values(POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST), Values(5000U, 0U),
+            Values(IdleParam{"limit_other_idle", OtherState::IDLE, 1, 130, 0U, 0U, {}},
+                   IdleParam{"limit_other_one_behind", OtherState::BEHIND, 1, 70, 0U, 0U, {}},
+                   IdleParam{"limit_other_pending", OtherState::PENDING, 1, 70, 0U, 0U, {}},
+                   IdleParam{"limit_other_requesting", OtherState::REQUESTING, 1, 70, 0U, 0U, {}},
+                   IdleParam{"limit_other_unknown", OtherState::UNKNOWN, 1, 70, 0U, 0U, {}},
+                   IdleParam{"limit_other_excluded", OtherState::EXCLUDED, 1, 70, 0U, 0U, {}},
+                   IdleParam{"limit_other_inactive", OtherState::INACTIVE, 1, 70, 0U, 0U, {}},
+                   IdleParam{"limit_no_other", OtherState::ABSENT, 1, 70, 0U, 0U, {}},
+                   IdleParam{"limit_only_self_idle", OtherState::PENDING, 1, 70, 0U, 1U, {}},
+                   IdleParam{"request_other_idle", OtherState::IDLE, 0, 130, POTR_FLOW_CONTROL_REASON_CAPACITY, 0U, {}},
+                   IdleParam{
+                       "request_other_pending", OtherState::PENDING, 0, 70, POTR_FLOW_CONTROL_REASON_CAPACITY, 0U, {}},
+                   IdleParam{"request_no_other", OtherState::ABSENT, 0, 70, POTR_FLOW_CONTROL_REASON_CAPACITY, 0U, {}},
+                   IdleParam{"trace_other_idle", OtherState::IDLE, 1, 100, POTR_FLOW_CONTROL_REASON_TRACE, 0U, {}})),
+    [](const TestParamInfo<std::tuple<potr_type, uint32_t, IdleParam>> &param_info)
+    {
+        return std::string((std::get<0>(param_info.param) == POTR_TYPE_MULTICAST) ? "multicast_" : "broadcast_") +
+               ((std::get<1>(param_info.param) == 0U) ? "across_wraparound_" : "") + std::get<2>(param_info.param).name;
+    });
+
+// 送信を止めている受信者の積算が、待つ対象のほかの受信者の 1 個以上が手待ちの間だけ増え、それ以外の間は減ることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-022; uuid=2afb0842-3057-414d-a6a8-91085ef935e3
+TEST_P(receiverReportIdleTest, stall_is_counted_only_while_another_receiver_is_idle)
+{
+    // Arrange
+    // [サブ手順参照 名前=receiverReportRangeTest.SetUp 回数=PARAM]
+    const uint32_t next_seq = std::get<1>(GetParam());
+    const IdleParam &param = std::get<2>(GetParam());
+    size_t tracked = 0U;
+    potr_internal_optional_monotonic_time until = potr_internal_optional_monotonic_time_none();
+    uint32_t allowance = 0U;
+    cplat_timespan expected = {0, static_cast<int64_t>(param.expected_ms) * 1000000};
+    int compared = 99;
+
+    ctx->service.type = std::get<0>(GetParam());
+    ctx->flow_control_config.grace = cplat_timespan{0, 200000000};
+    ctx->flow_control_config.excluded_receiver_count = 2U;
+    if (param.other_state != OtherState::ABSENT)
+    {
+        for (uint32_t session_id = 3U; session_id <= 5U; session_id++)
+        {
+            confirm(addReceiver(session_id, next_seq + 300U), next_seq - 100U);
+        }
+        potr_internal_receiver *other = addReceiver(2U, next_seq + 300U);
+        confirm(other, (param.other_state == OtherState::BEHIND) ? next_seq - 1U : next_seq);
+        other->delivery.has_pending = (param.other_state == OtherState::PENDING) ? 1 : 0;
+        other->delivery.is_notified = (param.other_state == OtherState::UNKNOWN) ? 0 : 1;
+        other->flow_excluded = (param.other_state == OtherState::EXCLUDED) ? 1 : 0;
+        other->active = (param.other_state == OtherState::INACTIVE) ? 0 : 1;
+        if (param.other_state == OtherState::REQUESTING)
+        {
+            other->flow_request_reasons = POTR_FLOW_CONTROL_REASON_CAPACITY;
+            potr_internal_optional_monotonic_time_set(&other->flow_request_expires_at, monotonicMs(5000));
+        }
+    }
+    potr_internal_receiver *stalled = addReceiver(1U, next_seq + ((param.is_at_limit != 0) ? 0U : 50U));
+    confirm(stalled, (param.is_self_idle != 0U) ? next_seq : next_seq - 50U);
+    stalled->delivery.has_pending = (param.is_self_idle != 0U) ? 0 : 1;
+    stalled->flow_stall_accum = cplat_timespan{0, 100000000};
+    if (param.reasons != 0U)
+    {
+        stalled->flow_request_reasons = param.reasons;
+        potr_internal_optional_monotonic_time_set(&stalled->flow_request_expires_at, monotonicMs(5000));
+    }
+    // [状態] - 積算が 100 ミリ秒で送信を止めている受信者 1 個と、受け取りの途中の 3 個、状態の違う 1 個を用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 時刻 1000 と、30 ミリ秒後の時刻 1030 に、送出を止めるかを判定する。
+    (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(1000), next_seq, &tracked, &until, &allowance);
+    const int suppressed =
+        potr_internal_receiver_flow_suppressed(ctx, monotonicMs(1030), next_seq, &tracked, &until, &allowance);
+    const int rtc = cplat_timespan_compare(&stalled->flow_stall_accum, &expected, &compared);
+
+    // Assert
+    EXPECT_EQ(1, suppressed);             // [確認_正常系 回数=PARAM] - 数えない間も、送出は止めていること。
+    EXPECT_EQ(CPLAT_OK, rtc);             // [確認_正常系 回数=PARAM] - 積算を比べられること。
+    EXPECT_EQ(0, compared);               // [確認_正常系 回数=PARAM] - 積算が、条件どおりに増えるか減ること。
+    EXPECT_EQ(0, stalled->flow_excluded); // [確認_正常系 回数=PARAM] - 猶予時間に達する前は、待つのをやめないこと。
+}
+// [サブ手順参照 名前=receiverReportRangeTest.TearDown 回数=PARAM]
+
+// 範囲の通知の印から、処理待ちのデータがあるかを記録し、次の通知で改めることの確認
+TEST_F(receiverReportRangeTest, pending_mark_follows_latest_notice)
+{
+    // Arrange
+    // [サブ手順参照 名前=receiverReportRangeTest.SetUp]
+    ctx->send_window.next_seq = 20U;
+    potr_internal_receiver *receiver = addReceiver(1U, 100U); // [状態] - 範囲を知らせた受信者を 1 個用意する。
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 番号 20 まで受け取った通知を、印あり、印なしの順に受理させる。
+    const int first_ret = acceptNotice(1U, 0U, 20U, static_cast<uint8_t>(POTR_FLOW_CONTROL_REASON_PENDING));
+    const int first_pending = receiver->delivery.has_pending;
+    const int second_ret = acceptNotice(1U, 0U, 20U);
+
+    // Assert
+    EXPECT_EQ(POTR_OK, first_ret);                // [確認_正常系] - 印のある通知を受理すること。
+    EXPECT_EQ(1, first_pending);                  // [確認_正常系] - 処理待ちのデータがあると記録すること。
+    EXPECT_EQ(POTR_OK, second_ret);               // [確認_正常系] - 印のない通知を受理すること。
+    EXPECT_EQ(0, receiver->delivery.has_pending); // [確認_正常系] - 処理待ちのデータがないと記録すること。
+}
+// [サブ手順参照 名前=receiverReportRangeTest.TearDown]
+
+// 問い合わせに、止めている受信者に続けて、手待ちか分からない受信者を番号が先のものから順に載せ、そのために 1 個分を空けることの確認
+// potr-req: id=POTR-DELIVERY-FUNC-026; uuid=55deaea0-e802-48d3-803e-e25927ee47bb
+TEST_F(receiverReportRangeTest, receivers_not_known_idle_follow_stalled_ones)
+{
+    // Arrange
+    // [サブ手順参照 名前=receiverReportRangeTest.SetUp]
+    const uint32_t next_seq = 2U;
+    confirm(addReceiver(1U, 2U), 0U);
+    confirm(addReceiver(2U, 1U), 0U); // [状態] - 範囲の終わりに達した受信者を 2 個用意する。
+    addReceiver(3U, 300U);
+    confirm(addReceiver(4U, 300U), UINT32_MAX - 7U);
+    confirm(addReceiver(5U, 300U), 1U);
+    confirm(addReceiver(6U, 300U), 2U);
+    ctx->receivers->delivery.has_pending = 1;
+    // [状態] - 番号を知らせていない、10 個手前、1 個手前、処理待ちのデータがある受信者を、番号 3 から 6 とする。
+    confirm(addReceiver(7U, 300U), 2U); // [状態] - 手待ちの受信者を、番号 7 とする。
+    confirm(addReceiver(8U, 300U), 1U);
+    ctx->receivers->flow_excluded = 1;
+    confirm(addReceiver(9U, 300U), 1U);
+    ctx->receivers->active = 0;
+    confirm(addReceiver(10U, 300U), 1U);
+    potr_internal_optional_monotonic_time_set(&ctx->receivers->flow_request_expires_at, monotonicMs(5000));
+    // [状態] - 待つのをやめた、活動していない、止めるよう求めている受信者を、番号 8 から 10 とする。
+    std::vector<potr_internal_packet_session_hdr> list(POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX);
+
+    // Pre-Assert
+
+    // Act
+    // [手順] - 最大 64 個、3 個、2 個、1 個の受信者を選ぶ。
+    const std::vector<uint32_t> all =
+        sessionIds(list, potr_internal_receiver_query_list(ctx, monotonicMs(1000), next_seq, list.data(), 64U));
+    const std::vector<uint32_t> three =
+        sessionIds(list, potr_internal_receiver_query_list(ctx, monotonicMs(1000), next_seq, list.data(), 3U));
+    const std::vector<uint32_t> two =
+        sessionIds(list, potr_internal_receiver_query_list(ctx, monotonicMs(1000), next_seq, list.data(), 2U));
+    const std::vector<uint32_t> one =
+        sessionIds(list, potr_internal_receiver_query_list(ctx, monotonicMs(1000), next_seq, list.data(), 1U));
+
+    // Assert
+    // [確認_正常系] - 止めている 2 個の後に、手待ちか分からない 4 個を、番号が先のものから順に返すこと。
+    EXPECT_EQ((std::vector<uint32_t>{2U, 1U, 6U, 5U, 4U, 3U}), all);
+    // [確認_正常系] - 3 個の場合は、止めている 2 個と、番号が最も先の 1 個を返すこと。
+    EXPECT_EQ((std::vector<uint32_t>{2U, 1U, 6U}), three);
+    // [確認_正常系] - 2 個の場合は、手待ちか分からない受信者のために 1 個分を空けること。
+    EXPECT_EQ((std::vector<uint32_t>{2U, 6U}), two);
+    // [確認_正常系] - 1 個の場合は、止めている受信者を返すこと。
+    EXPECT_EQ((std::vector<uint32_t>{2U}), one);
+}
+// [サブ手順参照 名前=receiverReportRangeTest.TearDown]
+
 // 問い合わせに載せる受信者として、範囲の終わりに達した受信者だけを、範囲が手前のものから順に、番号の一巡をまたいで選ぶことの確認
 // potr-req: id=POTR-TRACE-FUNC-061; uuid=4407788d-17e5-46ef-a665-e0c329509b3a
 TEST_F(receiverReportRangeTest, stalled_receivers_are_listed_from_nearest_limit)
@@ -358,9 +561,10 @@ TEST_F(receiverReportRangeTest, stalled_receivers_are_listed_from_nearest_limit)
     addReceiver(1U, 2U);
     addReceiver(2U, UINT32_MAX);
     addReceiver(3U, UINT32_MAX - 5U);
-    addReceiver(4U, 3U);
+    confirm(addReceiver(4U, 3U), 2U);
     addReceiver(5U, UINT32_MAX - 9U)->flow_excluded = 1;
     addReceiver(6U, 0U)->flow_send_limit = 0U;
+    confirm(ctx->receivers, 2U);
     // [状態] - 範囲の終わりが 2、-1、-6、3 の受信者、待つのをやめた受信者、範囲を知らせていない受信者を用意する。
     std::vector<potr_internal_packet_session_hdr> list(POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX + 1U);
 
@@ -368,9 +572,11 @@ TEST_F(receiverReportRangeTest, stalled_receivers_are_listed_from_nearest_limit)
 
     // Act
     // [手順] - 次の通番が 2 の時点で、最大 64 個、2 個、0 個の受信者を選ぶ。
-    const std::vector<uint32_t> all = sessionIds(list, potr_internal_receiver_stalled_list(ctx, 2U, list.data(), 64U));
-    const std::vector<uint32_t> two = sessionIds(list, potr_internal_receiver_stalled_list(ctx, 2U, list.data(), 2U));
-    const size_t none = potr_internal_receiver_stalled_list(ctx, 2U, list.data(), 0U);
+    const std::vector<uint32_t> all =
+        sessionIds(list, potr_internal_receiver_query_list(ctx, monotonicMs(1000), 2U, list.data(), 64U));
+    const std::vector<uint32_t> two =
+        sessionIds(list, potr_internal_receiver_query_list(ctx, monotonicMs(1000), 2U, list.data(), 2U));
+    const size_t none = potr_internal_receiver_query_list(ctx, monotonicMs(1000), 2U, list.data(), 0U);
 
     for (uint32_t session_id = 100U; session_id < 200U; session_id++)
     {
@@ -378,10 +584,10 @@ TEST_F(receiverReportRangeTest, stalled_receivers_are_listed_from_nearest_limit)
     }
 
     // [手順] - 範囲の終わりに達した受信者を 100 個増やし、上限より多い 65 個を求める。
-    const size_t capped = potr_internal_receiver_stalled_list(ctx, 2U, list.data(), 65U);
+    const size_t capped = potr_internal_receiver_query_list(ctx, monotonicMs(1000), 2U, list.data(), 65U);
     ctx->service.type = POTR_TYPE_UNICAST;
     // [手順] - unicast で求める。
-    const size_t unicast = potr_internal_receiver_stalled_list(ctx, 2U, list.data(), 64U);
+    const size_t unicast = potr_internal_receiver_query_list(ctx, monotonicMs(1000), 2U, list.data(), 64U);
 
     // Assert
     // [確認_正常系] - 終わりに達した 3 個を、範囲が手前のものから順に返すこと。

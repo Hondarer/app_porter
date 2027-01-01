@@ -196,17 +196,17 @@ TEST_F(packetTest, builds_zero_transmission_fields)
     int decoded = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 構築したワイヤー データを解析する。
     // Assert
-    EXPECT_EQ(POTR_OK, built);           // [確認_正常系] - build の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, decoded);         // [確認_正常系] - parse の戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, built);             // [確認_正常系] - build の戻り値が POTR_OK であること。
+    ASSERT_EQ(POTR_OK, decoded);           // [確認_正常系] - parse の戻り値が POTR_OK であること。
     EXPECT_EQ(0U, parsed.member_id);       // [確認_正常系] - メンバー ID が 0 であること。
     EXPECT_EQ(0U, parsed.tx_counter_high); // [確認_正常系] - 送出番号上位 32 ビットが 0 であること。
     EXPECT_EQ(0U, parsed.tx_counter);      // [確認_正常系] - 送出通番が 0 であること。
-    EXPECT_EQ(0, parsed.tx_tv_sec);      // [確認_正常系] - 送出秒部が 0 であること。
-    EXPECT_EQ(0, parsed.tx_tv_nsec);     // [確認_正常系] - 送出ナノ秒部が 0 であること。
-    EXPECT_EQ(0U, parsed.time_state);    // [確認_正常系] - 時刻情報の状態が未設定であること。
-    EXPECT_EQ(0, parsed.elapsed_sec);    // [確認_正常系] - 経過秒が 0 であること。
-    EXPECT_EQ(0, parsed.elapsed_nsec);   // [確認_正常系] - 経過ナノ秒が 0 であること。
-    EXPECT_EQ(0xABU, parsed.payload[0]); // [確認_正常系] - ペイロードが復元されること。
+    EXPECT_EQ(0, parsed.tx_tv_sec);        // [確認_正常系] - 送出秒部が 0 であること。
+    EXPECT_EQ(0, parsed.tx_tv_nsec);       // [確認_正常系] - 送出ナノ秒部が 0 であること。
+    EXPECT_EQ(0U, parsed.time_state);      // [確認_正常系] - 時刻情報の状態が未設定であること。
+    EXPECT_EQ(0, parsed.elapsed_sec);      // [確認_正常系] - 経過秒が 0 であること。
+    EXPECT_EQ(0, parsed.elapsed_nsec);     // [確認_正常系] - 経過ナノ秒が 0 であること。
+    EXPECT_EQ(0xABU, parsed.payload[0]);   // [確認_正常系] - ペイロードが復元されること。
 }
 
 // parse が送出情報を NBO から復号し、time_state と数値欄の整合を検査することの確認
@@ -231,18 +231,19 @@ TEST_F(packetTest, parses_transmission_fields_with_valid_state)
     int actual_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 96 バイトのヘッダーを解析する。
     // Assert
-    ASSERT_EQ(POTR_OK, actual_ret);                            // [確認_正常系] - 有効な時刻状態と数値欄を受理すること。
-    EXPECT_EQ(0x01020304U, parsed.member_id);                  // [確認_正常系] - メンバー ID が復元されること。
-    EXPECT_EQ(0x05060708U, parsed.tx_counter_high);            // [確認_正常系] - 送出番号上位 32 ビットが復元されること。
-    EXPECT_EQ(UINT64_C(0x123456789ABCDEF), parsed.tx_counter); // [確認_正常系] - 送出番号下位 64 ビットが復元されること。
-    EXPECT_EQ(-123456789, parsed.tx_tv_sec);                   // [確認_正常系] - 符号付きの送出秒部が復元されること。
-    EXPECT_EQ(987654321, parsed.tx_tv_nsec);                   // [確認_正常系] - 送出ナノ秒部が復元されること。
+    ASSERT_EQ(POTR_OK, actual_ret);                 // [確認_正常系] - 有効な時刻状態と数値欄を受理すること。
+    EXPECT_EQ(0x01020304U, parsed.member_id);       // [確認_正常系] - メンバー ID が復元されること。
+    EXPECT_EQ(0x05060708U, parsed.tx_counter_high); // [確認_正常系] - 送出番号上位 32 ビットが復元されること。
+    EXPECT_EQ(UINT64_C(0x123456789ABCDEF),
+              parsed.tx_counter);            // [確認_正常系] - 送出番号下位 64 ビットが復元されること。
+    EXPECT_EQ(-123456789, parsed.tx_tv_sec); // [確認_正常系] - 符号付きの送出秒部が復元されること。
+    EXPECT_EQ(987654321, parsed.tx_tv_nsec); // [確認_正常系] - 送出ナノ秒部が復元されること。
     // [確認_正常系] - 時刻状態が復元されること。
     EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, parsed.time_state);
     EXPECT_EQ(INT64_C(0x23456789ABCDEF0), parsed.elapsed_sec); // [確認_正常系] - 経過秒が復元されること。
     EXPECT_EQ(123456789, parsed.elapsed_nsec);                 // [確認_正常系] - 経過ナノ秒が復元されること。
-    EXPECT_EQ(5678, parsed.session_tv_nsec);                   // [確認_正常系] - セッション開始時刻ナノ秒部が復元されること。
-    EXPECT_EQ(wire + 96, parsed.payload); // [確認_正常系] - ペイロード位置がオフセット 96 であること。
+    EXPECT_EQ(5678, parsed.session_tv_nsec); // [確認_正常系] - セッション開始時刻ナノ秒部が復元されること。
+    EXPECT_EQ(wire + 96, parsed.payload);    // [確認_正常系] - ペイロード位置がオフセット 96 であること。
 }
 
 // parse が、送信者の「自局の上限」を 0 と 64 未満を含むどの値でも受け付け、隣の time_state と取り違えないことの確認 (AC-30)
@@ -277,7 +278,7 @@ TEST_F(packetTest, parses_max_receive_payload_beside_time_state)
 TEST_F(packetTest, rejects_undefined_time_state_bits)
 {
     // Arrange
-    const uint8_t values[] = {0x04U, 0x10U, 0x80U}; // [状態] - 定義されていないビットを 3 通り用意する。
+    const uint8_t values[] = {0x04U, 0x20U, 0x80U}; // [状態] - 定義されていないビットを 3 通り用意する。
     uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
 
     // Pre-Assert
@@ -536,7 +537,7 @@ TEST_F(packetTest, build_flow_control_sets_flag_state_and_send_limit)
     // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
     EXPECT_EQ(htons(POTR_FLAG_FLOW_CONTROL), packet.flags);
     EXPECT_EQ(htons(6U), packet.payload_size); // [確認_正常系] - ペイロード長が 6 バイトであること。
-    EXPECT_EQ(payload, packet.payload);       // [確認_正常系] - ペイロードが格納先を指すこと。
+    EXPECT_EQ(payload, packet.payload);        // [確認_正常系] - ペイロードが格納先を指すこと。
     // [確認_正常系] - ペイロードが、状態 1 バイト、ネットワーク バイト オーダーの送出上限 4 バイト、理由 1 バイトの順であること。
     EXPECT_EQ(0, memcmp(expected_payload, payload, sizeof(payload)));
     EXPECT_EQ(htonl(0xFFFFFFFEU), packet.seq_num); // [確認_正常系] - seq_num が、次に受け取る番号であること。
@@ -567,7 +568,7 @@ TEST_F(packetTest, build_flow_control_rejects_undefined_state)
                                                              0xFFFFFFFFU, 0U, 0U, 0U);
     // [手順] - 状態が 0、3、4 (問い合わせ)、格納先が NULL、「解除」(送出上限 0xFFFFFFFF) の場合でそれぞれ構築する。
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_zero_ret); // [確認_異常系] - 状態 0 を拒否すること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_zero_ret);  // [確認_異常系] - 状態 0 を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_three_ret); // [確認_異常系] - 状態 3 を拒否すること。
     // [確認_異常系] - 状態 4 (問い合わせは専用の関数で構築する) を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, query_ret);
@@ -660,10 +661,12 @@ TEST_F(packetTest, flow_control_reasons_accept_only_meaningful_combinations)
     std::vector<uint32_t> accepted_decode;
     // 受理する組み合わせ。値は「状態 × 0x1000 + 送出上限 × 0x100 + 理由」とする。
     const std::vector<uint32_t> expected = {
-        0x1001U, 0x1002U, 0x1003U, 0x1009U, 0x100AU, 0x100BU, 0x1082U, // 抑制の要求、送出上限の欄が 0
+        0x1001U, 0x1002U, 0x1003U, 0x1009U, 0x100AU, 0x100BU,          // 抑制の要求、送出上限の欄が 0
+        0x1011U, 0x1012U, 0x1013U, 0x1019U, 0x101AU, 0x101BU, 0x1082U, // 同上 (処理待ちの印あり、送出上限なしの印あり)
         0x1101U, 0x1102U, 0x1103U, 0x1109U, 0x110AU, 0x110BU,          // 抑制の要求、送出上限の欄が 1
-        0x2000U, 0x2008U, 0x2080U,                                     // 解除、送出上限の欄が 0
-        0x2100U, 0x2108U,                                              // 解除、送出上限の欄が 1
+        0x1111U, 0x1112U, 0x1113U, 0x1119U, 0x111AU, 0x111BU,          // 同上 (処理待ちの印あり)
+        0x2000U, 0x2008U, 0x2010U, 0x2018U, 0x2080U,                   // 解除、送出上限の欄が 0
+        0x2100U, 0x2108U, 0x2110U, 0x2118U,                            // 解除、送出上限の欄が 1
     };
     // [状態] - 状態 2 通り、送出上限の欄 2 通り、理由 256 通りの、1024 通りの組み合わせを用意する。
     // Pre-Assert
@@ -702,8 +705,8 @@ TEST_F(packetTest, flow_control_reasons_accept_only_meaningful_combinations)
     }
     // [手順] - 組み合わせごとに、組み立てと取り出しを行い、成功した組み合わせを記録する (ループ 1024 回)。
     // Assert
-    EXPECT_EQ(expected, accepted_build); // [確認_正常系] - 組み立てに成功するのが、意味を持つ 18 通りだけであること。
-    // [確認_正常系] - 取り出しに成功するのが同じ 18 通りだけで、取り出した値が元の値と一致すること。
+    EXPECT_EQ(expected, accepted_build); // [確認_正常系] - 組み立てに成功するのが、意味を持つ 34 通りだけであること。
+    // [確認_正常系] - 取り出しに成功するのが同じ 34 通りだけで、取り出した値が元の値と一致すること。
     EXPECT_EQ(expected, accepted_decode);
 }
 
@@ -752,15 +755,21 @@ const FlowControlForm kFlowControlForms[] = {
     {"suppress_with_received_first", {1U, 0U, 0U, 0U, 1U, 0x01U}, 0U, 9U, kFormUdp},
     {"suppress_with_first_after_next", {1U, 0U, 0U, 0U, 1U, 0x01U}, 3U, 0xFFFFFFFFU, kFormUdp},
     {"suppress_skipped", {1U, 0U, 0U, 0U, 1U, 0x09U}, 9U, 5U, kFormUdp},
+    {"suppress_pending", {1U, 0U, 0U, 0U, 1U, 0x11U}, 9U, 5U, kFormUdp},
+    {"suppress_pending_without_reason", {1U, 0U, 0U, 0U, 1U, 0x10U}, 9U, 5U, 0},
     {"suppress_without_reason", {1U, 0U, 0U, 0U, 1U, 0U}, 0U, 0U, 0},
     {"suppress_short", {1U, 0U, 0U, 0U, 1U}, 0U, 0U, 0},
     {"suppress_trace_only", {1U, 0U, 0U, 0U, 0U, 0x82U}, 0U, 0U, kFormAny},
     {"suppress_trace_only_with_received_next", {1U, 0U, 0U, 0U, 0U, 0x82U}, 1U, 0U, 0},
     {"suppress_trace_only_with_received_first", {1U, 0U, 0U, 0U, 0U, 0x82U}, 0U, 1U, 0},
     {"suppress_trace_only_skipped", {1U, 0U, 0U, 0U, 0U, 0x8AU}, 0U, 0U, 0},
+    {"suppress_trace_only_pending", {1U, 0U, 0U, 0U, 0U, 0x92U}, 0U, 0U, 0},
     {"resume", {2U, 0U, 0U, 0U, 1U, 0U}, 0U, 0U, kFormAny},
     {"resume_with_received", {2U, 0U, 0U, 0U, 1U, 0U}, 9U, 5U, kFormUdp},
     {"resume_skipped", {2U, 0U, 0U, 0U, 1U, 0x08U}, 9U, 5U, kFormUdp},
+    {"resume_pending", {2U, 0U, 0U, 0U, 1U, 0x10U}, 9U, 5U, kFormUdp},
+    {"resume_skipped_pending", {2U, 0U, 0U, 0U, 1U, 0x18U}, 9U, 5U, kFormUdp},
+    {"resume_undefined_mark", {2U, 0U, 0U, 0U, 1U, 0x20U}, 9U, 5U, 0},
     {"former_list_of_receivers", queryPayload(1U, 1U), 0U, 0U, 0}, /* 状態は下で 3 に書き換える */
     {"query_with_window_two", {4U}, 0U, 2U, kFormOneToOneUdp},
     {"query_with_window_maximum", {4U}, 77U, POTR_MAX_WINDOW_SIZE, kFormOneToOneUdp},
@@ -1157,5 +1166,5 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     EXPECT_EQ(0U, reasons);                              // [確認_正常系] - 理由が 0 であること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, decode_short); // [確認_異常系] - ペイロード長が 1 バイトの上限なしを拒否すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, decode_with_reasons); // [確認_異常系] - 理由の欄がある上限なしを拒否すること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_six);   // [確認_異常系] - 未定義の状態 6 を拒否すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, decode_six);          // [確認_異常系] - 未定義の状態 6 を拒否すること。
 }

@@ -127,7 +127,7 @@
  *  @ingroup        POTR_DEFAULT
  *  @{
  */
-#define POTR_DEFAULT_WINDOW_SIZE  256U /**< デフォルト ウィンドウ サイズ (パケット数)。 */
+#define POTR_DEFAULT_WINDOW_SIZE  256U  /**< デフォルト ウィンドウ サイズ (パケット数)。 */
 #define POTR_DEFAULT_MAX_PAYLOAD  1376U /**< デフォルト最大ペイロード長 [byte]。 */
 #define POTR_DEFAULT_TTL          1U    /**< デフォルト マルチキャスト TTL。 */
 #define POTR_DEFAULT_PACK_WAIT_MS 0U    /**< デフォルト パッキング待ち時間 [ms]。時間幅 0 は即時送信。 */
@@ -174,11 +174,11 @@
 #define POTR_KEY_GENERATION_SHIFT \
     23U /**< 鍵の世代を求める右シフト量 (2^23 = 8,388,608 パケットごとに世代を進めます)。 */
 #define POTR_AUTH_FAIL_LIMIT_BASE \
-    (UINT64_C(1) << 52) /**< 認証失敗の停止基準の基本値 (2^52)。同じ元の秘密を共有する局数 (2 のべきへ切り上げ) で割ります。 */
+    (UINT64_C(1) \
+     << 52) /**< 認証失敗の停止基準の基本値 (2^52)。同じ元の秘密を共有する局数 (2 のべきへ切り上げ) で割ります。 */
 #define POTR_AUTH_FAIL_LIMIT_MIN \
     (UINT64_C(1) << 36) /**< 局数で割った後の認証失敗の停止基準の下限 (2^36)。下回る設定はエラーです。 */
-#define POTR_AUTH_FAIL_MAX_STATIONS \
-    (UINT64_C(1) << 16) /**< 同じ元の秘密を持ちうる局数の上限 (2^16 = 65,536)。 */
+#define POTR_AUTH_FAIL_MAX_STATIONS (UINT64_C(1) << 16) /**< 同じ元の秘密を持ちうる局数の上限 (2^16 = 65,536)。 */
 /** @} */
 
 /** @defgroup POTR_LIMIT 上限値・デフォルト値
@@ -290,6 +290,8 @@ static_assert(sizeof(potr_flow_control_state) == sizeof(int), "potr_flow_control
 #define POTR_FLOW_CONTROL_REASON_TRACE    0x02U /**< 抑制の理由: 通信記録。未出力の記録の量に基づく抑制です。 */
 #define POTR_FLOW_CONTROL_REASON_SKIPPED \
     0x08U /**< いまの送信者のセッションで、途中のデータを利用者へ渡せなかったことがあることを示す印。再送を行う UDP の通信種別だけが使います。抑制の理由ではありません。 */
+#define POTR_FLOW_CONTROL_REASON_PENDING \
+    0x10U /**< 処理待ちのデータ (コールバックから復帰していないデータ) があることを示す印。再送を行う UDP の通信種別で、通知キューの容量を設定した受信側だけが使います。抑制の理由ではありません。 */
 #define POTR_FLOW_CONTROL_REASON_NO_SEND_LIMIT \
     0x80U /**< 送出上限を運ばないことを示す印。送出上限の欄は 0 です。送信側は、保持している送出上限を変えません。 */
 
