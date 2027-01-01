@@ -490,6 +490,28 @@ class certificateGroupKeyRenewTest : public testing::Test
         return distributing;
     }
 
+    /** 送信役が、鍵の返信を待っている受信役の数を返します。 */
+    size_t waiting_receiver_count()
+    {
+        potr_context *context = nullptr;
+        size_t count = 0U;
+
+        if (potr_internal_handle_acquire(sending_, &context) == POTR_OK)
+        {
+            (void)cplat_local_lock_lock(context->certificate_mutex, cplat_timespan_infinity());
+
+            for (const potr_internal_receiver *each = context->receivers; each != nullptr; each = each->next)
+            {
+                count += (each->certificate.key_number_waiting != POTR_INTERNAL_GROUP_KEY_NUMBER_NONE) ? 1U : 0U;
+            }
+
+            cplat_local_lock_unlock(context->certificate_mutex);
+            potr_internal_handle_release(context);
+        }
+
+        return count;
+    }
+
     /** 指定した受信役に届くまで、text を繰り返して送ります。 */
     bool send_until_received(size_t receiver, const std::string &text, int64_t timeout_ms = 10000,
                              size_t *accepted = nullptr)
@@ -611,6 +633,18 @@ class certificateGroupKeyRenewTest : public testing::Test
         return (kind == renewal_trigger::request) ? potr_service_renew_group_key(sending_) : POTR_OK;
     }
 
+    /** 捨てる残りの数があれば 1 減らし、捨てるかどうかを返します。テストが同時に 0 へ戻しても、0 を下回りません。 */
+    static bool take_loss(std::atomic<unsigned> &losses)
+    {
+        unsigned rest = losses.load();
+
+        while (rest != 0U && !losses.compare_exchange_weak(rest, rest - 1U))
+        {
+        }
+
+        return rest != 0U;
+    }
+
     /** データグラムを渡すかどうかを決めます。中継のスレッドから呼びます。 */
     bool pass(size_t receiver, bool is_to_sender, uint32_t flags, uint8_t key_number)
     {
@@ -635,9 +669,8 @@ class certificateGroupKeyRenewTest : public testing::Test
             return false;
         }
 
-        if (!is_to_sender && (flags & POTR_FLAG_DATA) != 0U && data_losses_[receiver].load() != 0U)
+        if (!is_to_sender && (flags & POTR_FLAG_DATA) != 0U && take_loss(data_losses_[receiver]))
         {
-            data_losses_[receiver].fetch_sub(1U);
             return false;
         }
 
@@ -661,9 +694,8 @@ class certificateGroupKeyRenewTest : public testing::Test
             return true;
         }
 
-        if (losses->load() != 0U)
+        if (take_loss(*losses))
         {
-            losses->fetch_sub(1U);
             lost_.fetch_add(1U);
             return false;
         }
@@ -1368,6 +1400,10 @@ TEST_F(certificateGroupKeyRenewTest, receiver_joining_during_distribution_receiv
 
     // [状態確認] - 送信役が次の鍵を配っている状態になること。
     ASSERT_TRUE(wait_for([&] { return is_distributing(); }));
+
+    /* 返信の前に閉じた受信役は、閉じたことが送信役へ伝わらないため、切り替えの期限まで待つ相手に残る。 */
+    // [状態確認] - 受信役 1 の返信が送信役へ届き、返信を待つ相手が受信役 0 だけになること。
+    ASSERT_TRUE(wait_for([&] { return waiting_receiver_count() == 1U; }));
 
     // Pre-Assert
 
