@@ -482,12 +482,10 @@ TEST_F(potrFlowControlWindowTest, one_to_one_query_carries_next_seq_and_window_s
     // Act
     ctx.role = POTR_ROLE_SENDER;
     potr_internal_flow_control_send_query(&ctx, nullptr); // [手順] - unicast の送信者で問い合わせる。
-    actual_unicast = queries;
-    queries.clear();
+    actual_unicast.swap(queries);
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     potr_internal_flow_control_send_query(&ctx, nullptr); // [手順] - unicast_bidir で問い合わせる。
-    actual_bidir = queries;
-    queries.clear();
+    actual_bidir.swap(queries);
     ctx.service.type = POTR_TYPE_TCP;
     potr_internal_flow_control_send_query(&ctx, nullptr);
     ctx.service.type = POTR_TYPE_MULTICAST;
