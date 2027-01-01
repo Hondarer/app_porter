@@ -1258,7 +1258,7 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
     previous_all_slow = previous_stopping_count > excluded_limit;
     current_all_slow = current_stopping_count > excluded_limit;
 
-    /* 第 1 走査: 除外の解除と、直前の区間の積算。全体が遅い区間は加算も減算もしない。 */
+    /* 第 1 走査: 除外の解除と、直前の区間の積算。全体が遅い区間は、1 個の受信者のための停止ではないため減算する。 */
     for (receiver = ctx->receivers; receiver != NULL; receiver = receiver->next)
     {
         if (receiver->flow_excluded)
@@ -1319,11 +1319,11 @@ static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time
         }
 
         /* 通信記録だけを理由とする要求で止まっていた区間は、加算も減算もしない。 */
-        if (!previous_all_slow && receiver->flow_last_stall != POTR_FLOW_STALL_HELD)
+        if (receiver->flow_last_stall != POTR_FLOW_STALL_HELD)
         {
-            receiver->flow_stall_accum =
-                flow_stall_accum_update(receiver->flow_stall_accum, elapsed,
-                                        prev_stalled && receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED);
+            receiver->flow_stall_accum = flow_stall_accum_update(
+                receiver->flow_stall_accum, elapsed,
+                !previous_all_slow && prev_stalled && receiver->flow_last_stall == POTR_FLOW_STALL_COUNTED);
         }
     }
 

@@ -106,22 +106,22 @@ typedef struct flow_account
  */
 struct potr_internal_flow_control
 {
-    cplat_local_lock *mutex; /**< 占有量と状態の遷移、およびフロー制御パケットの送出を一組として保護する。 */
-    flow_account *accounts;  /**< N:1 モードの相手の一覧 (登録順)。 */
-    flow_account service;    /**< N:1 モード以外の相手。 */
-    uint64_t capacity;       /**< 容量 [byte]。 */
-    uint64_t suppress_size;  /**< 抑制を要求するしきい値 [byte]。 */
-    uint64_t resume_size;    /**< 解除するしきい値 [byte]。 */
+    cplat_local_lock *mutex;         /**< 占有量と状態の遷移、およびフロー制御パケットの送出を一組として保護する。 */
+    flow_account *accounts;          /**< N:1 モードの相手の一覧 (登録順)。 */
+    flow_account service;            /**< N:1 モード以外の相手。 */
+    uint64_t capacity;               /**< 容量 [byte]。 */
+    uint64_t suppress_size;          /**< 抑制を要求するしきい値 [byte]。 */
+    uint64_t resume_size;            /**< 解除するしきい値 [byte]。 */
     uint64_t receive_buffer_size;    /**< OS の受信バッファーの大きさ [byte]。 */
     uint64_t receive_buffer_payload; /**< 受信バッファーの幅を求めた、1 パケットのペイロードの最大長 [byte]。 */
     uint64_t
-        receive_buffer_width; /**< 受信バッファーの幅 [パケット] (N:1 モードのピア数による分割と下限の適用の前)。 */
-    uint64_t grant_seq_counter; /**< 許可を与えた順序を記録する単調増加カウンター。 */
-    uint64_t grant_try_epoch;   /**< 順番の許可の走査ごとに増やす世代番号。 */
-    int turn_grant_retry;       /**< 順番の許可の送出失敗で、空き枠の再割り当てが必要か。 */
-    int receive_buffer_used;    /**< OS の受信バッファーに基づく送出上限を使うか (1: 使う)。 */
-    int one_to_many_receiver;   /**< multicast と broadcast の受信者か (1: 受信者)。 */
-    uint32_t window_size;       /**< 許可数を抑える自局の window_size。window_size による制限を使わない場合は 0。 */
+        receive_buffer_width;     /**< 受信バッファーの幅 [パケット] (N:1 モードのピア数による分割と下限の適用の前)。 */
+    uint64_t grant_seq_counter;   /**< 許可を与えた順序を記録する単調増加カウンター。 */
+    uint64_t grant_try_epoch;     /**< 順番の許可の走査ごとに増やす世代番号。 */
+    int turn_grant_retry;         /**< 順番の許可の送出失敗で、空き枠の再割り当てが必要か。 */
+    int receive_buffer_used;      /**< OS の受信バッファーに基づく送出上限を使うか (1: 使う)。 */
+    int one_to_many_receiver;     /**< multicast と broadcast の受信者か (1: 受信者)。 */
+    uint32_t window_size;         /**< 許可数を抑える自局の window_size。window_size による制限を使わない場合は 0。 */
     uint32_t active_sender_count; /**< N:1 モードで、直近の要求再送間隔の間に DATA または問い合わせを受けたピアの数。 */
     int trace_requesting;         /**< 通信記録を理由に、すべての相手へ抑制を要求中か (1: 要求中)。 */
     int trace_only; /**< 通信記録による要求と解除のためだけに作った資源か (1: 記録を有効にした時点で作った資源)。 */
@@ -1711,8 +1711,7 @@ int potr_internal_flow_control_piggyback_limit(potr_context *ctx, potr_peer_id p
     *send_limit = 0U;
 
     /* 相乗りは unicast_bidir と unicast_bidir_n1 で送出上限を使う受信側だけが行う。対象外ではロックを取らない。 */
-    if (ctx == NULL || ctx->flow_control == NULL ||
-        !is_bidirectional_udp_type(ctx->service.type) ||
+    if (ctx == NULL || ctx->flow_control == NULL || !is_bidirectional_udp_type(ctx->service.type) ||
         is_unlimited_mode(ctx->flow_control))
     {
         return 0;
@@ -2319,11 +2318,15 @@ size_t potr_internal_flow_control_collect_slow_peers_locked(potr_context *ctx, c
                 }
             }
 
-            /* 通信記録だけを理由とする要求で止まっていた区間は、加算も減算もしない。 */
-            if (previous_stopping_count <= limit && peer->flow_last_stall != POTR_FLOW_STALL_HELD)
+            /*
+             * 通信記録だけを理由とする要求で止まっていた区間は、加算も減算もしない。
+             * 全体が遅い区間は、1 個のピアのための停止ではないため減算する。
+             */
+            if (peer->flow_last_stall != POTR_FLOW_STALL_HELD)
             {
                 peer->flow_stall_accum = flow_stall_accum_update(peer->flow_stall_accum, elapsed,
-                                                                 peer->flow_last_stall == POTR_FLOW_STALL_COUNTED);
+                                                                 previous_stopping_count <= limit &&
+                                                                     peer->flow_last_stall == POTR_FLOW_STALL_COUNTED);
             }
 
             potr_internal_optional_monotonic_time_set(&peer->flow_stall_last_at, now);

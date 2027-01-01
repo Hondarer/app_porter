@@ -530,7 +530,7 @@ TEST(receiverReportTest, malformed_report_does_not_register)
     // [手順] - ペイロード長、経路状態、送出上限がない (seq_num が 0) のに ack_num が 0 でない報告を順に検査する。
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_short_payload); // [確認_異常系] - 長さ不正を破棄すること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_state);  // [確認_異常系] - 未定義の経路状態を破棄すること。
+    EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_state);         // [確認_異常系] - 未定義の経路状態を破棄すること。
     // [確認_異常系] - seq_num が 0 (送出上限なし) で ack_num が 0 でない報告を破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_ack_without_limit);
     EXPECT_EQ(nullptr, ctx.receivers); // [確認_異常系] - 不正報告を登録しないこと。
@@ -634,7 +634,7 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     // Arrange_2
     expire_after_suppress = ctx.receivers->flow_request_expires_at;
     state = POTR_FLOW_CONTROL_STATE_RESUME;
-    payload[3] = 0x02U; // [状態] - 解除に載せる送出上限を 512 にする。
+    payload[3] = 0x02U;                       // [状態] - 解除に載せる送出上限を 512 にする。
     payload[POTR_FLOW_CTRL_OFF_REASONS] = 0U; // [状態] - 解除の理由を 0 にする。
     now_ms = 1100;
     // Act_2
@@ -1839,8 +1839,8 @@ TEST(receiverReportTest, flow_suppressed_excludes_at_grace_boundary_and_resumes)
     EXPECT_EQ(1, FindReceiver(&ctx, 1U)->flow_excluded); // [確認_正常系] - 受信者 1 が除外されること。
     // [確認_正常系] - 除外を解く条件を判定するため、除外中も受信者 1 の送出上限を保持すること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 100U, FindReceiver(&ctx, 1U)->flow_send_limit);
-    EXPECT_EQ(POTR_OK, ret_sup_after);      // [確認_正常系] - 除外後の抑制要求パケット自体は受理すること。
-    EXPECT_EQ(0, sup_after);                // [確認_正常系] - 除外中の受信者の抑制要求は止める判定に使わないこと。
+    EXPECT_EQ(POTR_OK, ret_sup_after); // [確認_正常系] - 除外後の抑制要求パケット自体は受理すること。
+    EXPECT_EQ(0, sup_after);           // [確認_正常系] - 除外中の受信者の抑制要求は止める判定に使わないこと。
     // Cleanup
     FreeReceivers(&ctx);
 }
@@ -2339,14 +2339,20 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
     FreeReceivers(&ctx);
 }
 
-// 2 台同時停止中は全員の積算を据え置き、1 台に戻った次の区間から積算することの確認
-TEST(receiverReportTest, global_slow_freezes_addition_decay_and_restarts_single_receiver)
+/** 全体が遅い間の積算を、一対多の種別ごとに確かめるテストです。 */
+class receiverReportAllSlowTest : public testing::TestWithParam<potr_type>
+{
+};
+
+// 2 台同時停止中は全員の積算を経過時間だけ減らし、1 台に戻った次の区間から積算することの確認
+TEST_P(receiverReportAllSlowTest, all_slow_decays_accum_and_restarts_single_receiver)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     SetupExclusionSender(&ctx, 1U, 10U, 200U);
+    ctx.service.type = GetParam();
     ctx.health_timeout = DisabledTime();
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
         .WillByDefault(
@@ -2356,38 +2362,50 @@ TEST(receiverReportTest, global_slow_freezes_addition_decay_and_restarts_single_
     auto *first = AddReceiver(&ctx, 1, 1000U, 5000U);
     auto *second = AddReceiver(&ctx, 1, 1000U, 5000U);
     auto *healthy = AddReceiver(&ctx, 1, 1000U, 0U);
-    healthy->flow_stall_accum = SpanMs(10U);
+    first->flow_stall_accum = SpanMs(150U);
+    second->flow_stall_accum = SpanMs(50U);
+    healthy->flow_stall_accum = SpanMs(160U);
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
-    // [状態] - 上限 1、停止 2 台と、減算の確認用に積算 10 [ms]を持つ健全な受信者を用意する。
+    // [状態] - 上限 1、積算 150 [ms] と 50 [ms] の停止 2 台と、積算 160 [ms] の健全な受信者を用意する。
     // Pre-Assert
     // Act
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
-    potr_internal_optional_monotonic_time frozen_until = until_ms;
+    potr_internal_optional_monotonic_time all_slow_until = until_ms;
+    (void)JudgeSuppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
+    cplat_timespan first_decayed = first->flow_stall_accum;
+    cplat_timespan second_decayed = second->flow_stall_accum;
+    cplat_timespan healthy_decayed = healthy->flow_stall_accum;
     int both_stopped = JudgeSuppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
-    cplat_timespan first_frozen = first->flow_stall_accum;
-    cplat_timespan second_frozen = second->flow_stall_accum;
-    cplat_timespan healthy_frozen = healthy->flow_stall_accum;
-    int excluded_frozen = first->flow_excluded + second->flow_excluded;
+    cplat_timespan first_end = first->flow_stall_accum;
+    int excluded_all_slow = first->flow_excluded + second->flow_excluded;
     potr_internal_optional_monotonic_time_clear(&second->flow_request_expires_at);
     (void)JudgeSuppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
     int before_grace = JudgeSuppressed(&ctx, MonoMs(1499U), 0U, &tracked, &until_ms);
     int at_grace = JudgeSuppressed(&ctx, MonoMs(1500U), 0U, &tracked, &until_ms);
-    // [手順] - 全体停止を 300 [ms] 続け、1 台だけに戻してから猶予時間の直前と境界で判定する。
+    // [手順] - 全体停止を 100 [ms] と、続けて 200 [ms] の計 300 [ms] 続け、1 台だけに戻してから猶予時間の直前と境界で判定する。
     // Assert
     // [確認_正常系] - 全体が遅い間は積算による早い起床を指定しないこと。
-    EXPECT_TRUE(SameTime(MonoMs(5000U), frozen_until));
+    EXPECT_TRUE(SameTime(MonoMs(5000U), all_slow_until));
     EXPECT_EQ(1, both_stopped); // [確認_正常系] - 2 台が止める状態では抑制を続けること。
-    EXPECT_TRUE(SameSpan(cplat_timespan_zero(), first_frozen));  // [確認_正常系] - 1 台目の積算を加算しないこと。
-    EXPECT_TRUE(SameSpan(cplat_timespan_zero(), second_frozen)); // [確認_正常系] - 2 台目の積算を加算しないこと。
-    // [確認_正常系] - 健全な受信者の積算も減算しないこと。
-    EXPECT_TRUE(SameSpan(SpanMs(10U), healthy_frozen));
-    EXPECT_EQ(0, excluded_frozen);      // [確認_正常系] - 全体停止中は誰も除外しないこと。
+    // [確認_正常系] - 1 台目の積算が、経過した 100 [ms] だけ減ること。
+    EXPECT_TRUE(SameSpan(SpanMs(50U), first_decayed));
+    // [確認_正常系] - 2 台目の積算が、0 を下回らないこと。
+    EXPECT_TRUE(SameSpan(cplat_timespan_zero(), second_decayed));
+    // [確認_正常系] - 健全な受信者の積算も、同じだけ減ること。
+    EXPECT_TRUE(SameSpan(SpanMs(60U), healthy_decayed));
+    // [確認_正常系] - 続く 200 [ms] で、1 台目の積算が 0 になること。
+    EXPECT_TRUE(SameSpan(cplat_timespan_zero(), first_end));
+    EXPECT_EQ(0, excluded_all_slow);    // [確認_正常系] - 全体停止中は誰も除外しないこと。
     EXPECT_EQ(1, before_grace);         // [確認_正常系] - 単独停止から 199 [ms] では待つこと。
     EXPECT_EQ(0, at_grace);             // [確認_正常系] - 単独停止から 200 [ms] で再開すること。
     EXPECT_EQ(1, first->flow_excluded); // [確認_正常系] - 残った 1 台だけを除外すること。
     FreeReceivers(&ctx);
 }
+
+INSTANTIATE_TEST_SUITE_P(Types, receiverReportAllSlowTest, testing::Values(POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST),
+                         [](const testing::TestParamInfo<potr_type> &param_info)
+                         { return param_info.param == POTR_TYPE_MULTICAST ? "multicast" : "broadcast"; });
 
 // 除外中の受信者も、抑制要求または REPORT の送出上限が止める状態なら全体停止数に含めることの確認
 TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit)
@@ -2470,14 +2488,18 @@ TEST(receiverReportTest, all_receivers_stopping_never_excludes_even_at_grace)
     // Pre-Assert
     // Act
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+    (void)JudgeSuppressed(&ctx, MonoMs(1050U), 0U, &tracked, &until_ms);
+    cplat_timespan first_decayed = first->flow_stall_accum;
     int suppressed = JudgeSuppressed(&ctx, MonoMs(3000U), 0U, &tracked, &until_ms);
-    // [手順] - 全員の停止を猶予時間より長い 2000 [ms] 続ける。
+    // [手順] - 全員の停止を 50 [ms] 続けて積算を記録し、猶予時間より長い計 2000 [ms] まで続ける。
     // Assert
     EXPECT_EQ(1, suppressed); // [確認_正常系] - 全員の停止を受け入れて待つこと。
     // [確認_正常系] - 誰も除外されないこと。
     EXPECT_EQ(0, first->flow_excluded + second->flow_excluded + third->flow_excluded);
-    // [確認_正常系] - 到達済みの積算を据え置くこと。
-    EXPECT_TRUE(SameSpan(SpanMs(200U), first->flow_stall_accum));
+    // [確認_正常系] - 到達済みの積算が、経過した 50 [ms] だけ減ること。
+    EXPECT_TRUE(SameSpan(SpanMs(150U), first_decayed));
+    // [確認_正常系] - 停止が続くと、到達済みの積算が 0 になること。
+    EXPECT_TRUE(SameSpan(cplat_timespan_zero(), first->flow_stall_accum));
     // [確認_正常系] - 他の積算を加算しないこと。
     EXPECT_TRUE(SameSpan(cplat_timespan_zero(), second->flow_stall_accum));
     // [確認_正常系] - SameSpan() の戻り値が true であること。
