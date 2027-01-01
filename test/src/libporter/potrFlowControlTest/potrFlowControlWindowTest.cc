@@ -203,6 +203,8 @@ TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
                                 {63U, 64U, 256U}, {1U, 256U, 2U}, {63U, 256U, 64U}, {255U, 256U, 256U}};
     const size_t case_count = CPLAT_COUNTOF(cases);
     std::vector<uint32_t> actual[CPLAT_COUNTOF(cases)];
+    std::vector<uint32_t> before_half[CPLAT_COUNTOF(cases)];
+    std::vector<uint32_t> at_half[CPLAT_COUNTOF(cases)];
     // [状態] - 両端の window_size が 2、64、256 の 9 通りの組み合わせを用意する。
     // Pre-Assert
     // Act
@@ -215,6 +217,17 @@ TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
         tell_window_size(cases[i].peer_window_size);
         received(1000U, 0);
         actual[i] = limits();
+        if (cases[i].expected_allowance == 63U)
+        {
+            for (uint32_t next = 1001U; next < 1032U; next++)
+            {
+                received(next);
+            }
+            before_half[i] = limits();
+            received(1032U);
+            at_half[i] = limits();
+        }
+        // [手順] - 許可数が 63 の組では、問い合わせなしで 32 個まで受信する。
         potr_internal_flow_control_stop(&ctx);
     }
     // [手順] - 組み合わせごとに、相手の window_size を反映し、次に受信する通番 1000 を渡す。
@@ -224,6 +237,13 @@ TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
         SCOPED_TRACE(i);
         // [確認_正常系 回数=9] - 知らせた送出上限が、1000 + (両端の window_size の小さいほう − 1) の 1 回だけであること。
         EXPECT_EQ(std::vector<uint32_t>{1000U + cases[i].expected_allowance}, actual[i]);
+        if (cases[i].expected_allowance == 63U)
+        {
+            // [確認_正常系 回数=3] - 31 個目までは初回の上限 1063 だけを知らせること。
+            EXPECT_EQ(std::vector<uint32_t>{1063U}, before_half[i]);
+            // [確認_正常系 回数=3] - 32 個目で上限 1095 を追加で知らせること。
+            EXPECT_EQ((std::vector<uint32_t>{1063U, 1095U}), at_half[i]);
+        }
     }
 }
 // [サブ手順参照 名前=potrFlowControlWindowTest.TearDown]

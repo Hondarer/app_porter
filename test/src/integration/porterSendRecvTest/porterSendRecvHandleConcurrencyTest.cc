@@ -8,12 +8,14 @@
 #include <porter_test_trace.h>
 #include <cplat/crt/string.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <functional>
 #include <future>
+#include <map>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -96,6 +98,34 @@ void client_callback(int64_t, potr_peer_id, potr_event event, const void *, size
     {
         s_client_connected = false;
         --s_client_connected_count;
+    }
+    s_cv.notify_all();
+}
+
+// 全ピア宛の送信番号ごとに、受信したクライアントを区別して数える。
+std::map<size_t, std::set<size_t>> s_recipients;
+bool s_invalid_delivery = false;
+
+template <size_t Index>
+void numbered_client_callback(int64_t service_id, potr_peer_id peer, potr_event event, const void *data, size_t size)
+{
+    if (event != POTR_EVENT_DATA)
+    {
+        client_callback(service_id, peer, event, data, size);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(s_mutex);
+    if (size != 3000U)
+    {
+        s_invalid_delivery = true;
+        return;
+    }
+    size_t number = 0U;
+    std::memcpy(&number, data, sizeof(number));
+    if (!s_recipients[number].insert(Index).second)
+    {
+        s_invalid_delivery = true;
     }
     s_cv.notify_all();
 }
@@ -262,7 +292,7 @@ class porterSendRecvHandleConcurrencyTest : public Test
     // [サブ手順終了]
 
     // [サブ手順 名前=porterSendRecvHandleConcurrencyTest.open_n1]
-    void open_n1(uint16_t port, int n_clients, potr_recv_fn server_callback)
+    void open_n1(uint16_t port, int n_clients, potr_recv_fn server_callback, const potr_recv_fn *callbacks = nullptr)
     {
         potr_global_config global = make_global();
         potr_service_def server_def = make_n1_server(port);
@@ -275,8 +305,9 @@ class porterSendRecvHandleConcurrencyTest : public Test
         {
             potr_context *client = nullptr;
             // [状態確認] - クライアントの potr_service_open() の戻り値が POTR_OK であること。
-            ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
-                                                 client_callback, &client, nullptr));
+            ASSERT_EQ(POTR_OK,
+                      potr_service_open(&global, &client_def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
+                                        callbacks != nullptr ? callbacks[i] : client_callback, &client, nullptr));
             clients.push_back(client);
         }
         // [状態確認] - サーバーで全クライアントが CONNECTED になるまで待つ wait_for() の戻り値が true であること。
@@ -422,9 +453,14 @@ TEST_F(porterSendRecvHandleConcurrencyTest, blocking_send_returns_while_others_k
 TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
 {
     // Arrange
+    // [状態] - 4 台のクライアントが受信した番号を個別に記録する。
+    const potr_recv_fn callbacks[] = {numbered_client_callback<0>, numbered_client_callback<1>,
+                                      numbered_client_callback<2>, numbered_client_callback<3>};
+    s_recipients.clear();
+    s_invalid_delivery = false;
     // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.open_n1]
     // [状態確認] - open_n1() の中で致命的な失敗が起きないこと。
-    ASSERT_NO_FATAL_FAILURE(open_n1(test_ports[0], 4, record_callback));
+    ASSERT_NO_FATAL_FAILURE(open_n1(test_ports[0], 4, record_callback, callbacks));
     std::vector<potr_peer_id> peers;
     {
         std::lock_guard<std::mutex> lock(s_mutex);
@@ -433,15 +469,29 @@ TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
     potr_context *srv = server;
     std::atomic<bool> stop(false);
     std::vector<std::thread> senders;
-    for (int t = 0; t < 2; ++t)
+    bool started = false;
+    std::map<size_t, size_t> accepted[2];
+    for (size_t t = 0U; t < 2U; ++t)
     {
         senders.emplace_back(
-            [srv, &stop]()
+            [srv, &stop, &accepted, &started, t]()
             {
                 bytes payload(3000, 'n');
-                while (!stop.load())
+                // スレッドごとに偶数と奇数を使い、失敗した送信の番号も再利用しない。
+                for (size_t number = t; !stop.load(); number += 2U)
                 {
-                    (void)potr_service_send(srv, POTR_PEER_ALL, payload.data(), payload.size(), 0, nullptr);
+                    std::memcpy(payload.data(), &number, sizeof(number));
+                    potr_send_results results = {};
+                    if (potr_service_send(srv, POTR_PEER_ALL, payload.data(), payload.size(), 0, &results) == POTR_OK)
+                    {
+                        accepted[t].emplace(number, results.total);
+                        if (accepted[t].size() == 1U)
+                        {
+                            std::lock_guard<std::mutex> lock(s_mutex);
+                            started = true;
+                            s_cv.notify_all();
+                        }
+                    }
                 }
             }); // [状態] - 2 スレッドから全ピア宛の送信を流し続ける。
     }
@@ -449,6 +499,8 @@ TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
     // Pre-Assert
 
     // Act
+    // [手順] - 最初の全ピア宛の送信が成功するまで待つ。
+    const bool sent_before_disconnect = wait_for([&started] { return started; }, 2);
     std::vector<int> disconnect_rets;
     for (potr_peer_id peer : peers)
     {
@@ -466,6 +518,30 @@ TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
     server = nullptr;
     s_server = nullptr;
 
+    // [手順] - 送信に成功した番号ごとの宛先数と、実際に受信したクライアント数を集計する。
+    accepted[0].insert(accepted[1].begin(), accepted[1].end());
+    if (close_ret == POTR_OK)
+    {
+        // [手順] - 確認が済んだデータの通知が、クライアントのコールバックまで終わるのを待つ。
+        (void)wait_for(
+            [&accepted]
+            {
+                return std::all_of(accepted[0].begin(), accepted[0].end(),
+                                   [](const std::pair<const size_t, size_t> &each)
+                                   { return s_recipients[each.first].size() >= each.second; });
+            });
+    }
+    std::map<size_t, size_t> received;
+    bool invalid_delivery;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        invalid_delivery = s_invalid_delivery;
+        for (const auto &entry : s_recipients)
+        {
+            received.emplace(entry.first, entry.second.size());
+        }
+    }
+
     // Assert
     ASSERT_EQ((size_t)4, disconnect_rets.size()); // [確認_正常系] - 4 ピアを切断したこと。
     for (int ret : disconnect_rets)
@@ -474,6 +550,14 @@ TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
     }
     // [確認_正常系] - 切断と送信の後もサーバーを閉じられ、戻り値が POTR_OK または POTR_ERR_DISCONNECTED であること。(切断の時点で未確認のデータがあるかは、時機によって変わるため)
     EXPECT_THAT(close_ret, AnyOf(POTR_OK, POTR_ERR_DISCONNECTED));
+    EXPECT_TRUE(sent_before_disconnect); // [確認_正常系] - 切断を始める前に全ピア宛の送信が成功すること。
+    if (close_ret == POTR_OK)
+    {
+        // [確認_正常系] - 長さの誤りと同じクライアントへの重複配送がないこと。
+        EXPECT_FALSE(invalid_delivery);
+        // [確認_正常系] - 送信に成功した全番号で、送信時の宛先数と受信したクライアント数が一致すること。
+        EXPECT_EQ(accepted[0], received);
+    }
 }
 // [サブ手順参照 名前=porterSendRecvHandleConcurrencyTest.TearDown]
 

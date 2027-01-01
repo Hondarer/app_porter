@@ -491,12 +491,17 @@ class certificateGroupKeyRenewTest : public testing::Test
     }
 
     /** 指定した受信役に届くまで、text を繰り返して送ります。 */
-    bool send_until_received(size_t receiver, const std::string &text, int64_t timeout_ms = 10000)
+    bool send_until_received(size_t receiver, const std::string &text, int64_t timeout_ms = 10000,
+                             size_t *accepted = nullptr)
     {
         return wait_for(
             [&]
             {
-                (void)potr_service_send(sending_, POTR_PEER_NA, text.data(), text.size(), 0, nullptr);
+                const int result = potr_service_send(sending_, POTR_PEER_NA, text.data(), text.size(), 0, nullptr);
+                if (result == POTR_OK && accepted != nullptr)
+                {
+                    ++*accepted;
+                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 const std::vector<std::string> data = snapshot(receiver).data;
                 return !data.empty() && data.back() == text;
@@ -1453,7 +1458,10 @@ TEST_F(certificateGroupKeyRenewTest, close_during_distribution_does_not_wait_for
     global_.udp_health_timeout = porter_test_time_setting_ms(20000U);
     ASSERT_EQ(POTR_OK, open_sender());               // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_receiver(0U, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
-    ASSERT_TRUE(send_until_received(0U, "ready"));   // [状態確認] - 受信役に "ready" が届くこと。
+    // [状態確認] - 受信役が接続を通知してから送信を始められること。
+    ASSERT_TRUE(wait_for([] { return snapshot(0U).connected != 0U; }));
+    size_t accepted = 0U;
+    ASSERT_TRUE(send_until_received(0U, "ready", 10000, &accepted)); // [状態確認] - 受信役に "ready" が届くこと。
 
     // [状態] - 受信役 0 の KEY_ACK を失わせて、鍵を配っている状態を続ける。
     acknowledgement_losses_[0].store(kLoseAll);
@@ -1473,9 +1481,14 @@ TEST_F(certificateGroupKeyRenewTest, close_during_distribution_does_not_wait_for
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
 
+    // [手順] - 確認が済んだデータの通知が、受信役のコールバックまで終わるのを待つ。
+    (void)wait_for([accepted] { return snapshot(0U).data.size() >= accepted; });
+
     // Assert
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
     EXPECT_GT(10000, elapsed_ms);  // [確認_正常系] - 閉じる処理が 10 秒以内に終わること。
+    // [確認_正常系] - 接続後に送信に成功した "ready" が、再試行を含めて全件届くこと。
+    EXPECT_EQ(std::vector<std::string>(accepted, "ready"), snapshot(0U).data);
 }
 
 // 失効リストを読めないときは、前回の失効リストで確かめ直すことの確認 (AC-08)

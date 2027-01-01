@@ -315,4 +315,6 @@ TEST(porterSendRecvNonblockingStopIntegrationTest, multicast_send_recv_with_ttl)
 
     EXPECT_EQ(POTR_OK, potr_service_close(tx)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(rx)); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
+    // [確認_正常系] - 両端を閉じた時点で、受信件数が送信に成功した 1 件と一致すること。
+    EXPECT_EQ(1, g_recv_count.load(std::memory_order_acquire));
 }

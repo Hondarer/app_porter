@@ -44,6 +44,7 @@ class porterSendRecvPathGroupReportTest : public testing::Test
     potr_context *receiver = nullptr;
     cplat_socket observer = CPLAT_INVALID_SOCKET;
     std::vector<uint16_t> ports;
+    std::vector<uint8_t> sent;
 
     // [サブ手順 名前=porterSendRecvPathGroupReportTest.SetUp]
     void SetUp() override
@@ -60,14 +61,21 @@ class porterSendRecvPathGroupReportTest : public testing::Test
     // [サブ手順 名前=porterSendRecvPathGroupReportTest.TearDown]
     void TearDown() override
     {
+        int close_ret = POTR_ERR_DISCONNECTED;
         if (sender != nullptr)
         {
+            close_ret = potr_service_close(sender); // [手順] - 送信者を閉じる。
             // [状態確認] - 送信者を終了でき、戻り値が POTR_OK または POTR_ERR_DISCONNECTED であること。(届かない経路へ送った DATA を、受信者が受け取らないことがあるため)
-            EXPECT_THAT(potr_service_close(sender), testing::AnyOf(POTR_OK, POTR_ERR_DISCONNECTED));
+            EXPECT_THAT(close_ret, testing::AnyOf(POTR_OK, POTR_ERR_DISCONNECTED));
         }
         if (receiver != nullptr)
         {
             EXPECT_EQ(POTR_OK, potr_service_close(receiver)); // [状態確認] - 受信者を終了できること。
+        }
+        if (close_ret == POTR_OK)
+        {
+            // [確認_正常系] - 経路の切り替え前後に送信に成功したマーカーが、全件順に届くこと。
+            EXPECT_EQ(sent, report_test_messages);
         }
         if (observer != CPLAT_INVALID_SOCKET)
         {
@@ -172,12 +180,21 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
                                                                    marker) != report_test_messages.end();
                                               });
     };
+    const auto send_marker = [this](uint8_t marker)
+    {
+        const int result = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING, nullptr);
+        if (result == POTR_OK)
+        {
+            sent.push_back(marker);
+        }
+        return result;
+    };
     // Pre-Assert
     // Act
     for (int attempt = 0; attempt < 500 && !delivered; attempt++)
     {
         const uint8_t marker = 1;
-        actual_ret = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING, nullptr);
+        actual_ret = send_marker(marker);
         std::unique_lock<std::mutex> lock(report_test_mutex);
         delivered = report_test_condition.wait_for(lock, std::chrono::milliseconds(20),
                                                    [] { return !report_test_messages.empty(); });
@@ -186,14 +203,14 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     for (uint8_t marker = 2U; !switched && std::chrono::steady_clock::now() < deadline; marker++)
     {
-        actual_ret = potr_service_send(sender, POTR_PEER_NA, &marker, 1, POTR_SEND_BLOCKING, nullptr);
+        actual_ret = send_marker(marker);
         const bool lower_received = wait_delivered(marker, std::chrono::milliseconds(20));
         switched = !observe_primary(marker) && lower_received;
     }
     // [手順] - 番号を変えた DATA を、下位経路だけに届くまで送る。
     /* 上の繰り返しは 1 回に 100 ミリ秒以上かかるため、番号は 200 に達しない。 */
     const uint8_t confirmed_marker = 200U;
-    actual_ret = potr_service_send(sender, POTR_PEER_NA, &confirmed_marker, 1, POTR_SEND_BLOCKING, nullptr);
+    actual_ret = send_marker(confirmed_marker);
     const bool confirmation_delivered = wait_delivered(confirmed_marker, std::chrono::seconds(10));
     primary_received_data = observe_primary(confirmed_marker);
     // [手順] - 切り替え後の別 DATA が最優先経路へ複製されていないか観測する。

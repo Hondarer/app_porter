@@ -151,8 +151,9 @@ TEST_P(porterCloseDeliveryCertificateFinTest, end_notice_confirms_received_data)
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
 
     // Assert
-    EXPECT_EQ(0, failures);           // [確認_正常系 回数=PARAM] - 5 件の送信をすべて受け付けたこと。
-    EXPECT_TRUE(received);            // [確認_正常系 回数=PARAM] - 局 1 に、最後の番号が届くこと。
+    EXPECT_EQ(0, failures);                      // [確認_正常系 回数=PARAM] - 5 件の送信をすべて受け付けたこと。
+    EXPECT_TRUE(received);                       // [確認_正常系 回数=PARAM] - 局 1 に、最後の番号が届くこと。
+    EXPECT_EQ(allReceived(1), receivedBy(1, 1)); // [確認_正常系 回数=PARAM] - 最初の番号 0 を含む 6 件が順に届くこと。
     EXPECT_EQ(POTR_OK, receiver_ret); // [確認_正常系 回数=PARAM] - 局 1 を閉じる戻り値が POTR_OK であること。
     EXPECT_TRUE(finished);            // [確認_正常系 回数=PARAM] - 送る局が、局 1 の終了による切断を通知すること。
     EXPECT_EQ(POTR_OK, closed.ret);   // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が POTR_OK であること。

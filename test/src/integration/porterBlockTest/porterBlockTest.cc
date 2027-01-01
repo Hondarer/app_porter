@@ -178,6 +178,7 @@ class porterBlockTest : public TestWithParam<BlockParam>
     potr_context *receiver = nullptr;
     potr_global_config global = {};
     potr_service_def service = {};
+    std::vector<std::string> sent;  /**< 送信に成功したデータを、送った順に記録します。 */
     int sender_close_ret = POTR_OK; /**< 期待する、送信役の potr_service_close() の戻り値です。 */
     int _pad = 0;
 
@@ -236,13 +237,32 @@ class porterBlockTest : public TestWithParam<BlockParam>
     void TearDown() override
     {
         // [手順] - 開いている送信役と受信役を閉じる。
+        const int result = (sender != nullptr) ? potr_service_close(sender) : sender_close_ret;
         // [確認_正常系] - 送信役の potr_service_close() の戻り値が sender_close_ret であること。
-        EXPECT_EQ(sender_close_ret, (sender != nullptr) ? potr_service_close(sender) : sender_close_ret);
+        EXPECT_EQ(sender_close_ret, result);
 
         // [確認_正常系] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
         EXPECT_EQ(POTR_OK, (receiver != nullptr) ? potr_service_close(receiver) : POTR_OK);
+
+        if (sender != nullptr && result == POTR_OK &&
+            (service.type == POTR_TYPE_UNICAST || service.type == POTR_TYPE_MULTICAST ||
+             service.type == POTR_TYPE_BROADCAST))
+        {
+            // [確認_正常系] - 送信に成功した初回から解除後の再試行までの全件が、送った順に届くこと。
+            EXPECT_EQ(sent, s_log.data);
+        }
     }
     // [サブ手順終了]
+
+    int sendAndRecord(const std::string &text)
+    {
+        const int result = sendText(sender, text);
+        if (result == POTR_OK)
+        {
+            sent.push_back(text);
+        }
+        return result;
+    }
 
     // [サブ手順 名前=porterBlockTest.openPair]
     /** 受信役と送信役を開き、すべての経路の接続と、1 件の配送を確かめます。 */
@@ -291,16 +311,16 @@ class porterBlockTest : public TestWithParam<BlockParam>
                 return s_log.connected == 1U && s_log.path_connected[0] == 1U &&
                        (param.path_count == 1 || s_log.path_connected[1] == 1U);
             }));
-        int first_ret = sendText(sender, "first");
+        int first_ret = sendAndRecord("first");
 
         // TCP の送信役は、受信役の通知より少し遅れて送信できるようになるため、送信できるまで繰り返す。
         for (int i = 0; i < 1000 && first_ret == POTR_ERR_DISCONNECTED; i++)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            first_ret = sendText(sender, "first");
+            first_ret = sendAndRecord("first");
         }
 
-        ASSERT_EQ(POTR_OK, first_ret); // [状態確認] - "first" を送る sendText() の戻り値が POTR_OK であること。
+        ASSERT_EQ(POTR_OK, first_ret); // [状態確認] - "first" を送る sendAndRecord() の戻り値が POTR_OK であること。
 
         // [状態確認] - "first" の通知を待つ s_log.wait() の戻り値が true であること。
         ASSERT_TRUE(s_log.wait([&] { return s_log.data == std::vector<std::string>({"first"}); }));
@@ -318,7 +338,7 @@ class porterBlockTest : public TestWithParam<BlockParam>
     {
         for (int i = 0; i < 100; i++)
         {
-            (void)sendText(sender, text); // 接続の前の送信は失敗するため、戻り値は明示的に破棄する。
+            (void)sendAndRecord(text);
 
             if (s_log.wait([&] { return !s_log.data.empty() && s_log.data.back() == text; }, 100))
             {
@@ -364,7 +384,7 @@ TEST_P(porterBlockTest, communication_stops_and_resumes_on_the_same_handles)
 
     for (int i = 0; i < 3 && is_sender; i++)
     {
-        send_rets.push_back(sendText(sender, "blocked"));
+        send_rets.push_back(sendAndRecord("blocked"));
     }
 
     for (int i = 0; i < 3 && !is_sender; i++)
@@ -471,7 +491,7 @@ TEST_P(porterBlockPathTest, remaining_path_continues_until_all_paths_are_blocked
 
     for (int i = 0; i < 5; i++)
     {
-        send_rets.push_back(sendText(sender, "path1-" + std::to_string(i)));
+        send_rets.push_back(sendAndRecord("path1-" + std::to_string(i)));
     }
 
     const bool continued = s_log.wait([&] { return s_log.data.size() == 6U; });
@@ -486,7 +506,7 @@ TEST_P(porterBlockPathTest, remaining_path_continues_until_all_paths_are_blocked
 
     rets.push_back(potr_service_block(blocked(), POTR_BLOCK_ALL_PEERS, 1U)); // [手順] - 残りの経路 1 も閉塞する。
     const bool disconnected = s_log.wait([&] { return s_log.disconnected == 1U; });
-    const int blocked_ret = (param.role == POTR_ROLE_SENDER) ? sendText(sender, "blocked") : POTR_ERR_BLOCKED;
+    const int blocked_ret = (param.role == POTR_ROLE_SENDER) ? sendAndRecord("blocked") : POTR_ERR_BLOCKED;
 
     // [手順] - 経路 0 を解除し、送信役から "after" を、届くまで繰り返し送る。
     rets.push_back(potr_service_unblock(blocked(), POTR_BLOCK_ALL_PEERS, 0U));

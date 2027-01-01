@@ -121,13 +121,19 @@ class apiCloseUdpFixture : public Test
                 [this](cplat_condvar *, cplat_local_lock *, cplat_timespan timeout)
                 {
                     now_ms += std::max<int64_t>(toMilliseconds(timeout), 1);
+                    const bool notified = now_ms >= wake_ms;
+                    if (notified)
+                    {
+                        now_ms = wake_ms;
+                        wake_ms = kNoDeadline;
+                    }
 
                     if (on_wait)
                     {
                         on_wait();
                     }
 
-                    return CPLAT_ERR_TIMEOUT;
+                    return notified ? CPLAT_OK : CPLAT_ERR_TIMEOUT;
                 });
 
         // [状態] - potr_internal_close_remaining() から、deadline_ms までの残り時間を返し、過ぎた場合は記録して POTR_ERR_TIMEOUT を返すように既定動作を設定する。
@@ -233,6 +239,7 @@ class apiCloseUdpFixture : public Test
     potr_context ctx = {};
     potr_internal_peer_context peers[3] = {};
     int64_t now_ms = 0;                /**< テストの時刻 [ms]。 */
+    int64_t wake_ms = kNoDeadline;     /**< 通知で待機を解除する時刻 [ms]。 */
     int64_t deadline_ms = kNoDeadline; /**< サービスを閉じる期限 [ms]。 */
     int64_t send_ms = 0;               /**< 1 回の問い合わせの送出にかかる時間 [ms]。 */
     int64_t shared_until_ms = 1000;    /**< multicast と broadcast で、待つのをやめる時刻 [ms]。 */
@@ -426,19 +433,32 @@ TEST_P(apiCloseUdpTest, blocked_or_failed_service_is_not_queried)
     ON_CALL(mock_porter, potr_internal_block_is_service_blocked(&ctx))
         .WillByDefault([&blocked](const potr_context *) { return blocked; });
 
-    // Pre-Assert
+    for (int confirmed : {0, 1})
+    {
+        if (confirmed != 0)
+        {
+            confirmAll(); // [状態] - 2 回目は全員の確認を終えた状態にする。
+        }
+        for (int failed : {0, 1})
+        {
+            SCOPED_TRACE(Message() << "confirmed " << confirmed << ", failed " << failed);
+            blocked = 1 - failed;
+            cplat_atomic_store_i32(&ctx.fatal_error, failed != 0 ? POTR_ERR_IO : POTR_OK, CPLAT_MEMORY_ORDER_RELEASE);
+            // [状態] - 閉塞と、閉塞を解いて異常が起きた状態を順に設定する。
 
-    // Act
-    api_confirm_udp_delivery(&ctx); // [手順] - 閉塞した状態で、確認の処理を行う。
-    blocked = 0;
-    cplat_atomic_store_i32(&ctx.fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE);
-    api_confirm_udp_delivery(&ctx); // [手順] - 閉塞を解き、継続できない異常が起きた状態で、確認の処理を行う。
-    const int result = api_decide_udp_close_result(&ctx); // [手順] - 戻り値を決める。
+            // Pre-Assert
 
-    // Assert
-    EXPECT_TRUE(query_times.empty());         // [確認_正常系 回数=PARAM] - 問い合わせを送らないこと。
-    EXPECT_EQ(0, now_ms);                     // [確認_正常系 回数=PARAM] - 待たないこと。
-    EXPECT_EQ(POTR_ERR_DISCONNECTED, result); // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
+            // Act
+            api_confirm_udp_delivery(&ctx);                       // [手順] - 確認の処理を行う。
+            const int result = api_decide_udp_close_result(&ctx); // [手順] - 閉塞または異常のまま戻り値を決める。
+
+            // Assert
+            EXPECT_TRUE(query_times.empty()); // [確認_正常系 回数=PARAM*4] - 問い合わせを送らないこと。
+            EXPECT_EQ(0, now_ms);             // [確認_正常系 回数=PARAM*4] - 待たないこと。
+            // [確認_正常系 回数=PARAM*4] - 確認済みなら POTR_OK、未確認なら POTR_ERR_DISCONNECTED であること。
+            EXPECT_EQ(confirmed != 0 ? POTR_OK : POTR_ERR_DISCONNECTED, result);
+        }
+    }
 }
 
 namespace
@@ -494,7 +514,7 @@ TEST_P(apiCloseUdpTest, recorded_facts_decide_result_after_confirmation)
 namespace
 {
 
-/** 1 対 1 の種別で、相手の状態と、確認を待つ時間の組です。 */
+/** 相手の状態と、確認を待つ時間の組です。 */
 struct PeerStateCase
 {
     const char *name;
@@ -505,6 +525,8 @@ struct PeerStateCase
     int is_alive;           /**< 相手とつながっているか。 */
     int64_t last_packet_ms; /**< 問い合わせの後に、最後にパケットが届く時刻 [ms]。0 は届かないことを表す。 */
     int64_t expected_ms;    /**< 待つのをやめる時刻 [ms]。 */
+    int confirmed = 0;
+    int _pad = 0;
 };
 
 void PrintTo(const PeerStateCase &, std::ostream *);
@@ -519,7 +541,7 @@ class apiCloseUdpPeerTest : public apiCloseUdpFixture, public WithParamInterface
 {
 };
 
-// 1 対 1 の種別で、確かめられないと分かっている相手を待たず、一度も範囲を知らせていない相手は 1 秒待ち、パケットが届く間は待ち続けることの確認 (AC-16)
+// 確かめられないと分かっている相手を待たず、一度も範囲を知らせていない相手は 1 秒待ち、パケットが届く間は待ち続けることの確認 (AC-16)
 // potr-req: id=POTR-SERVICE-FUNC-026; uuid=9eab7eff-4b7b-4ac8-8724-32ed874e2e05
 TEST_P(apiCloseUdpPeerTest, waits_only_for_reachable_peer)
 {
@@ -541,12 +563,22 @@ TEST_P(apiCloseUdpPeerTest, waits_only_for_reachable_peer)
     peer.flow_send_limit = limit;
     cplat_atomic_store_i32(&peer.health_alive, param.is_alive, CPLAT_MEMORY_ORDER_RELEASE);
 
+    if (param.confirmed != 0)
+    {
+        confirmAll(); // [状態] - 相手の確認を終えた状態にする。
+    }
+
     // [状態] - param.last_packet_ms まで、待機から戻るたびに相手からパケットが届くようにする。
     on_wait = [&]()
     {
         const cplat_monotonic_time at = timeOf((std::min)(now_ms, param.last_packet_ms));
 
-        if (param.last_packet_ms != 0)
+        if (param.station.type == POTR_TYPE_MULTICAST || param.station.type == POTR_TYPE_BROADCAST)
+        {
+            // 受信者の管理表が返す期限を、最後の到着から 1 秒後に更新する。
+            shared_until_ms = (std::min)(now_ms, param.last_packet_ms) + 1000;
+        }
+        else if (param.last_packet_ms != 0)
         {
             peer.flow_last_packet_at = at;
             // [状態確認] - 最後にパケットが届いた時刻を記録する戻り値が CPLAT_OK であること。
@@ -564,7 +596,8 @@ TEST_P(apiCloseUdpPeerTest, waits_only_for_reachable_peer)
     EXPECT_EQ(param.expected_ms, now_ms); // [確認_正常系 回数=PARAM] - 待つのをやめる時刻が一致すること。
     // [確認_正常系 回数=PARAM] - 待たない相手には、問い合わせも送らないこと。
     EXPECT_EQ(param.expected_ms == 0, query_times.empty());
-    EXPECT_EQ(POTR_ERR_DISCONNECTED, result); // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
+    // [確認_正常系 回数=PARAM] - 確認済みなら POTR_OK、未確認なら POTR_ERR_DISCONNECTED であること。
+    EXPECT_EQ(param.confirmed != 0 ? POTR_OK : POTR_ERR_DISCONNECTED, result);
 }
 
 INSTANTIATE_TEST_SUITE_P(States, apiCloseUdpPeerTest,
@@ -572,6 +605,9 @@ INSTANTIATE_TEST_SUITE_P(States, apiCloseUdpPeerTest,
                                 PeerStateCase{"unicast_dropped_limit", kUnicast, 1, 1, 0, 0, 0, 0},
                                 PeerStateCase{"unicast_without_connection_state", kUnicast, 1, 0, 0, 0, 0, 1000},
                                 PeerStateCase{"unicast_packets_until_600", kUnicast, 1, 0, 0, 0, 600, 1600},
+                                PeerStateCase{"multicast_packets_until_600", kMulticast, 1, 0, 0, 1, 600, 1600},
+                                PeerStateCase{"broadcast_packets_until_600", kBroadcast, 1, 0, 0, 1, 600, 1600},
+                                PeerStateCase{"bidir_disconnected_confirmed", kBidir, 1, 0, 0, 0, 0, 0, 1},
                                 PeerStateCase{"bidir_dropped_limit", kBidir, 1, 1, 0, 1, 0, 0},
                                 PeerStateCase{"bidir_disconnected", kBidir, 1, 0, 0, 0, 0, 0},
                                 PeerStateCase{"bidir_peer_closed", kBidir, 1, 0, 1, 1, 0, 0},
@@ -645,6 +681,25 @@ TEST_F(apiCloseUdpFixture, server_queries_only_unconfirmed_peers)
     // Arrange
     // [サブ手順参照 名前=apiCloseUdpFixture.SetUp]
     useStation(kServer);
+    for (auto &peer : peers)
+    {
+        peer.active = 0; // [状態] - 全員が未接続の状態にする。
+    }
+
+    // Pre-Assert
+
+    // Act
+    api_confirm_udp_delivery(&ctx);                             // [手順] - 接続相手がいない状態で確認する。
+    const int empty_result = api_decide_udp_close_result(&ctx); // [手順] - 戻り値を決める。
+
+    // Assert
+    EXPECT_TRUE(query_times.empty()); // [確認_正常系] - 問い合わせを送らないこと。
+    EXPECT_EQ(0, now_ms);             // [確認_正常系] - 待たないこと。
+    EXPECT_EQ(POTR_OK, empty_result); // [確認_正常系] - 戻り値が POTR_OK であること。
+
+    // Arrange
+    peers[0].active = 1;
+    peers[kUnconfirmedPeer].active = 1;
     peers[2].active = 0; // [状態] - 位置 2 を使っていない状態とし、確かめていない番号を残す。
     peers[2].delivery.confirmed_seq = kNextSeq - 1U;
     on_wait = [this]() { confirmAll(); }; // [状態] - 最初の待機の間に、最後まで届いたことが分かるようにする。
@@ -659,6 +714,46 @@ TEST_F(apiCloseUdpFixture, server_queries_only_unconfirmed_peers)
     // [確認_正常系] - 確認が終わっていない相手だけに、1 回問い合わせること。
     EXPECT_EQ((std::vector<const potr_internal_peer_context *>{&peers[kUnconfirmedPeer]}), query_peers);
     EXPECT_EQ(POTR_OK, result); // [確認_正常系] - 使っていない位置を数えず、戻り値が POTR_OK であること。
+
+    // Arrange
+    now_ms = 0;
+    query_times.clear();
+    query_peers.clear();
+    wake_ms = 100;
+    for (size_t i = 0U; i < 2U; i++)
+    {
+        peers[i].delivery.confirmed_seq = kNextSeq - 1U;
+        peers[i].delivery.close_query_at = potr_internal_optional_monotonic_time_none();
+    }
+    // [状態] - 未確認の 2 人が 100 ミリ秒と 300 ミリ秒にそれぞれ返信する。
+    on_wait = [this]()
+    {
+        if (now_ms == 100)
+        {
+            peers[0].delivery.confirmed_seq = kNextSeq;
+            wake_ms = 300;
+        }
+        if (now_ms == 300)
+        {
+            peers[1].delivery.confirmed_seq = kNextSeq;
+        }
+    };
+
+    // Pre-Assert
+
+    // Act
+    api_confirm_udp_delivery(&ctx);                                // [手順] - 2 人の確認を待つ。
+    const int parallel_result = api_decide_udp_close_result(&ctx); // [手順] - 戻り値を決める。
+
+    // Assert
+    ASSERT_GE(query_times.size(), 2U); // [確認_正常系] - 問い合わせが 2 回以上あること。
+    // [確認_正常系] - 最初の 2 回はどちらも開始時刻に送ること。
+    EXPECT_EQ((std::vector<int64_t>{0, 0}), std::vector<int64_t>(query_times.begin(), query_times.begin() + 2));
+    // [確認_正常系] - 最初の 2 回の相手が未確認の 2 人であること。
+    EXPECT_THAT(std::vector<const potr_internal_peer_context *>(query_peers.begin(), query_peers.begin() + 2),
+                testing::UnorderedElementsAre(&peers[0], &peers[1]));
+    EXPECT_EQ(300, now_ms);              // [確認_正常系] - 遅い相手の返信時に戻ること。
+    EXPECT_EQ(POTR_OK, parallel_result); // [確認_正常系] - 戻り値が POTR_OK であること。
 }
 
 // 相手ごとの送出に時間がかかる場合に、期限を過ぎた時点で残りの相手へ送るのをやめ、期限の超過とすることの確認
@@ -815,6 +910,35 @@ TEST_P(apiCloseUdpSharedTest, excluded_receiver_is_not_waited)
     // Assert
     EXPECT_EQ(0, now_ms);                     // [確認_正常系 回数=PARAM] - 待たないこと。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, result); // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
+
+    for (size_t remaining : {1U, 0U})
+    {
+        SCOPED_TRACE(remaining);
+        now_ms = 0;
+        query_times.clear();
+        shared_status = {2U, 2U, 1U}; // [状態] - 未確認の 2 人のうち、通常の受信者だけを待つ。
+        wake_ms = 300;
+        on_wait = [this, remaining]()
+        {
+            if (now_ms >= 300)
+            {
+                // [状態] - 300 ミリ秒で通常の受信者が返信し、除外した受信者の返信の有無を変える。
+                shared_status = {2U, remaining, 0U};
+            }
+        };
+
+        // Pre-Assert
+
+        // Act
+        api_confirm_udp_delivery(&ctx);                             // [手順] - 通常の受信者の確認を待つ。
+        const int mixed_result = api_decide_udp_close_result(&ctx); // [手順] - 戻り値を決める。
+
+        // Assert
+        EXPECT_FALSE(query_times.empty()); // [確認_正常系 回数=PARAM*2] - 問い合わせを送ること。
+        EXPECT_EQ(300, now_ms);            // [確認_正常系 回数=PARAM*2] - 通常の受信者の返信時に戻ること。
+        // [確認_正常系 回数=PARAM*2] - 未確認が残れば POTR_ERR_DISCONNECTED、残らなければ POTR_OK であること。
+        EXPECT_EQ(remaining != 0U ? POTR_ERR_DISCONNECTED : POTR_OK, mixed_result);
+    }
 }
 
 // 確認が終わっていない受信者を 1 つの問い合わせに載せきれない場合に、全員を複数に分けて続けて送ることの確認
@@ -831,10 +955,14 @@ TEST_P(apiCloseUdpSharedTest, queries_cover_all_unconfirmed_receivers)
     // Act
     api_confirm_udp_delivery(&ctx); // [手順] - 確認の処理を行う。
 
+    const int result = api_decide_udp_close_result(&ctx); // [手順] - 戻り値を決める。
+
     // Assert
     // [確認_正常系 回数=PARAM] - 1 つに 3 個まで載せ、3 回に分けて 7 個すべてを載せること。
     EXPECT_EQ((std::vector<size_t>{3U, 3U, 1U}), query_counts);
     EXPECT_EQ((std::vector<int64_t>{0, 0, 0}), query_times); // [確認_正常系 回数=PARAM] - 同じ時刻に続けて送ること。
+    EXPECT_EQ(10, now_ms);                                   // [確認_正常系 回数=PARAM] - 最初の待機の後に戻ること。
+    EXPECT_EQ(POTR_OK, result);                              // [確認_正常系 回数=PARAM] - 戻り値が POTR_OK であること。
 }
 
 // 複数の問い合わせに分けて送る場合に、期限を過ぎた時点で残りを送るのをやめ、期限の超過とすることの確認

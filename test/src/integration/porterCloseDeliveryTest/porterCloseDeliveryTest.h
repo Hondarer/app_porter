@@ -170,10 +170,13 @@ inline std::condition_variable s_changed;
 inline station_tracker s_stations;
 inline StationLog s_logs[kStations];
 inline Filter s_filter;
+using DataObserver = std::function<void(uint32_t, const cplat_ipv4_endpoint *)>;
+inline DataObserver s_on_data;                   /* 単発と一括に共通の、送る局が DATA を OS へ渡す直前の観測 */
 inline std::vector<std::vector<uint8_t>> s_held; /* 後で送り直すために残した、受け取る局 1 のパケット */
 inline std::vector<std::string> s_close_traces;
-inline int s_is_replaying = 0;         /* 残したパケットを、受け取る局 1 が次に送るときに送り直すか */
-inline int s_is_continuation_held = 0; /* 送る局が、メッセージの続きを載せた DATA を渡すのを止めるか */
+inline std::vector<size_t> s_replayed_sizes; /* 再投入で OS が受け付けた長さ。送出失敗時は 0 */
+inline int s_is_replaying = 0;               /* 残したパケットを、受け取る局 1 が次に送るときに送り直すか */
+inline int s_is_continuation_held = 0;       /* 送る局が、メッセージの続きを載せた DATA を渡すのを止めるか */
 
 inline bool wait_for(const std::function<bool()> &condition, int64_t timeout_ms = kWaitMs)
 {
@@ -309,6 +312,19 @@ inline int send_datagram(cplat_socket_watch *watch, const void *data, size_t siz
     if (station == kSender)
     {
         hold_continuation(data, size);
+        uint32_t seq = 0U;
+        if ((packet_flags(data, size, &seq) & POTR_FLAG_DATA) != 0U)
+        {
+            DataObserver observe;
+            {
+                std::lock_guard<std::mutex> lock(s_mutex);
+                observe = s_on_data;
+            }
+            if (observe)
+            {
+                observe(seq, endpoint);
+            }
+        }
     }
 
     if (station > kSender)
@@ -331,9 +347,11 @@ inline int send_datagram(cplat_socket_watch *watch, const void *data, size_t siz
         {
             size_t held_sent = 0U;
 
-            /* 送れなかった場合は、テストが期待する状況にならないだけのため、戻り値は明示的に破棄する。 */
-            (void)delegate_real_cplat_socket_watch_sendto(watch, each.data(), each.size(), endpoint, &held_sent,
-                                                          nullptr);
+            const int result =
+                delegate_real_cplat_socket_watch_sendto(watch, each.data(), each.size(), endpoint, &held_sent, nullptr);
+            std::lock_guard<std::mutex> lock(s_mutex);
+            s_replayed_sizes.push_back(result == CPLAT_OK ? held_sent : 0U);
+            s_changed.notify_all();
         }
 
         if (!pass(station, 0, copy.data(), copy.size()))
@@ -440,7 +458,9 @@ class porterCloseDeliveryFixture : public testing::Test
             }
 
             s_filter = nullptr;
+            s_on_data = nullptr;
             s_held.clear();
+            s_replayed_sizes.clear();
             s_close_traces.clear();
             s_is_replaying = 0;
             s_is_continuation_held = 0;

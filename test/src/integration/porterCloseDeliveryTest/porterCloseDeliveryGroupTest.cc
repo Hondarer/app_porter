@@ -174,6 +174,51 @@ void PrintTo(const ExcludedParam &param, std::ostream *os)
     *os << param.name;
 }
 
+/* 局 1 が失った DATA と、その再送の要求に対する拒否を照合する。s_mutex の下で記録する。 */
+struct Refusal
+{
+    int64_t missing = -1;
+    std::string reason;
+    int matched = 0;
+    int excluded = 0;
+
+    void observe(const Wire &wire)
+    {
+        potr_packet header = {};
+
+        if (wire.size < POTR_PACKET_HEADER_SIZE || missing < 0)
+        {
+            return;
+        }
+
+        std::memcpy(&header, wire.data, POTR_PACKET_HEADER_SIZE);
+        if (cplat_ntoh32(header.ack_num) != missing)
+        {
+            return;
+        }
+
+        if (wire.is_to_receiver == 0 && (wire.flags & POTR_FLAG_NACK) != 0U)
+        {
+            reason = "NACK seq=" + std::to_string(missing) +
+                     " from excluded receiver=" + std::to_string(cplat_ntoh32(header.session_id)) + " -> REJECT";
+            std::memcpy(identity.data() + POTR_IDENTITY_UTC_SEC_OFF, &header.session_tv_sec,
+                        sizeof(header.session_tv_sec));
+            std::memcpy(identity.data() + POTR_IDENTITY_UTC_NSEC_OFF, &header.session_tv_nsec,
+                        sizeof(header.session_tv_nsec));
+            std::memcpy(identity.data() + POTR_IDENTITY_ID_OFF, &header.session_id, sizeof(header.session_id));
+        }
+
+        if (wire.is_to_receiver != 0 && (wire.flags & POTR_FLAG_REJECT) != 0U && !reason.empty() &&
+            wire.payload_size == identity.size() && std::equal(identity.begin(), identity.end(), wire.payload))
+        {
+            matched = 1;
+        }
+    }
+
+    std::array<uint8_t, POTR_REJECT_PAYLOAD_SIZE> identity{};
+    uint32_t _pad = 0U; /**< 8 [byte] アラインメント用の明示パディング。 */
+};
+
 class porterCloseDeliveryExcludedTest : public porterCloseDeliveryFixture, public WithParamInterface<ExcludedParam>
 {
 };
@@ -190,6 +235,24 @@ TEST_P(porterCloseDeliveryExcludedTest, only_excluded_receiver_is_refused)
     const Route &route = GetParam().route;
     const bool is_timed_out = GetParam().is_timed_out != 0;
     const auto lost = std::make_shared<int64_t>(0);
+
+    const auto refusal = std::make_shared<Refusal>();
+
+    // [状態] - 控えがないための拒否と区別するため、除外した局の再送を断った警告を記録する。
+    ON_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
+        .WillByDefault(
+            [refusal](cplat_tracer *tracer, cplat_trace_level level, const cplat_utc_time *timestamp, const char *text)
+            {
+                if (text != nullptr && std::strstr(text, "from excluded receiver=") != nullptr)
+                {
+                    std::lock_guard<std::mutex> lock(s_mutex);
+                    if (!refusal->reason.empty() && std::strstr(text, refusal->reason.c_str()) != nullptr)
+                    {
+                        refusal->excluded = 1;
+                    }
+                }
+                return record_trace(tracer, level, timestamp, text);
+            });
 
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     global.window_size = 16U;
@@ -218,11 +281,17 @@ TEST_P(porterCloseDeliveryExcludedTest, only_excluded_receiver_is_refused)
     // [手順] - 次の番号の DATA を、局 1 ではすべて、局 2 では 1 回だけ失わせ、続く 100 件を送る。
     const Filter drop_once = drop_first_time(lost_number, lost_number, lost);
     set_filter(
-        [excluded_number = static_cast<int64_t>(lost_number), drop_once](const Wire &wire)
+        [excluded_number = static_cast<int64_t>(lost_number), drop_once, refusal](const Wire &wire)
         {
             if (wire.station == kExcluded)
             {
-                return !is_notice(wire) && wire.number != excluded_number;
+                if (wire.is_to_receiver != 0 && wire.number == excluded_number)
+                {
+                    refusal->missing = wire.seq;
+                    return false;
+                }
+                refusal->observe(wire);
+                return !is_notice(wire);
             }
 
             return wire.station != 2 || drop_once(wire);
@@ -243,7 +312,8 @@ TEST_P(porterCloseDeliveryExcludedTest, only_excluded_receiver_is_refused)
         late_ret = sendNumber();
     }
 
-    const bool finished = waitReceived(2, route.receiver_count);
+    // [手順] - 期限を過ぎさせる場合の追加分も含め、局 1 から全員に最後の番号が届くまで待つ。
+    const bool finished = waitReceived(1, route.receiver_count);
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
 
     // Assert
@@ -252,10 +322,14 @@ TEST_P(porterCloseDeliveryExcludedTest, only_excluded_receiver_is_refused)
     EXPECT_TRUE(excluded);        // [確認_正常系 回数=PARAM] - 局 1 の通知が届かなくても、ほかの局に届き続けること。
     EXPECT_EQ(1, *lost);          // [確認_正常系 回数=PARAM] - 局 2 で、DATA を 1 回失わせたこと。
     EXPECT_TRUE(others_received); // [確認_正常系 回数=PARAM] - ほかの局に、続く 100 件の最後まで届くこと。
+    // [確認_異常系 回数=PARAM] - 局 1 が失った通番への要求を、除外を理由に断ったこと。
+    EXPECT_EQ(1, refusal->excluded);
+    // [確認_異常系 回数=PARAM] - 局 1 の要求とセッション識別子と通番が一致する REJECT が届いたこと。
+    EXPECT_EQ(1, refusal->matched);
     EXPECT_TRUE(refused);         // [確認_異常系 回数=PARAM] - 局 1 が、再送を断られて切断を通知すること。
     EXPECT_TRUE(recovered);       // [確認_正常系 回数=PARAM] - 局 1 が、その後のデータを受け取ること。
     EXPECT_EQ(POTR_OK, late_ret); // [確認_正常系 回数=PARAM] - 最後の送信の戻り値が POTR_OK であること。
-    EXPECT_TRUE(finished);        // [確認_正常系 回数=PARAM] - ほかの局に、最後の番号が届くこと。
+    EXPECT_TRUE(finished);        // [確認_正常系 回数=PARAM] - 局 1 を含む全員に、最後の番号が届くこと。
 
     // [確認_異常系 回数=PARAM] - 再送を断られた番号が、局 1 に届いていないこと。
     EXPECT_THAT(receivedBy(kExcluded, kExcluded)[0], Not(Contains(lost_number)));
