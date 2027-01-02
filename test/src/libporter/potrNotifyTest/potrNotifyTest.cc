@@ -147,10 +147,10 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
         std::this_thread::yield();
     }
     {
-        potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
         // [手順] - 通知領域を確保できない通知を登録する。
         potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
         // [手順] - 異常確定後も通知を試みる。
+        potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
     }
     waiter.join(); // [手順] - 異常通知で送信待機が解除されるまで待つ。
     // [手順] - 受け皿の登録を外す。中断した送信の結果は確かめないため、戻り値は明示的に破棄する。

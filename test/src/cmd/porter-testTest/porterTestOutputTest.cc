@@ -533,8 +533,8 @@ TEST(porterTestOutputTest, shutdown_callback_skips_stop_input_after_screen_clear
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_stop_input(_)).Times(0);
 
     // Act
-    test_invoke_shutdown_callback();
     // [手順] - 保護対象解除後に終了要求 callback を実行する。
+    test_invoke_shutdown_callback();
 
     // Assert
     // [確認_異常系] - Pre-Assert の通り stop_input を呼び出さないこと。
@@ -1096,8 +1096,8 @@ TEST(porterTestOutputTest, path_event_shows_question_mark_when_format_fails)
         .WillOnce(Return(CPLAT_OK));
 
     // Act
-    test_on_path_state_event(11, POTR_EVENT_PATH_CONNECTED, 4U, states);
     // [手順] - 経路 4 の CONNECTED を on_recv() へ渡す。
+    test_on_path_state_event(11, POTR_EVENT_PATH_CONNECTED, 4U, states);
 
     // Assert
     // [確認_異常系] - Pre-Assert の通り、不完全な一覧を出さず states=? を表示すること。
@@ -1185,10 +1185,10 @@ TEST(porterTestOutputTest, path_event_shows_all_states_in_order)
         .WillOnce(Return(CPLAT_OK));
 
     // Act
-    test_on_path_state_event(9, POTR_EVENT_PATH_CONNECTED, 2U, states);
     // [手順] - 経路 2 の CONNECTED を on_recv() へ渡す。
-    test_on_path_state_event(9, POTR_EVENT_PATH_DISCONNECTED, 5U, states);
+    test_on_path_state_event(9, POTR_EVENT_PATH_CONNECTED, 2U, states);
     // [手順] - 経路 5 の DISCONNECTED を on_recv() へ渡す。
+    test_on_path_state_event(9, POTR_EVENT_PATH_DISCONNECTED, 5U, states);
 
     // Assert
     // [確認_正常系] - Pre-Assert の通り、接続と切断の両方で全経路の状態を順番どおりに表示すること。

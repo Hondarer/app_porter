@@ -208,6 +208,7 @@ class certificateGroupTest : public Test
             return;
         }
 
+        // [手順] - 仮の枠とピアの認証の状態、ロック、コンテキストを破棄する。
         for (int i = 0; i < kMaxPeers; i++)
         {
             potr_internal_certificate_state_dispose(&handshakes[i].certificate);
@@ -219,33 +220,33 @@ class certificateGroupTest : public Test
         cplat_local_lock_dispose(ctx->certificate_mutex);
         std::free(ctx);
         ctx = nullptr;
-        // [手順] - 仮の枠とピアの認証の状態、ロック、コンテキストを破棄する。
     }
     // [サブ手順終了]
 
     // [サブ手順 名前=certificateGroupTest.UseServer]
     void UseServer()
     {
+        // [状態] - 自局を ID 2 とし、ID 1 の相手が開始する、開始側でない局にする。
         ctx->group_self_index = 1;
         ctx->self_member_id = kLargeMember;
         peers[0].member_id = kSmallMember;
-        // [状態] - 自局を ID 2 とし、ID 1 の相手が開始する、開始側でない局にする。
     }
     // [サブ手順終了]
 
     // [サブ手順 名前=certificateGroupTest.UseClient]
     void UseClient()
     {
+        // [状態] - 自局を ID 1 とし、ID 2 の相手へ自局から開始する、開始側の局にする。
         ctx->group_self_index = 0;
         ctx->self_member_id = kSmallMember;
         peers[0].member_id = kLargeMember;
-        // [状態] - 自局を ID 1 とし、ID 2 の相手へ自局から開始する、開始側の局にする。
     }
     // [サブ手順終了]
 
     // [サブ手順 名前=certificateGroupTest.EstablishPeer]
     void EstablishPeer(uint8_t client_random)
     {
+        // [状態] - 相手のセッション 0x55 で、乱数が client_random の ClientHello による鍵 (受信の鍵 0x11) を確立済みにする。
         peers[0].peer_session_known = 1;
         peers[0].peer_session_id = kPeerSessionId;
         peers[0].peer_session_ts.tv_sec = 2000;
@@ -260,7 +261,6 @@ class certificateGroupTest : public Test
         peers[0].certificate.client_random_known = 1;
         peers[0].certificate.destination[0].address = 0x0100007FU;
         peers[0].certificate.destination[0].port = 0x3930U;
-        // [状態] - 相手のセッション 0x55 で、乱数が client_random の ClientHello による鍵 (受信の鍵 0x11) を確立済みにする。
     }
     // [サブ手順終了]
 

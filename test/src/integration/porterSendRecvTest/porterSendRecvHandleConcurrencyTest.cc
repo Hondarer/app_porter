@@ -505,8 +505,8 @@ TEST_F(porterSendRecvHandleConcurrencyTest, n1_disconnect_peers_while_sending)
     for (potr_peer_id peer : peers)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        disconnect_rets.push_back(potr_peer_disconnect(srv, peer));
         // [手順] - 送信を続けたまま、ピアを 1 つずつ potr_peer_disconnect() で切断する。
+        disconnect_rets.push_back(potr_peer_disconnect(srv, peer));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     stop.store(true);

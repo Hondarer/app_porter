@@ -102,6 +102,7 @@ class certificateTest : public Test
             return;
         }
 
+        // [手順] - 受信者の管理表、認証の状態、ロック、コンテキストを破棄する。
         while (ctx->receivers != nullptr)
         {
             potr_internal_receiver *receiver = ctx->receivers;
@@ -115,7 +116,6 @@ class certificateTest : public Test
         cplat_local_lock_dispose(ctx->certificate_mutex);
         std::free(ctx);
         ctx = nullptr;
-        // [手順] - 受信者の管理表、認証の状態、ロック、コンテキストを破棄する。
     }
     // [サブ手順終了]
 

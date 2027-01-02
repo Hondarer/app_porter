@@ -202,8 +202,8 @@ TEST(packetSealTest, counters_and_nonces_are_unique_for_every_emission)
             packet.payload_size = 0;
             packet.payload = nullptr;
         }
-        actual_ret[i] = potr_internal_packet_seal(&session, &packet, key, wire, &wire_size);
         // [手順] - 同じセッションで PING 2 回、DATA の経路複製と再送、各制御パケットを封緘する。
+        actual_ret[i] = potr_internal_packet_seal(&session, &packet, key, wire, &wire_size);
     }
     // Assert
     EXPECT_EQ(9U, nonces.size());   // [確認_正常系] - 同じ鍵で nonce が 9 個すべて異なること。
@@ -1503,6 +1503,8 @@ TEST(packetSealTest, nack_counter_is_resolved_against_used_counters)
     potr_internal_u128 ignored = {};
     potr_packet short_nack = {};
     uint8_t payload[POTR_NACK_PAYLOAD_SIZE + 1U] = {};
+    // 正しい大きさより 1 [byte] 短い NACK のペイロードの大きさ。
+    constexpr size_t kShortNackPayloadSize = POTR_NACK_PAYLOAD_SIZE - 1U;
     potr_internal_tx_session_init(&session);
     nack_bitmap_set(payload + POTR_NACK_OFF_BITMAP, 0U); // [状態] - 最初の番号を求めるビット列を用意する。
     session.next_counter_lo = 100U; // [状態] - 番号 0 から 99 を使ったセッションを用意する。
@@ -1522,7 +1524,7 @@ TEST(packetSealTest, nack_counter_is_resolved_against_used_counters)
 
     // [手順] - ペイロードが 43 バイトと 45 バイトの NACK を渡す。
     short_nack.payload = payload;
-    short_nack.payload_size = static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE - 1U);
+    short_nack.payload_size = static_cast<uint16_t>(kShortNackPayloadSize);
     const int short_ret = potr_internal_tx_session_resolve_nack(&session, &short_nack, &ignored);
     short_nack.payload_size = static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE + 1U);
     const int long_ret = potr_internal_tx_session_resolve_nack(&session, &short_nack, &ignored);

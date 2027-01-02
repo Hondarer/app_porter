@@ -137,8 +137,8 @@ TEST(threadRecvSlotTest, compressed_message_one_over_max_message_size_skips_data
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, POTR_EVENT_DATA, _, _)).Times(0);
 
     // Act
-    thread_recv_slot_deliver_payload_elem(&slot, &elem);
     // [手順] - max_message_size + 1 の圧縮エレメントを受信スロットへ渡す。
+    thread_recv_slot_deliver_payload_elem(&slot, &elem);
 
     // Assert
     // [確認_異常系] - Pre-Assert の Times(0) を満たし DATA コールバックを呼ばないこと。
@@ -310,9 +310,9 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, POTR_EVENT_DATA, _, _)).Times(0);
 
     // Act
+    // [手順] - 1 バイト超過データの分割フラグメントを順次受信スロットへ渡す。
     thread_recv_slot_deliver_payload_elem(&slot, &frag1);
     thread_recv_slot_deliver_payload_elem(&slot, &frag2);
-    // [手順] - 1 バイト超過データの分割フラグメントを順次受信スロットへ渡す。
 
     // Assert
     // [確認_異常系] - Pre-Assert の Times(0) を満たし DATA コールバックを呼ばないこと。

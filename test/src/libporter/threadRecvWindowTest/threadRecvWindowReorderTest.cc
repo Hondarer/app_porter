@@ -191,14 +191,13 @@ TEST_P(threadRecvWindowReorderTest, nack_carries_highest_accepted_counter)
     slot.tx_session = &ctx.tx_session;
     slot.accepted_counter = &ctx.accepted_counter;
 
+    // [状態] - 追跡中のセッションから、送出番号の上位が 3 で、下位が 5、9、7 の順にパケットを受け入れたことにする。
     for (uint64_t counter : {UINT64_C(5), UINT64_C(9), UINT64_C(7)})
     {
         potr_packet accepted = {};
         accepted.tx_counter_high = 3U;
         accepted.tx_counter = counter;
         potr_internal_accepted_counter_note(&ctx.accepted_counter, &accepted);
-
-        // [状態] - 追跡中のセッションから、送出番号の上位が 3 で、下位が 5、9、7 の順にパケットを受け入れたことにする。
     }
 
     // Pre-Assert

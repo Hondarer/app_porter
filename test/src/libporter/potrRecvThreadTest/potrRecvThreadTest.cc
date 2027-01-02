@@ -1215,6 +1215,8 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
         uint16_t flags;
         uint8_t padding[2]; // 構造体の末尾を 4 バイト境界にそろえるためのパディング
     };
+    // 正しい大きさより 1 [byte] 短い NACK のペイロードの大きさ。
+    constexpr size_t kShortNackPayloadSize = POTR_NACK_PAYLOAD_SIZE - 1U;
     // [状態] - 片方向 UDP の 3 種と各 RAW の送信者で、DATA、PING、FIN、REJECT、FIN_ACK、問い合わせ、受信者を載せた問い合わせ、長さが不正な受信報告、
     //          状態の値が不正な受信報告、許可数が 0 なのに送出上限がある受信報告、ペイロードのない NACK、長さが 1 バイト違う NACK、先頭の番号を求めない NACK、
     //          まだ使っていない送出番号を示す NACK を 1 件ずつ受信する。
@@ -1235,11 +1237,9 @@ TEST(potrRecvThreadTest, oneway_sender_records_unreceivable_control_packets_as_m
         {"report_state", {0xFFU}, static_cast<uint16_t>(POTR_MAX_PATH), 0U, POTR_FLAG_REPORT, {}},
         {"report_limit", {}, static_cast<uint16_t>(POTR_MAX_PATH), 1U, POTR_FLAG_REPORT, {}},
         {"nack_empty", {}, 0U, 0U, POTR_FLAG_NACK, {}},
-
-        /* 文字列の大きさの例外: size-minus-one - 1 バイト短いペイロードであり、文字列の長さではない。 */
         {"nack_short",
          {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U},
-         static_cast<uint16_t>(POTR_NACK_PAYLOAD_SIZE - 1U),
+         static_cast<uint16_t>(kShortNackPayloadSize),
          0U,
          POTR_FLAG_NACK,
          {}},

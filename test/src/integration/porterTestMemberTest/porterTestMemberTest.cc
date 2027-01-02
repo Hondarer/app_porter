@@ -448,10 +448,8 @@ TEST_F(porterTestMemberTest, sends_to_selected_peer_and_to_all)
     EXPECT_THAT(output_third, HasSubstr("送信完了。")); // [確認_正常系] - 全員への送信が完了すること。
     EXPECT_TRUE(actual_all_first);  // [確認_正常系] - 全員への送信の結果に、メンバー 1 の行があること。
     EXPECT_TRUE(actual_all_second); // [確認_正常系] - 全員への送信の結果に、メンバー 2 の行があること。
-
-    // Cleanup
-    // [サブ手順参照 名前=porterTestMemberTest.TearDown]
 }
+// [サブ手順参照 名前=porterTestMemberTest.TearDown]
 
 // 3 台の参加者で、2 局が同じ相手へ burst を送ったときに、相手ごとの件数と集計が表示されることの確認
 TEST_F(porterTestMemberTest, burst_is_counted_for_each_peer)
@@ -503,10 +501,8 @@ TEST_F(porterTestMemberTest, burst_is_counted_for_each_peer)
 
     // [確認_正常系] - メンバー 3 が選ばなかったメンバー 1 に、メンバー 3 からの burst が届かないこと。
     EXPECT_THAT(getStdout(stations[0]), Not(HasSubstr("BURST_RESULT")));
-
-    // Cleanup
-    // [サブ手順参照 名前=porterTestMemberTest.TearDown]
 }
+// [サブ手順参照 名前=porterTestMemberTest.TearDown]
 
 // 3 台の参加者で、相手を選んだ閉塞と解除が、一覧、送信の結果、相手の一覧に表れることの確認
 TEST_F(porterTestMemberTest, blocks_and_unblocks_selected_peer)
@@ -577,10 +573,8 @@ TEST_F(porterTestMemberTest, blocks_and_unblocks_selected_peer)
 
     // [確認_異常系] - 閉塞による送信の失敗が、標準エラー出力へ出力されること。
     EXPECT_THAT(error_first, HasSubstr("エラー: 閉塞しているため送信できません (POTR_ERR_BLOCKED)。"));
-
-    // Cleanup
-    // [サブ手順参照 名前=porterTestMemberTest.TearDown]
 }
+// [サブ手順参照 名前=porterTestMemberTest.TearDown]
 
 // 閉塞した状態で開いた参加者が、解除だけでは接続せず、connect で相手ごとに接続することの確認
 TEST_F(porterTestMemberTest, connects_to_selected_peer_after_opening_blocked)
@@ -643,10 +637,8 @@ TEST_F(porterTestMemberTest, connects_to_selected_peer_after_opening_blocked)
     EXPECT_TRUE(actual_station);         // [確認_正常系] - アドレスを指定した範囲の端局と接続すること。
     EXPECT_TRUE(actual_after);           // [確認_正常系] - 固定の相手が接続中と表示されること。
     EXPECT_TRUE(actual_after_station);   // [確認_正常系] - 範囲の端局が接続中と表示されること。
-
-    // Cleanup
-    // [サブ手順参照 名前=porterTestMemberTest.TearDown]
 }
+// [サブ手順参照 名前=porterTestMemberTest.TearDown]
 
 // 範囲の端局が開き直したときに、相手の一覧に古い peer_id が残らず、新しい peer_id で表示されることの確認
 TEST_F(porterTestMemberTest, reopened_station_replaces_old_entry)
@@ -683,7 +675,5 @@ TEST_F(porterTestMemberTest, reopened_station_replaces_old_entry)
 
     // [確認_正常系] - 2 回の相手の一覧が、どちらも 2 件であること。
     EXPECT_EQ(2U, countText(output, "相手の一覧 (2 件):"));
-
-    // Cleanup
-    // [サブ手順参照 名前=porterTestMemberTest.TearDown]
 }
+// [サブ手順参照 名前=porterTestMemberTest.TearDown]

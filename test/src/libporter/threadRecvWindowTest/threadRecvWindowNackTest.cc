@@ -673,8 +673,10 @@ TEST_P(threadRecvWindowRefusalTest, refusal_records_undelivered_unless_received)
     }
     else if (param.known_by == KnownBy::kDataLimit)
     {
+        // ウィンドウの先頭から末尾までの通番の差。保持する DATA の数より 1 小さい。
+        constexpr uint32_t kWindowLastOffset = kWindowSize - 1U;
         // [状態] - DATA に載った範囲で、通番 0 の手前まで届いたと分かる送出上限を受けた状態にする。
-        const uint64_t send_limit = POTR_FLOW_SEND_LIMIT_HELD | (kWindowSize - 1U);
+        const uint64_t send_limit = POTR_FLOW_SEND_LIMIT_HELD | kWindowLastOffset;
         peer.flow_send_limit = send_limit;
         cplat_atomic_store_u64(&ctx_.flow_send_limit, send_limit, CPLAT_MEMORY_ORDER_RELEASE);
     }
