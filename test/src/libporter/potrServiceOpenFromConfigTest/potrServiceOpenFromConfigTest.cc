@@ -122,17 +122,19 @@ TEST_F(PotrServiceOpenFromConfigTest, DerivesTraceConfigPathFromConfigPath)
         SCOPED_TRACE(c.config_path);
 
         // Act
-        int actual_ret =
-            open(c.config_path); // [手順] - サービス設定のパスを指定して potr_service_open_from_config() を呼び出す。
+        // [手順] - サービス設定のパスを指定して potr_service_open_from_config() を呼び出す。
+        int actual_ret = open(c.config_path);
 
         // Assert
         EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
-        EXPECT_EQ(kServiceId,
-                  opened_service_id);      // [確認_正常系] - サービスを開く処理へ、指定したサービスの定義が渡ること。
+
+        // [確認_正常系] - サービスを開く処理へ、指定したサービスの定義が渡ること。
+        EXPECT_EQ(kServiceId, opened_service_id);
         EXPECT_EQ(1, has_trace_path);      // [確認_正常系] - サービスを開く処理へ、専用ファイルのパスが渡ること。
         EXPECT_EQ(c.expected, trace_path); // [確認_正常系] - 専用ファイルのパスが、規則どおりに導いたパスであること。
-        EXPECT_EQ(c.config_path,
-                  opened_paths.back()); // [確認_正常系] - 読み込むサービス設定が、指定したパスであること。
+
+        // [確認_正常系] - 読み込むサービス設定が、指定したパスであること。
+        EXPECT_EQ(c.config_path, opened_paths.back());
     }
 
     EXPECT_EQ(5, open_calls);        // [確認_正常系] - サービスを開く処理が、呼び出しごとに 1 回呼ばれること。
@@ -154,8 +156,8 @@ TEST_F(PotrServiceOpenFromConfigTest, TooLongDerivedPath_OpensWithoutTrace)
     ASSERT_LT(config_path.size(), static_cast<size_t>(PLATFORM_LONG_PATH_UTF8_SIZE));
 
     // Act
-    int actual_ret =
-        open(config_path); // [手順] - サービス設定のパスを指定して potr_service_open_from_config() を呼び出す。
+    // [手順] - サービス設定のパスを指定して potr_service_open_from_config() を呼び出す。
+    int actual_ret = open(config_path);
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);  // [確認_正常系] - 戻り値が POTR_OK であること (サービスを開くことは成功する)。
@@ -186,8 +188,9 @@ TEST_F(PotrServiceOpenFromConfigTest, LongestDerivedPath_IsUsed)
         // Assert
         EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。(確認 2 回)
         EXPECT_EQ(1, has_trace_path); // [確認_正常系] - サービスを開く処理へ、専用ファイルのパスが渡ること。(確認 2 回)
-        EXPECT_EQ(expected_len,
-                  trace_path.size()); // [確認_正常系] - 専用ファイルのパスの長さが期待値であること。(確認 2 回)
+
+        // [確認_正常系] - 専用ファイルのパスの長さが期待値であること。(確認 2 回)
+        EXPECT_EQ(expected_len, trace_path.size());
     }
 
     EXPECT_EQ(0, too_long_warnings); // [確認_正常系] - パスが長すぎる旨の診断出力がないこと。
@@ -207,6 +210,7 @@ TEST_F(PotrServiceOpenFromConfigTest, OpenFailure_IsReturned)
 
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 戻り値が POTR_ERR_IO であること。
+
     // [確認_異常系] - 失敗した場合も、専用ファイルのパスを導いて渡していること。
     EXPECT_EQ("conf/porter-services.trace.jsonc", trace_path);
 }

@@ -64,6 +64,7 @@ class TempDirGuard
     {
         std::ofstream ofs(dir_ / rel, std::ios::binary);
         ofs << content;
+
         return path(rel);
     }
 
@@ -72,6 +73,7 @@ class TempDirGuard
         std::ifstream ifs(dir_ / rel, std::ios::binary);
         std::ostringstream ss;
         ss << ifs.rdbuf();
+
         return ss.str();
     }
 
@@ -84,6 +86,7 @@ class TempDirGuard
     size_t countTempFiles() const
     {
         size_t count = 0U;
+
         for (const auto &entry : std::filesystem::directory_iterator(dir_))
         {
             if (entry.path().filename().u8string().find(".tmp") != std::string::npos)
@@ -91,6 +94,7 @@ class TempDirGuard
                 count++;
             }
         }
+
         return count;
     }
 
@@ -105,11 +109,13 @@ int run_cli(std::vector<std::string> args, std::string *stdout_out, std::string 
     bufs.reserve(args.size() + 1U);
     argv.reserve(args.size() + 1U);
     args.insert(args.begin(), "porter-trace-config");
+
     for (const std::string &a : args)
     {
         bufs.emplace_back(a.begin(), a.end());
         bufs.back().push_back('\0');
     }
+
     for (auto &b : bufs)
     {
         argv.push_back(b.data());
@@ -120,6 +126,7 @@ int run_cli(std::vector<std::string> args, std::string *stdout_out, std::string 
     int rc = __real_main(static_cast<int>(argv.size()), argv.data());
     *stdout_out = testing::internal::GetCapturedStdout();
     *stderr_out = testing::internal::GetCapturedStderr();
+
     return rc;
 }
 
@@ -165,6 +172,7 @@ TEST(porter_trace_configTest, verifiesHelpAndArgumentErrors)
 
     // Act & Assert
     EXPECT_EQ(0, run_cli({"-h"}, &out, &err)); // [確認_正常系] - -h で終了コード 0 を返すこと。
+
     // [確認_正常系] - 使い方に "operation" を含むこと。
     EXPECT_NE(std::string::npos, out.find("operation"));
 
@@ -253,17 +261,21 @@ TEST(porter_trace_configTest, setAddsKeyServiceAndFile)
     // Assert
     std::string content = dir.readFile("a.trace.jsonc");
     EXPECT_EQ(0, rc_key); // [確認_正常系] - キーの追加で終了コード 0 を返すこと。
+
     // [確認_正常系] - 既存の最後のキーの後ろにコンマを補い、キーを同じ字下げで追加すること。
     EXPECT_NE(std::string::npos,
               content.find(std::string("    \"output_dir\": \"") + kAbsDir +
                            "\",\n    \"plaintext\": true,\n    \"allow_body_types\": [\"PING\", \"REPORT\"],\n"
                            "    \"generations\": 5\n  },\n"));
     EXPECT_EQ(0, rc_service); // [確認_正常系] - サービスの追加で終了コード 0 を返すこと。
+
     // [確認_正常系] - 最上位の末尾にサービスの項目を追加すること。
     EXPECT_NE(std::string::npos, content.find("  },\n  \"3003\": {\n    \"enabled\": false\n  }\n}\n"));
+
     // [確認_正常系] - コメントが残ること。
     EXPECT_NE(std::string::npos, content.find("// サービス 1001\n"));
     EXPECT_EQ(0, rc_new); // [確認_正常系] - サービス設定のパスの指定で、専用ファイルを新規作成すること。
+
     // [確認_正常系] - 新規作成した専用ファイルの内容が、指定した値の JSON の字句であること。
     EXPECT_EQ(std::string("{\n  \"1001\": {\n    \"verbosity\": \"metadata\",\n    \"output_dir\": \"") + kAbsDir +
                   "\",\n    \"allow_body_types\": []\n  }\n}\n",
@@ -301,11 +313,13 @@ TEST(porter_trace_configTest, setAcceptsMinFreeSpace)
 
     // Assert
     EXPECT_EQ(0, codes[0]); // [確認_正常系] - 2 GiB の指定で終了コード 0 を返すこと。
+
     // [確認_正常系] - 引用符のない整数として、サービスの項目に追加すること。
     EXPECT_NE(std::string::npos, contents[0].find(added + "2147483648\n"));
     EXPECT_EQ(0, codes[1]); // [確認_正常系] - 0 の指定で終了コード 0 を返すこと。
     EXPECT_NE(std::string::npos, contents[1].find(added + "0\n")); // [確認_正常系] - 値を 0 に置き換えること。
     EXPECT_EQ(0, codes[2]); // [確認_正常系] - 最大値の指定で終了コード 0 を返すこと。
+
     // [確認_正常系] - 値を最大値に置き換えること。
     EXPECT_NE(std::string::npos, contents[2].find(added + "18446744073709551615\n"));
     EXPECT_NE(0, codes[3]);              // [確認_異常系] - 最大値を超える値で、0 以外の終了コードを返すこと。
@@ -331,6 +345,7 @@ TEST(porter_trace_configTest, setEscapesStringsAndKeepsCrlf)
 
     // Assert
     EXPECT_EQ(0, rc); // [確認_正常系] - 終了コード 0 を返すこと。
+
     // [確認_正常系] - 引用符と円記号をエスケープし、CRLF の改行で追加すること。
     EXPECT_EQ(std::string("{\r\n  \"1001\": {\r\n    \"enabled\": false,\r\n    \"output_dir\": \"") + kAbsDir +
                   "/a\\\"b\\\\c\"\r\n  }\r\n}\r\n",
@@ -361,11 +376,14 @@ TEST(porter_trace_configTest, setValidatesTargetServiceBeforeReplacing)
     EXPECT_EQ(2, rc_target);           // [確認_異常系] - 対象のサービスの誤りで終了コード 2 を返すこと。
     EXPECT_EQ(original, after_target); // [確認_異常系] - 対象のサービスの誤りでは置き換えないこと。
     EXPECT_EQ(0U, temp_after_target);  // [確認_異常系] - 置き換えない場合も一時ファイルが残らないこと。
+
     // [確認_異常系] - 対象の誤りの項目を標準エラーに出すこと。
     EXPECT_NE(std::string::npos, err_target.find("/1001/head_bytes"));
     EXPECT_EQ(0, rc_other); // [確認_正常系] - ほかのサービスの誤りだけなら終了コード 0 を返すこと。
+
     // [確認_正常系] - ほかのサービスの誤りを警告として標準エラーに出すこと。
     EXPECT_NE(std::string::npos, err_other.find("警告: /2002/generations"));
+
     // [確認_正常系] - ほかのサービスの誤りがあっても置き換えること。
     EXPECT_NE(std::string::npos, dir.readFile("a.trace.jsonc").find("\"head_bytes\": 32"));
 }
@@ -394,20 +412,25 @@ TEST(porter_trace_configTest, disableKeepsSettingsAndReenable)
 
     // Assert
     EXPECT_EQ(0, rc_one); // [確認_正常系] - サービスの指定の disable で終了コード 0 を返すこと。
+
     // [確認_正常系] - 指定したサービスだけ enabled を false にすること。
     EXPECT_NE(std::string::npos, after_one.find(std::string("\"") + kAbsDir + "\",\n    \"enabled\": false\n  }\n}"));
-    EXPECT_EQ(std::string::npos,
-              after_one.find("\"enabled\": false\n  },")); // [確認_正常系] - ほかのサービスを変えないこと。
+
+    // [確認_正常系] - ほかのサービスを変えないこと。
+    EXPECT_EQ(std::string::npos, after_one.find("\"enabled\": false\n  },"));
     EXPECT_EQ(0, rc_all); // [確認_正常系] - すべてのサービスの disable で終了コード 0 を返すこと。
+
     // [確認_正常系] - すべてのサービスの enabled が false になること (2 件)。
     EXPECT_NE(after_all.find("\"enabled\": false"), after_all.rfind("\"enabled\": false"));
     EXPECT_EQ(0, rc_again); // [確認_正常系] - すでに無効の場合も終了コード 0 を返すこと。
     EXPECT_NE(std::string::npos, out_again.find("変更はありません")); // [確認_正常系] - 変更がないことを示すこと。
     EXPECT_EQ(0, rc_enable); // [確認_正常系] - 再有効化で終了コード 0 を返すこと。
+
     // [確認_正常系] - 再有効化の後も、無効化の前の設定が残ること。
     EXPECT_NE(std::string::npos, after_enable.find("\"head_bytes\": 64,"));
-    EXPECT_NE(std::string::npos,
-              after_enable.find("\"enabled\": true")); // [確認_正常系] - enabled が true になること。
+
+    // [確認_正常系] - enabled が true になること。
+    EXPECT_NE(std::string::npos, after_enable.find("\"enabled\": true"));
 }
 
 // clear (サービスの指定とすべてのサービス) と、対象やファイルがない場合の確認
@@ -434,11 +457,13 @@ TEST(porter_trace_configTest, clearRemovesItemsAndKeepsComments)
 
     // Assert
     EXPECT_EQ(0, rc_last); // [確認_正常系] - 最後のサービスの clear で終了コード 0 を返すこと。
+
     // [確認_正常系] - 最後の項目を取り除き、前の項目のコンマも取り除くこと。
     EXPECT_NE(std::string::npos, after_last.find(std::string("\"") + kAbsDir + "\"\n  }\n  /* サービス 2002 */\n}\n"));
     EXPECT_EQ(0, rc_none);             // [確認_正常系] - 対象の項目がない場合も終了コード 0 を返すこと。
     EXPECT_EQ(after_last, after_none); // [確認_正常系] - 対象の項目がない場合はファイルを変えないこと。
     EXPECT_EQ(0, rc_all);              // [確認_正常系] - すべてのサービスの clear で終了コード 0 を返すこと。
+
     // [確認_正常系] - すべての項目を取り除き、項目の外のコメントを残すこと。
     EXPECT_EQ("{\n  // サービス 1001\n  /* サービス 2002 */\n}\n", after_all);
     EXPECT_EQ(0, rc_no_file);         // [確認_正常系] - 専用ファイルがない場合の clear で終了コード 0 を返すこと。
@@ -462,12 +487,16 @@ TEST(porter_trace_configTest, reportsUnparsableFileAndDuplicateService)
     // Act & Assert
     // [確認_異常系] - 解析できない専用ファイルに対する set の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"set", "--trace-file", broken, "--service", "1001", "enabled=true"}, &out, &err));
+
     // [確認_異常系] - 解析できない専用ファイルに対する clear の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"clear", "--trace-file", broken, "--all"}, &out, &err));
+
     // [確認_異常系] - 解析できない専用ファイルに対する disable の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"disable", "--trace-file", broken, "--all"}, &out, &err));
+
     // [確認_異常系] - 対象のサービスの項目が重複している場合に、set の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"set", "--trace-file", dup, "--service", "1001", "enabled=true"}, &out, &err));
+
     // [確認_異常系] - 対象のサービスの項目が重複している場合に、disable の終了コードが 2 であること。
     EXPECT_EQ(2, run_cli({"disable", "--trace-file", dup, "--service", "1001"}, &out, &err));
 }
@@ -491,6 +520,7 @@ TEST(porter_trace_configTest, retriesRenameTwiceAndKeepsOriginalOnFailure)
     // [Pre-Assert確認_異常系] - cplat_rename() が 3 回呼び出され、いずれも失敗すること。
     // [Pre-Assert手順] - cplat_rename() から CPLAT_ERR_BUSY を返す。
     EXPECT_CALL(mock_cplat, cplat_rename(_, StrEq(trace), _)).Times(3).WillRepeatedly(Return(CPLAT_ERR_BUSY));
+
     // [Pre-Assert確認_異常系] - cplat_sleep() が 3 秒で 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_sleep() から、実際には待たずに CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_sleep(_))
@@ -532,6 +562,7 @@ TEST(porter_trace_configTest, succeedsWhenRenameRecovers)
         .WillOnce(Return(CPLAT_ERR_BUSY))
         .WillOnce(Return(CPLAT_ERR_BUSY))
         .WillOnce(delegate_real_cplat_rename);
+
     // [Pre-Assert確認_正常系] - cplat_sleep() が 2 回呼び出されること (実際には待たない)。
     // [Pre-Assert手順] - cplat_sleep() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_sleep(_)).Times(2).WillRepeatedly(Return(CPLAT_OK));
@@ -541,6 +572,7 @@ TEST(porter_trace_configTest, succeedsWhenRenameRecovers)
 
     // Assert
     EXPECT_EQ(0, rc); // [確認_正常系] - 終了コード 0 を返すこと。
+
     // [確認_正常系] - 置き換え後の内容になること。
     EXPECT_NE(std::string::npos, dir.readFile("a.trace.jsonc").find("\"enabled\": false"));
     EXPECT_EQ(0U, dir.countTempFiles()); // [確認_正常系] - 一時ファイルが残らないこと。
@@ -562,6 +594,7 @@ TEST(porter_trace_configTest, failsWhenSecurityCannotBeCopied)
     // [Pre-Assert確認_異常系] - cplat_file_copy_security() が元のファイルを引き継ぎ元として呼ばれ、失敗すること。
     // [Pre-Assert手順] - cplat_file_copy_security() から CPLAT_ERR_PERMISSION_DENIED を返す。
     EXPECT_CALL(mock_cplat, cplat_file_copy_security(StrEq(trace), _, _)).WillOnce(Return(CPLAT_ERR_PERMISSION_DENIED));
+
     // [Pre-Assert確認_異常系] - cplat_rename() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_rename(_, _, _)).Times(0);
 

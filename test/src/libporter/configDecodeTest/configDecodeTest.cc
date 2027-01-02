@@ -90,6 +90,7 @@ cJSON *parse_jsonc(const std::string &text)
     size_t err_off = 0U;
     cJSON *root = cjson_app_cJSON_ParseJSONCWithLengthOpts(text.data(), text.size(), &status, &err_off);
     EXPECT_EQ(CJSON_APP_JSONC_OK, status);
+
     return root;
 }
 
@@ -102,6 +103,7 @@ bool has_issue(const decode_capture &cap, potr_config_issue_kind kind, const std
             return true;
         }
     }
+
     return false;
 }
 
@@ -114,6 +116,7 @@ const decode_issue *find_issue(const decode_capture &cap, potr_config_issue_kind
             return &it;
         }
     }
+
     return nullptr;
 }
 } // namespace
@@ -178,46 +181,58 @@ TEST(configDecodeTest, validatesStage2RootStructureCanonicalIdsAndDuplicates)
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret1); // [確認_異常系] - ルート配列が拒否されること。
+
     // [確認_異常系] - cap1、POTR_CONFIG_ISSUE_TYPE_MISMATCH、"" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap1, POTR_CONFIG_ISSUE_TYPE_MISMATCH, ""));
 
     // [確認_異常系] - ルートに誤りのある設定に対する potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret2);
     EXPECT_TRUE(cap2.services.empty()); // [確認_異常系] - ルート誤り時に on_service が呼ばれないこと。
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_UNKNOWN_KEY、"/unknown_root" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap2, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/unknown_root"));
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_DUPLICATE_KEY、"/global" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap2, POTR_CONFIG_ISSUE_DUPLICATE_KEY, "/global"));
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_INVALID_SERVICE_ID、"/services/010" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap2, POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, "/services/010"));
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_INVALID_SERVICE_ID、"/services/+1" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap2, POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, "/services/+1"));
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_INVALID_SERVICE_ID、"/services/ 1" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap2, POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, "/services/ 1"));
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_INVALID_SERVICE_ID、"/services/-0" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap2, POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, "/services/-0"));
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_INVALID_SERVICE_ID、"/services/9223372036854775808" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap2, POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, "/services/9223372036854775808"));
     const decode_issue *non_obj = find_issue(cap2, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/services/1001");
     ASSERT_NE(nullptr, non_obj);           // [確認_異常系] - non_obj が nullptr 以外であること。
     EXPECT_EQ(1, non_obj->has_service_id); // [確認_異常系] - non_obj->has_service_id が 1 であること。
+
     // [確認_異常系] - non_obj->service_id が 1001 であること。(正規 ID を持つ非オブジェクト サービスが has_service_id=1 で報告されることの確認)
     EXPECT_EQ(1001, non_obj->service_id);
     const decode_issue *dup_id = find_issue(cap2, POTR_CONFIG_ISSUE_DUPLICATE_KEY, "/services/2002");
     ASSERT_NE(nullptr, dup_id);           // [確認_異常系] - dup_id が nullptr 以外であること。
     EXPECT_EQ(1, dup_id->has_service_id); // [確認_異常系] - dup_id->has_service_id が 1 であること。
     EXPECT_EQ(2002, dup_id->service_id);  // [確認_異常系] - dup_id->service_id が 2002 であること。
+
     // [確認_異常系] - cap2、POTR_CONFIG_ISSUE_UNKNOWN_KEY、"/services/2002/unknown_inner" を指定した has_issue() の戻り値が false であること。(重複 ID 2002 の本文が検査されないことの確認)
     EXPECT_FALSE(has_issue(cap2, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/services/2002/unknown_inner"));
 
     // [確認_正常系] - 正規の境界 ID の設定に対する potr_internal_config_decode_root() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, ret3_root);
+
     // [確認_正常系] - 正規の境界 ID の設定に対する potr_internal_config_decode_validate_all() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, ret3_all);
     ASSERT_EQ(3U, ids3.count);         // [確認_正常系] - ids3.count が 3 であること。
     EXPECT_EQ(INT64_MIN, ids3.ids[0]); // [確認_正常系] - ids3.ids[0] が INT64_MIN であること。
     EXPECT_EQ(0, ids3.ids[1]);         // [確認_正常系] - ids3.ids[1] が 0 であること。
     EXPECT_EQ(INT64_MAX, ids3.ids[2]); // [確認_正常系] - ids3.ids[2] が INT64_MAX であること。
+
     // [確認_正常系] - cap3.services.size() の戻り値が 3 であること。(境界値 INT64_MIN、0、INT64_MAX がファイル順で返ることの確認)
     EXPECT_EQ(cap3.services.size(), 3U);
     cplat_free(ids3.ids);
@@ -236,6 +251,7 @@ TEST(configDecodeTest, parsesExactTimespanConfigLiterals)
     // [確認_正常系] - "1.234567ms" を指定した potr_internal_config_parse_timespan() の戻り値が POTR_INTERNAL_CONFIG_TIME_PARSE_OK であること。
     EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK, potr_internal_config_parse_timespan("1.234567ms", &value));
     EXPECT_EQ(0, value.tv_sec); // [確認_正常系] - "1.234567ms" を変換した後の value.tv_sec が 0 であること。
+
     // [確認_正常系] - "1.234567ms" を変換した後の value.tv_nsec が 1234567 であること。
     EXPECT_EQ(1234567, value.tv_nsec);
 
@@ -252,24 +268,30 @@ TEST(configDecodeTest, parsesExactTimespanConfigLiterals)
     // [確認_正常系] - "18446744073709551616ns" を指定した potr_internal_config_parse_timespan() の戻り値が POTR_INTERNAL_CONFIG_TIME_PARSE_OK であること。
     EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK,
               potr_internal_config_parse_timespan("18446744073709551616ns", &value));
+
     // [確認_正常系] - "18446744073709551616ns" を変換した後の value.tv_sec が 18446744073 であること。
     EXPECT_EQ(18446744073LL, value.tv_sec);
+
     // [確認_正常系] - "18446744073709551616ns" を変換した後の value.tv_nsec が 709551616 であること。
     EXPECT_EQ(709551616, value.tv_nsec);
 
     // [確認_正常系] - "9223372036854775807.000000001s" を指定した potr_internal_config_parse_timespan() の戻り値が POTR_INTERNAL_CONFIG_TIME_PARSE_OK であること。
     EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK,
               potr_internal_config_parse_timespan("9223372036854775807.000000001s", &value));
+
     // [確認_正常系] - "9223372036854775807.000000001s" を変換した後の value.tv_sec が INT64_MAX であること。
     EXPECT_EQ(INT64_MAX, value.tv_sec);
+
     // [確認_正常系] - "9223372036854775807.000000001s" を変換した後の value.tv_nsec が 1 であること。
     EXPECT_EQ(1, value.tv_nsec);
 
     // [確認_正常系] - "0.000000000000000000000000000000s" を指定した potr_internal_config_parse_timespan() の戻り値が POTR_INTERNAL_CONFIG_TIME_PARSE_OK であること。
     EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_OK,
               potr_internal_config_parse_timespan("0.000000000000000000000000000000s", &value));
+
     // [確認_正常系] - "0.000000000000000000000000000000s" を変換した後の value.tv_sec が 0 であること。
     EXPECT_EQ(0, value.tv_sec);
+
     // [確認_正常系] - "0.000000000000000000000000000000s" を変換した後の value.tv_nsec が 0 であること。
     EXPECT_EQ(0, value.tv_nsec);
 
@@ -308,22 +330,30 @@ TEST(configDecodeTest, rejectsInvalidTimespanConfigLiteralsWithoutChangingOutput
         {
             expected = POTR_INTERNAL_CONFIG_TIME_PARSE_OUT_OF_RANGE;
         }
+
         actual = potr_internal_config_parse_timespan(invalid_values[i], &value);
+
         // [確認_異常系 回数=14] - actual が expected と一致すること。(不正値は INVALID、範囲外は OUT_OF_RANGE として拒否することの確認)
         EXPECT_EQ(expected, actual) << invalid_values[i];
+
         // [確認_異常系 回数=14] - 不正値の変換後も value.tv_sec が 29 のままであること。(出力を変更しないことの確認)
         EXPECT_EQ(29, value.tv_sec) << invalid_values[i];
+
         // [確認_異常系 回数=14] - 不正値の変換後も value.tv_nsec が 31 のままであること。(出力を変更しないことの確認)
         EXPECT_EQ(31, value.tv_nsec) << invalid_values[i];
     }
 
     cplat_timespan value = {37, 41};
+
     // [確認_異常系] - nullptr を指定した potr_internal_config_parse_timespan() の戻り値が POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID であること。
     EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID, potr_internal_config_parse_timespan(nullptr, &value));
+
     // [確認_異常系] - "1s" と nullptr の出力先を指定した potr_internal_config_parse_timespan() の戻り値が POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID であること。
     EXPECT_EQ(POTR_INTERNAL_CONFIG_TIME_PARSE_INVALID, potr_internal_config_parse_timespan("1s", nullptr));
+
     // [確認_異常系] - 不正値の変換後も value.tv_sec が 37 のままであること。(出力を変更しないことの確認)
     EXPECT_EQ(37, value.tv_sec);
+
     // [確認_異常系] - 不正値の変換後も value.tv_nsec が 41 のままであること。(出力を変更しないことの確認)
     EXPECT_EQ(41, value.tv_nsec);
 }
@@ -381,10 +411,12 @@ TEST_P(configDecodeReorderTimeoutTest, distinguishes_omission_from_zero)
 
     // Assert
     EXPECT_EQ(param.expected_ret, ret); // [確認_正常系] - 戻り値が param.expected_ret であること。
+
     if (param.expected_ret == POTR_OK)
     {
         // [確認_正常系] - global.reorder_timeout.control が param.expected_control であること。
         EXPECT_EQ(param.expected_control, global.reorder_timeout.control);
+
         // [確認_正常系] - global.reorder_timeout.value が param.expected_ns ナノ秒であること。
         EXPECT_EQ(param.expected_ns,
                   global.reorder_timeout.value.tv_sec * 1000000000 + global.reorder_timeout.value.tv_nsec);
@@ -578,30 +610,43 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
     // Assert
     // [確認_正常系] - potr_internal_config_decode_target_service() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, ret);
+
     // [確認_正常系] - global.udp_health_interval.control が POTR_TIME_CONTROL_VALUE であること。
     EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.udp_health_interval.control);
+
     // [確認_正常系] - global.udp_health_interval.value.tv_sec が 0 であること。
     EXPECT_EQ(0, global.udp_health_interval.value.tv_sec);
+
     // [確認_正常系] - global.udp_health_interval.value.tv_nsec が 1 であること。
     EXPECT_EQ(1, global.udp_health_interval.value.tv_nsec);
+
     // [確認_正常系] - global.udp_health_timeout.control が POTR_TIME_CONTROL_DISABLED であること。
     EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, global.udp_health_timeout.control);
+
     // [確認_正常系] - global.reorder_timeout.control が POTR_TIME_CONTROL_VALUE であること。
     EXPECT_EQ(POTR_TIME_CONTROL_VALUE, global.reorder_timeout.control);
+
     // [確認_正常系] - global.reorder_timeout.value.tv_sec が 1 であること。
     EXPECT_EQ(1, global.reorder_timeout.value.tv_sec);
+
     // [確認_正常系] - global.reorder_timeout.value.tv_nsec が 500000000 であること。
     EXPECT_EQ(500000000, global.reorder_timeout.value.tv_nsec);
+
     // [確認_正常系] - service.definition.health_interval.control が POTR_TIME_CONTROL_DISABLED であること。
     EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, service.definition.health_interval.control);
+
     // [確認_正常系] - service.definition.health_timeout.control が POTR_TIME_CONTROL_DISABLED であること。
     EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, service.definition.health_timeout.control);
+
     // [確認_正常系] - service.definition.reconnect_interval.control が POTR_TIME_CONTROL_DISABLED であること。
     EXPECT_EQ(POTR_TIME_CONTROL_DISABLED, service.definition.reconnect_interval.control);
+
     // [確認_正常系] - service.definition.connect_timeout.control が POTR_TIME_CONTROL_OS_DEFAULT であること。
     EXPECT_EQ(POTR_TIME_CONTROL_OS_DEFAULT, service.definition.connect_timeout.control);
+
     // [確認_正常系] - service.definition.group_failback.control が POTR_TIME_CONTROL_INHERIT であること。
     EXPECT_EQ(POTR_TIME_CONTROL_INHERIT, service.definition.group_failback.control);
+
     // [確認_正常系] - cap.issues.empty() の戻り値が true であること。(各制御値と ns 精度の時間幅が保存され、誤りが報告されないことの確認)
     EXPECT_TRUE(cap.issues.empty());
     potr_internal_config_service_dispose(&service);
@@ -653,9 +698,11 @@ TEST(configDecodeTest, removedKeysAreReportedAsUnknown)
     for (size_t i = 0U; i < 3U; i++)
     {
         SCOPED_TRACE(names[i]);
+
         // [確認_異常系 回数=3] - global に書いた場合に POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_global[i]);
         EXPECT_TRUE(unknown_global[i]); // [確認_異常系 回数=3] - global の未知のキーとして報告すること。
+
         // [確認_異常系 回数=3] - サービスに書いた場合に POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_service[i]);
         EXPECT_TRUE(unknown_service[i]); // [確認_異常系 回数=3] - サービスの未知のキーとして報告すること。
@@ -693,14 +740,19 @@ TEST(configDecodeTest, rejectsZeroTimeoutAndGroupFailbackValues)
     // Assert
     // [確認_異常系] - global の 0s を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, global_ret);
+
     // [確認_異常系] - global_cap、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/global/udp_health_timeout" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(global_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/udp_health_timeout"));
+
     // [確認_異常系] - service の 0s を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, service_ret);
+
     // [確認_異常系] - service_cap、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/services/1001/health_timeout" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(service_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/health_timeout"));
+
     // [確認_異常系] - service_cap、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/services/1001/connect_timeout" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(service_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/connect_timeout"));
+
     // [確認_異常系] - service_cap、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/services/1001/group_failback" を指定した has_issue() の戻り値が true であること。(4 項目の 0s が OUT_OF_RANGE として拒否されることの確認)
     EXPECT_TRUE(has_issue(service_cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/group_failback"));
 }
@@ -717,6 +769,7 @@ TEST(configDecodeTest, rejectsGroupHealthTimeoutNotLongerThanInterval)
     cJSON *longer_root = parse_jsonc(head + "3.001s\"}}}");
     ASSERT_NE(nullptr, equal_root);  // [状態確認] - equal_root が nullptr 以外であること。
     ASSERT_NE(nullptr, longer_root); // [状態確認] - longer_root が nullptr 以外であること。
+
     // [状態] - 間隔 3s に対し、期限が 3s と 3.001s の unicast_raw_group の設定を用意する。
     decode_capture equal_cap;
     decode_capture longer_cap;
@@ -731,6 +784,7 @@ TEST(configDecodeTest, rejectsGroupHealthTimeoutNotLongerThanInterval)
     // [手順] - 期限が 3s の設定で potr_internal_config_decode_validate_all() を呼び出す。
     int equal_ret = potr_internal_config_decode_validate_all(equal_root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                              &equal_cap, &equal_reporter);
+
     // [手順] - 期限が 3.001s の設定で potr_internal_config_decode_validate_all() を呼び出す。
     int longer_ret = potr_internal_config_decode_validate_all(longer_root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                               &longer_cap, &longer_reporter);
@@ -740,10 +794,13 @@ TEST(configDecodeTest, rejectsGroupHealthTimeoutNotLongerThanInterval)
     // Assert
     // [確認_異常系] - 期限が 3s の potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, equal_ret);
+
     // [確認_異常系] - equal_cap、POTR_CONFIG_ISSUE_CONSTRAINT、"/services/1001/health_timeout" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(equal_cap, POTR_CONFIG_ISSUE_CONSTRAINT, "/services/1001/health_timeout"));
+
     // [確認_正常系] - 期限が 3.001s の potr_internal_config_decode_validate_all() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, longer_ret);
+
     // [確認_正常系] - longer_cap.issues.empty() の戻り値が true であること。
     EXPECT_TRUE(longer_cap.issues.empty());
 }
@@ -790,6 +847,7 @@ TEST_P(configDecodeGroupKeysTest, reports_group_specific_errors)
     potr_internal_config_reporter_init(&reporter, "group.jsonc", on_decode_issue, &cap, 0);
     const std::string key_path = param.key_path;
     int expected_ret = POTR_OK;
+
     if (!key_path.empty())
     {
         expected_ret = POTR_ERR_INVALID_CONFIG;
@@ -805,8 +863,10 @@ TEST_P(configDecodeGroupKeysTest, reports_group_specific_errors)
     // Assert
     // [確認_正常系 回数=PARAM] - potr_internal_config_decode_validate_all() の戻り値が expected_ret であること。
     EXPECT_EQ(expected_ret, ret);
+
     // [確認_正常系 回数=PARAM] - cap.issues.empty() の戻り値が、key_path.empty() の戻り値と一致すること。
     EXPECT_EQ(key_path.empty(), cap.issues.empty());
+
     // [確認_正常系 回数=PARAM] - param.kind と、サービス 1001 の key_path を指定した has_issue() の戻り値が、受け付ける設定では false、拒否する設定では true であること。
     EXPECT_EQ(!key_path.empty(), has_issue(cap, param.kind, "/services/1001" + key_path));
 }
@@ -862,10 +922,13 @@ TEST(configDecodeTest, acceptsTcpHealthTimeoutAboveIntMaxMilliseconds)
     // Assert
     // [確認_正常系] - potr_internal_config_decode_target_service() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, ret);
+
     // [確認_正常系] - global.tcp_health_timeout.value.tv_sec が 2147483 であること。
     EXPECT_EQ(INT64_C(2147483), global.tcp_health_timeout.value.tv_sec);
+
     // [確認_正常系] - global.tcp_health_timeout.value.tv_nsec が 648000000 であること。
     EXPECT_EQ(INT64_C(648000000), global.tcp_health_timeout.value.tv_nsec);
+
     // [確認_正常系] - cap.issues.empty() の戻り値が true であること。(2,147,483,648 [ms] の tcp_health_timeout が正確に保存され、エラーにならないことの確認)
     EXPECT_TRUE(cap.issues.empty());
     potr_internal_config_service_dispose(&service);
@@ -895,8 +958,10 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_bool = potr_internal_config_decode_validate_all(root_bool, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                 &cap_bool, &r_bool);
         cjson_app_cJSON_Delete(root_bool);
+
         // [確認_異常系 回数=23] - 真偽値を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bool);
+
         // [確認_異常系 回数=23] - 真偽値で TYPE_MISMATCH が返ること。
         EXPECT_TRUE(has_issue(cap_bool, POTR_CONFIG_ISSUE_TYPE_MISMATCH, key_path));
 
@@ -907,8 +972,10 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_str = potr_internal_config_decode_validate_all(root_str, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                &cap_str, &r_str);
         cjson_app_cJSON_Delete(root_str);
+
         // [確認_異常系 回数=23] - "-0" を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_str);
+
         // [確認_異常系 回数=23] - 文字列 "-0" が INVALID_VALUE として拒否されること。
         EXPECT_TRUE(has_issue(cap_str, POTR_CONFIG_ISSUE_INVALID_VALUE, key_path));
 
@@ -921,8 +988,10 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
         int ret_dis = potr_internal_config_decode_validate_all(root_dis, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                &cap_dis, &r_dis);
         cjson_app_cJSON_Delete(root_dis);
+
         // [確認_異常系 回数=23] - over を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
         EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_dis);
+
         // [確認_異常系 回数=23] - 時間項目は数値型として拒否し、整数項目は over を範囲外として拒否すること。
         EXPECT_TRUE(has_issue(cap_dis,
                               spec->kind == POTR_CONFIG_VAL_TIME ? POTR_CONFIG_ISSUE_TYPE_MISMATCH
@@ -972,22 +1041,31 @@ TEST(configDecodeTest, validatesAllGlobalKeysAndTimeStringEdgeCases)
     int ret_bad =
         potr_internal_config_decode_validate_all(bad_edge, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap_bad, &r_bad);
     cjson_app_cJSON_Delete(bad_edge);
+
     // [確認_異常系] - 不正な設定に対する potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bad);
+
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_TYPE_MISMATCH、"/global/window_size" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/window_size"));
+
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_TYPE_MISMATCH、"/global/max_payload" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/max_payload"));
+
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_TYPE_MISMATCH、"/global/send_queue_depth" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/send_queue_depth"));
+
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_INVALID_VALUE、"/global/udp_health_timeout" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/udp_health_timeout"));
+
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/global/flow_control_capacity" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/flow_control_capacity"));
+
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_UNKNOWN_KEY、"/global/flow_control_legacy" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/global/flow_control_legacy"));
+
     // [確認_異常系] - 2 回目以降の重複キーは型検査せず DUPLICATE_KEY のみを報告すること。
     EXPECT_TRUE(has_issue(cap_bad, POTR_CONFIG_ISSUE_DUPLICATE_KEY, "/global/reorder_timeout"));
+
     // [確認_異常系] - cap_bad、POTR_CONFIG_ISSUE_TYPE_MISMATCH、"/global/reorder_timeout" を指定した has_issue() の戻り値が false であること。
     EXPECT_FALSE(has_issue(cap_bad, POTR_CONFIG_ISSUE_TYPE_MISMATCH, "/global/reorder_timeout"));
 }
@@ -997,6 +1075,7 @@ TEST(configDecodeTest, reportsIntegerStringsOutOfRangeAndInvalid)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
+
     // [状態] - 整数の項目に、下限より 1 小さい値 (window_size は 2 以上)、上限より 1 大きい値 (max_payload は 65411 以下)、
     //          uint32_t を超える値、数値の後に文字が続く値を、文字列で指定した設定を用意する。
     const std::string json = "{"
@@ -1023,14 +1102,19 @@ TEST(configDecodeTest, reportsIntegerStringsOutOfRangeAndInvalid)
     // Assert
     // [確認_異常系] - potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+
     // [確認_異常系] - 下限より 1 小さい "1" が、"/global/window_size" の OUT_OF_RANGE として報告されること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/window_size"));
+
     // [確認_異常系] - 上限より 1 大きい "65412" が、"/global/max_payload" の OUT_OF_RANGE として報告されること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/max_payload"));
+
     // [確認_異常系] - uint32_t を超える "4294967296" が、"/global/send_queue_depth" の OUT_OF_RANGE として報告されること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/send_queue_depth"));
+
     // [確認_異常系] - "12x" が、"/global/max_message_size" の INVALID_VALUE として報告されること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_INVALID_VALUE, "/global/max_message_size"));
+
     // [確認_異常系] - "12x" が、"/global/max_message_size" の OUT_OF_RANGE としては報告されないこと。
     EXPECT_FALSE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/global/max_message_size"));
 }
@@ -1100,8 +1184,10 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     // [Pre-Assert確認_異常系] - cplat_passphrase_to_key() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_passphrase_to_key() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_passphrase_to_key(_, _, _)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
     // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - トレース出力にパスフレーズの値が含まれないこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, HasSubstr(secret_phrase))).Times(0);
 
@@ -1116,60 +1202,86 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     // Assert
     // [確認_異常系] - service 設定の誤りに対する potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/ttl" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/ttl"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/broadcast_addr" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/broadcast_addr"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/max_peers" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/max_peers"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/udp_receive_buffer_size" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/udp_receive_buffer_size"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/flow_control_excluded_receiver_count" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(
         has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_excluded_receiver_count"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/flow_control_receive_buffer_percent" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/flow_control_receive_buffer_percent"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1001/cert_file" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1001/cert_file"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/services/1001/src_addr1" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/src_addr1"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_UNKNOWN_KEY、"/services/1001/src_addr01" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/services/1001/src_addr01"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_OUT_OF_RANGE、"/services/1001/src_addr9" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_OUT_OF_RANGE, "/services/1001/src_addr9"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_INVALID_VALUE、"/services/1001/path_group2" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_INVALID_VALUE, "/services/1001/path_group2"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_KEY_DERIVATION、"/services/1001/encrypt_key" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_KEY_DERIVATION, "/services/1001/encrypt_key"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_UNKNOWN_KEY、"/services/1001/unknown_svc" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_UNKNOWN_KEY, "/services/1001/unknown_svc"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1002/path_group1" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1002/path_group1"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1002/group_failback" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1002/group_failback"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1002/flow_control_capacity" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1002/flow_control_capacity"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_INVALID_VALUE、"/services/1002/encrypt_key" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_INVALID_VALUE, "/services/1002/encrypt_key"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1003/encrypt_key" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1003/encrypt_key"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1003/crl_file" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1003/crl_file"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_NOT_APPLICABLE、"/services/1003/peer_names" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_NOT_APPLICABLE, "/services/1003/peer_names"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_MISSING、"/services/1003/cert_file" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_MISSING, "/services/1003/cert_file"));
+
     // [確認_異常系] - cap、POTR_CONFIG_ISSUE_MISSING、"/services/1003/key_file" を指定した has_issue() の戻り値が true であること。
     EXPECT_TRUE(has_issue(cap, POTR_CONFIG_ISSUE_MISSING, "/services/1003/key_file"));
+
     for (const auto &it : cap.issues)
     {
         // [確認_異常系] - secret_phrase を探した it.message.find() の戻り値が std::string::npos であること。
         EXPECT_EQ(std::string::npos, it.message.find(secret_phrase));
+
         // [確認_異常系] - コールバックの文字列に encrypt_key の値が含まれないこと。
         EXPECT_EQ(std::string::npos, it.expected.find(secret_phrase));
     }
+
     ASSERT_EQ(1U, cap.auth_paths.size());    // [確認_異常系] - cap.auth_paths.size() の戻り値が 1 であること。
     EXPECT_EQ("pin.pem", cap.auth_paths[0]); // [確認_異常系] - cap.auth_paths[0] が "pin.pem" であること。
+
     // [確認_正常系] - 誤りのある項目は除外し、有効な pinned_certs/0 のみが on_auth_file へ渡ること。
     EXPECT_EQ("/services/1003/pinned_certs/0", cap.auth_key_paths[0]);
 
@@ -1177,6 +1289,7 @@ TEST(configDecodeTest, validatesServiceKeysTypeMatrixAuthAndKeySecrecy)
     size_t scount = 0U;
     const potr_internal_config_field_spec *stab = potr_internal_config_schema_service_table(&scount);
     ASSERT_EQ(36U, scount); // [確認_正常系] - scount が 36 であること。
+
     for (size_t i = 0U; i < scount; i++)
     {
         const potr_internal_config_field_spec *spec = &stab[i];
@@ -1290,6 +1403,7 @@ std::string send_rate_json(const SendRateParam &param)
         {
             service += ",\"src_addr" + number + address;
         }
+
         if (param.type != POTR_TYPE_BROADCAST_RAW && param.type != POTR_TYPE_UNICAST_RAW_GROUP)
         {
             service += ",\"dst_addr" + number + address;
@@ -1317,6 +1431,7 @@ TEST_P(configDecodeSendRateTest, checks_and_notifies_effective_values)
     decode_capture cap;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "rate.jsonc", on_decode_issue, &cap, 0);
+
     // [状態] - param.global_items と param.service_items を書いた設定を用意する。
     cJSON *root = parse_jsonc(send_rate_json(param));
 
@@ -1328,23 +1443,30 @@ TEST_P(configDecodeSendRateTest, checks_and_notifies_effective_values)
                                                                     nullptr, &cap, &reporter);
 
     // Assert
-    EXPECT_EQ((param.key_path == nullptr) ? POTR_OK : POTR_ERR_INVALID_CONFIG,
-              actual_ret); // [確認_正常系] - 誤りを期待しない場合だけ POTR_OK を返すこと。
+    // [確認_正常系] - 誤りを期待しない場合だけ POTR_OK を返すこと。
+    EXPECT_EQ((param.key_path == nullptr) ? POTR_OK : POTR_ERR_INVALID_CONFIG, actual_ret);
+
     // [確認_正常系] - 報告した誤りの数が、誤りを期待しない場合は 0、期待する場合は 1 であること。
     ASSERT_EQ((param.key_path == nullptr) ? 0U : 1U, cap.issues.size());
+
     if (param.key_path != nullptr)
     {
         // [確認_異常系] - cap.issues[0].kind が param.kind と一致すること。
         EXPECT_EQ(param.kind, cap.issues[0].kind);
+
         // [確認_異常系] - cap.issues[0].key_path が param.key_path と一致すること。
         EXPECT_EQ(param.key_path, cap.issues[0].key_path);
+
         // [確認_異常系] - cap.issues[0].expected が param.expected_range と一致すること。
         EXPECT_EQ(param.expected_range, cap.issues[0].expected);
     }
+
     ASSERT_EQ(1U, cap.infos.size());          // [確認_正常系] - cap.infos.size() の戻り値が 1 であること。
     EXPECT_EQ(1001, cap.infos[0].service_id); // [確認_正常系] - cap.infos[0].service_id が 1001 であること。
+
     // [確認_正常系] - cap.infos[0].send_rate_limit が param.rate と一致すること。
     EXPECT_EQ(param.rate, cap.infos[0].send_rate_limit);
+
     // [確認_正常系] - cap.infos[0].send_burst_size が param.burst_size と一致すること。
     EXPECT_EQ(param.burst_size, cap.infos[0].send_burst_size);
 
@@ -1477,6 +1599,7 @@ TEST(configDecodeTest, unknownServiceTypeNotifiesNoSendRate)
     decode_capture cap;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, "type.jsonc", on_decode_issue, &cap, 0);
+
     // [状態] - global に 2 項目を書き、サービスの type に未知の名前を書いた設定を用意する。
     cJSON *root = parse_jsonc("{\"global\":{" RATE_G "," BURST_G "},"
                               "\"services\":{\"1001\":{\"type\":\"unknown\",\"dst_port\":5001}}}");

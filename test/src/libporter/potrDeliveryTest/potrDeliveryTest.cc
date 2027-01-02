@@ -104,8 +104,10 @@ TEST_P(potrDeliverySingleTest, notices_decide_confirmed_number_and_undelivered)
         // Assert
         // [確認_正常系 回数=28] - 未達の有無が step.expected_undelivered であること。
         EXPECT_EQ(step.expected_undelivered, actual_undelivered);
+
         // [確認_正常系 回数=28] - 確かめた番号が step.expected_confirmed であること。
         EXPECT_EQ(step.expected_confirmed, delivery.confirmed_seq);
+
         // [確認_正常系 回数=28] - 未達がある場合の理由が step.expected_reason であること。
         EXPECT_TRUE(step.expected_undelivered == 0 || static_cast<int>(reason) == step.expected_reason);
     }
@@ -200,6 +202,7 @@ TEST_P(potrDeliverySharedTest, notices_decide_confirmed_number_and_undelivered)
         // Assert
         // [確認_正常系 回数=12] - 未達の有無が step.expected_undelivered であること。
         EXPECT_EQ(step.expected_undelivered, actual_undelivered);
+
         // [確認_正常系 回数=12] - 確かめた番号が step.expected_confirmed であること。
         EXPECT_EQ(step.expected_confirmed, delivery.confirmed_seq);
     }
@@ -277,6 +280,7 @@ TEST_P(potrDeliveryFinTest, fin_advances_only_for_notified_session)
     // Assert
     // [確認_正常系 回数=PARAM] - 確かめた番号が param.expected_confirmed であること。
     EXPECT_EQ(param.expected_confirmed, delivery.confirmed_seq);
+
     // [確認_正常系 回数=PARAM] - 番号を使わない場合も、相手が閉じたことを記録すること。
     EXPECT_EQ(1, delivery.is_peer_closed);
 }
@@ -340,6 +344,7 @@ TEST(potrDeliveryTest, first_lost_number_is_kept)
     EXPECT_EQ(9U, fin_before_loss); // [確認_正常系] - 捨てる前は、FIN に載せる番号が、次に受け取る番号であること。
     EXPECT_EQ(1, first);            // [確認_正常系] - 初めて記録したと返すこと。
     EXPECT_EQ(0, second);           // [確認_正常系] - 2 回目は、記録済みと返すこと。
+
     // [確認_正常系] - FIN に載せる番号が、最初に捨てた番号 6 であること。
     EXPECT_EQ(6U, potr_internal_receive_start_fin_seq(&start));
     EXPECT_EQ(5U, start.received_first); // [確認_正常系] - 受け取り始めの番号が変わらないこと。
@@ -418,6 +423,7 @@ TEST(potrReceiveStartTest, first_element_check_is_reset_only_for_new_session)
     // Act
     potr_internal_receive_start_adopt(&start, 30U, &session_ts, 5U); // [手順] - 同じセッションの続きから受け取り直す。
     const int after_same_session = start.is_first_element_checked;
+
     // [手順] - 新しいセッションの番号 7 から受け取り始める。
     potr_internal_receive_start_adopt(&start, 31U, &session_ts, 7U);
 

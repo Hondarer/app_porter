@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_send_queue_wait_drained_until, potr_internal_s
                cplat_monotonic_time deadline)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_send_queue_wait_drained_until(q, deadline);
     }
+
     return mock_ret;
 }

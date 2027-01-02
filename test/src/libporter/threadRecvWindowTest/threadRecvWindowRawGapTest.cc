@@ -103,6 +103,7 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
         delegate_real_cplat_local_lock_create(&ctx.send_window_mutex);
         ctx.peers = &peer;
         ctx.max_peers = 1;
+
         if (type.is_group != 0)
         {
             // [サブ手順参照 名前=threadRecvWindowRawTest.UseGroupPeer]
@@ -112,9 +113,11 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
             peer.dest_addr[0].address = 1U;
             peer.dest_addr[1].address = 2U;
         }
+
         ctx.service.type = type.type;
         ctx.peer_session_id = 10U;
         base_seq = seq_of_ten;
+
         // [状態] - FIN の発火を記録し、受信の状態を終えるように既定動作を設定する。
         ON_CALL(mock_porter, thread_recv_fin_fire(_, _))
             .WillByDefault(
@@ -124,19 +127,23 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
                     *fired->pending_fin = 0;
                     fired->peer = nullptr;
                 });
+
         // [状態] - 監視の処理が組み立てるビューを、fixture のビューと同じにするように既定動作を設定する。
         ON_CALL(mock_porter, thread_recv_slot_init_peer(_, _, _))
             .WillByDefault([this](thread_recv_slot *out, potr_context *, potr_internal_peer_context *)
                            { *out = slot; });
+
         // [状態] - potr_internal_recv_release_held() が、fixture のビューの DATA を渡し終えるように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_recv_release_held(_, _))
             .WillByDefault([this](potr_context *, potr_internal_peer_context *)
                            { thread_recv_window_release_held(&slot); });
         potr_internal_window_recv_reset(slot.recv_window, base_seq);
+
         for (int path = 0; path < n_paths; path++)
         {
             apply(data(10, path));
         } // [状態] - 10 番の DATA を、n_paths 本の経路で受け取る。
+
         notices.clear();
     }
     // [サブ手順終了]
@@ -206,16 +213,19 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
             {
                 thread_recv_health_check_service(&slot);
             }
+
             break;
         case Op::NewSession:
         default:
         {
             DataPacket packet(static_cast<uint32_t>(step.number), "n" + std::to_string(step.number));
             packet.packet.session_id = ctx.peer_session_id + 1U;
+
             if (thread_recv_session_adopt(&slot, &packet.packet) != 0)
             {
                 (void)thread_recv_window_accept_outer(&slot, &packet.packet, step.path);
             }
+
             break;
         }
         }
@@ -229,6 +239,7 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
         {
             apply(step); // [手順] - 入力を 1 つ処理する。
         }
+
         return log(with_paths);
     }
     // [サブ手順終了]
@@ -236,9 +247,11 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
     std::string log(bool with_paths) const
     {
         std::string text;
+
         for (const Notice &notice : notices)
         {
             std::string token = notice.payload;
+
             if (notice.event == POTR_EVENT_CONNECTED)
             {
                 token = "C";
@@ -253,10 +266,13 @@ class threadRecvWindowRawGapTest : public threadRecvWindowRawTest
                 {
                     continue;
                 }
+
                 token = ((notice.event == POTR_EVENT_PATH_CONNECTED) ? "c" : "d") + std::to_string(notice.path);
             }
+
             text += (text.empty() ? "" : " ") + token;
         }
+
         return text;
     }
 
@@ -276,6 +292,7 @@ TEST_P(threadRecvWindowRawGapCaseTest, notifies_loss_at_its_position)
 {
     // Arrange
     const GapCase &param = std::get<2>(GetParam());
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(std::get<0>(GetParam()), std::get<1>(GetParam()), 1));
@@ -289,8 +306,10 @@ TEST_P(threadRecvWindowRawGapCaseTest, notifies_loss_at_its_position)
 
     // Assert
     EXPECT_EQ(param.expected, actual); // [確認_正常系] - 通知の順が param.expected と一致すること。
+
     // [確認_正常系] - セッションが既知のままであること。
     EXPECT_EQ(1, *slot.peer_session_known);
+
     // [確認_正常系] - 再送攻撃の検出の窓が変わらないこと。
     EXPECT_EQ(0, std::memcmp(&replay_before, &peer.replay_window, sizeof(replay_before)));
 }
@@ -359,6 +378,7 @@ TEST_P(threadRecvWindowRawGapTypeTest, zero_wait_skips_immediately)
 {
     // Arrange
     ctx.reorder_wait = cplat_timespan{0, 0}; // [状態] - 待つ時間を 0 にする。
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(GetParam(), 1000U, 1));
@@ -411,12 +431,15 @@ TEST_P(threadRecvWindowRawGapTypeTest, connects_paths_that_received_held_data)
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string one_path = run({data(12, 1), wait(50), data(13, 0)}, true);
     notices.clear();
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string both_paths = run({data(15, 0), data(15, 1), wait(50)}, true);
     notices.clear();
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string ping_path = run({ping(17, 1), wait(50), data(17, 0)}, true);
     notices.clear();
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string fin_path = run({fin(19, 1), wait(50)}, true);
 
@@ -424,8 +447,10 @@ TEST_P(threadRecvWindowRawGapTypeTest, connects_paths_that_received_held_data)
     // [確認_正常系] - 経路 1 だけが受け取った場合は、経路 1 を接続し、経路 0 を次の受信で接続すること。
     EXPECT_EQ("| d0 d1 D c1 C 12 c0 13", one_path);
     EXPECT_EQ("| d0 d1 D c0 c1 C 15", both_paths); // [確認_正常系] - 両方の経路が受け取った場合は、両方を接続すること。
+
     // [確認_正常系] - PING で分かった末尾の欠落では、PING を受けた経路 1 を接続すること。
     EXPECT_EQ("| d0 d1 D c1 C c0 17", ping_path);
+
     // [確認_正常系] - FIN で分かった末尾の欠落では、FIN を受けた経路 1 を接続してから、FIN を発火すること。
     EXPECT_EQ("| d0 d1 D c1 C F", fin_path);
 }
@@ -440,6 +465,7 @@ TEST_P(threadRecvWindowRawGapTypeTest, expired_path_is_not_reconnected)
     ctx.reorder_wait = cplat_timespan{0, 150000000};
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_timeout.value = cplat_timespan{0, 100000000}; // [状態] - 待つ時間を 150、監視の期限を 100 ミリ秒とする。
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(GetParam(), 1000U, 2));
@@ -465,8 +491,10 @@ TEST_P(threadRecvWindowRawGapTypeTest, held_data_is_delivered_before_health_time
     closeSockets(); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     ctx.reorder_wait = cplat_timespan{1, 0};
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
-    ctx.health_timeout.value =
-        cplat_timespan{0, 100000000}; // [状態] - 待つ時間を 1 秒、監視の期限を 100 ミリ秒とする。
+
+    // [状態] - 待つ時間を 1 秒、監視の期限を 100 ミリ秒とする。
+    ctx.health_timeout.value = cplat_timespan{0, 100000000};
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(GetParam(), 1000U, 1));
@@ -476,11 +504,13 @@ TEST_P(threadRecvWindowRawGapTypeTest, held_data_is_delivered_before_health_time
     // Act
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string before = run({data(12), data(13), data(15), ping(17), {Op::Health, 99, 0}}, false);
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string after = run({{Op::Health, 1, 0}}, false);
 
     // Assert
     EXPECT_EQ("", before); // [確認_正常系] - 監視の期限の前は、何も通知しないこと。
+
     // [確認_正常系] - 監視の期限で、2 か所の欠落と待たせていた DATA、PING が示した末尾の欠落を順に通知してから、切断すること。
     EXPECT_EQ("D C 12 13 D C 15 D C D", after);
     EXPECT_EQ(0, slot.recv_gap->pending); // [確認_正常系] - 欠番の待機が残らないこと。
@@ -534,12 +564,14 @@ TEST_P(threadRecvWindowRawGapOnewayTest, fin_without_received_data_ends_silently
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string target_ahead = run({fin(15), wait(49), wait(1)}, false);
     notices.clear();
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     std::string target_behind = run({fin(5)}, false);
 
     // Assert
     // [確認_正常系] - 目標が基点より先にある場合は、待つ時間の後に、欠落を通知せずに FIN を発火すること。
     EXPECT_EQ("| | F", target_ahead);
+
     // [確認_正常系] - 目標が基点より前にある場合は、待つ DATA がないため、直ちに FIN を発火すること。
     EXPECT_EQ("F", target_behind);
 }
@@ -556,8 +588,10 @@ TEST_F(threadRecvWindowRawGapTest, group_held_data_is_delivered_before_pending_f
     closeSockets(); // [状態] - ソケットに、読み終えていないパケットが残っていない状態にする。
     ctx.reorder_wait = cplat_timespan{1, 0};
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
-    ctx.health_timeout.value =
-        cplat_timespan{0, 100000000}; // [状態] - 待つ時間を 1 秒、監視の期限を 100 ミリ秒とする。
+
+    // [状態] - 待つ時間を 1 秒、監視の期限を 100 ミリ秒とする。
+    ctx.health_timeout.value = cplat_timespan{0, 100000000};
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(kGapTypes[3], 1000U, 1));
@@ -589,6 +623,7 @@ TEST_F(threadRecvWindowRawGapTest, reached_sent_end_is_forgotten)
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     (void)run({ping(13), data(11)}, false);
     int before = ctx.recv_gap.has_sent_end;
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.run]
     (void)run({data(12)}, false);
 
@@ -605,6 +640,7 @@ TEST_F(threadRecvWindowRawGapTest, retransmitting_type_does_not_release_held_dat
 {
     // Arrange
     const GapType unicast = {"unicast", POTR_TYPE_UNICAST, 0};
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(unicast, 1000U, 1));
@@ -617,6 +653,7 @@ TEST_F(threadRecvWindowRawGapTest, retransmitting_type_does_not_release_held_dat
 
     // Assert
     EXPECT_EQ("", log(false)); // [確認_正常系] - 何も通知しないこと。
+
     // [確認_正常系] - 12 番を受信ウィンドウに保持したままであること。
     EXPECT_EQ(1, potr_internal_window_recv_has_packet(&ctx.recv_window, seqOf(12)));
 }
@@ -629,6 +666,7 @@ TEST_P(threadRecvWindowRawGapTypeTest, never_sends_nack)
     // Arrange
     const GapType &param = GetParam();
     std::vector<uint8_t> wire(POTR_PACKET_HEADER_SIZE + POTR_MAX_PAYLOAD);
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen 回数=PARAM]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(param, 1000U, 1));
@@ -690,6 +728,7 @@ TEST_P(threadRecvWindowNackWaitTest, waits_before_nack)
     std::vector<uint8_t> wire(POTR_PACKET_HEADER_SIZE + POTR_MAX_PAYLOAD);
     const GapType type = {param.name, param.type, param.is_multi_peer};
     ctx.reorder_wait = cplat_timespan{0, param.wait_ms * 1000000}; // [状態] - 待つ時間を param.wait_ms にする。
+
     // [サブ手順参照 名前=threadRecvWindowRawGapTest.startFromTen]
     // [状態確認] - startFromTen() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(startFromTen(type, 1000U, 1));
@@ -704,10 +743,12 @@ TEST_P(threadRecvWindowNackWaitTest, waits_before_nack)
     ctx.dest_addr[0].port = 9000U;
     peer.dest_addr[0] = ctx.dest_addr[0];
     ctx.recv_buf = wire.data();
+
     if (param.is_multi_peer == 0)
     {
         slot.dest_addr = ctx.dest_addr;
     } // [状態] - NACK を返せる経路を 1 本用意する。
+
     // [状態] - potr_internal_udp_sendto() から、回数を数えて POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
@@ -722,10 +763,12 @@ TEST_P(threadRecvWindowNackWaitTest, waits_before_nack)
     // Act
     apply(data(12)); // [手順] - 11 番が欠けたまま、12 番を受け取る。
     int at_detection = nacks;
+
     if (param.wait_ms > 0)
     {
         apply(wait(static_cast<int>(param.wait_ms) - 1));
     } // [手順] - 待つ時間の 1 ミリ秒前に、期限を判定する。
+
     int before_deadline = nacks;
     apply(wait(static_cast<int>(param.max_wait_ms - param.wait_ms) + 1)); // [手順] - 待つ時間の上限に、期限を判定する。
     int after_deadline = nacks;
@@ -740,7 +783,9 @@ TEST_P(threadRecvWindowNackWaitTest, waits_before_nack)
     {
         EXPECT_GE(at_detection, 1); // [確認_正常系] - 待たない設定では、欠番を見つけた時点で NACK を送ること。
     }
+
     EXPECT_GE(after_deadline, 1); // [確認_正常系] - 待つ時間が過ぎた後は、NACK を送っていること。
+
     // [確認_正常系] - 再送する通信種別では、切断を通知しないこと。
     EXPECT_EQ(0U, countEvent(POTR_EVENT_DISCONNECTED));
 }

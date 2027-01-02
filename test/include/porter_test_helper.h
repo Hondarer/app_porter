@@ -23,6 +23,7 @@ static inline potr_time_setting porter_test_time_setting_ms(uint64_t millisecond
     setting.value.tv_sec = static_cast<int64_t>(milliseconds / 1000U);
     setting.value.tv_nsec = static_cast<int64_t>((milliseconds % 1000U) * 1000000U);
     setting.control = control;
+
     return setting;
 }
 
@@ -191,10 +192,12 @@ class PorterConfigBuilder
         cplat_fprintf(f, "\"tcp_health_interval\":\"%s\",", tcp_health_interval_.c_str());
         cplat_fprintf(f, "\"tcp_health_timeout\":\"%s\",", tcp_health_timeout_.c_str());
         cplat_fprintf(f, "\"close_timeout\":\"%s\"},\"services\":{", close_timeout_.c_str());
+
         for (size_t i = 0; i < services_.size(); i++)
         {
             cplat_fprintf(f, "%s%s", i == 0 ? "" : ",", services_[i].c_str());
         }
+
         cplat_fprintf(f, "}}\n");
         fclose(f);
 
@@ -223,19 +226,24 @@ class PorterConfigBuilder
     {
         std::string entry = "\"" + std::to_string(id) + "\":{\"type\":\"" + type +
                             "\",\"dst_port\":" + std::to_string(port) + ",\"dst_addr1\":\"" + host + "\"";
+
         if (!tcp && max_peers == 0)
         {
             entry += ",\"src_addr1\":\"" + host + "\"";
         }
+
         if (max_peers > 0)
         {
             entry += ",\"max_peers\":" + std::to_string(max_peers);
         }
+
         if (!key.empty())
         {
             entry += ",\"encrypt_key\":\"" + key + "\"";
         }
+
         services_.push_back(entry + "}");
+
         return *this;
     }
     std::vector<std::string> services_;

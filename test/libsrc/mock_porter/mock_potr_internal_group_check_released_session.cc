@@ -11,10 +11,12 @@ MOCK_WEAK_IMPL(int, potr_internal_group_check_released_session, potr_context *ct
                cplat_monotonic_time now, potr_internal_released_session_entry *expired_out)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_group_check_released_session(ctx, member_id, session_id, session_ts,
                                                                          full_counter, now, expired_out);
     }
+
     return mock_ret;
 }

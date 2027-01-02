@@ -26,10 +26,13 @@ TEST(potrPeerTableTest, allocation_failure_does_not_retain_table)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.max_peers = 2;
-    ON_CALL(mock_cplat, cplat_calloc(_, _))
-        .WillByDefault(Return(nullptr)); // [状態] - cplat_calloc() から nullptr を返すように既定動作を設定する。
+
+    // [状態] - cplat_calloc() から nullptr を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_calloc(_, _)).WillByDefault(Return(nullptr));
+
     // Act
     int actual_ret = potr_internal_peer_table_init(&ctx); // [手順] - ピアテーブルの初期化を失敗させる。
+
     // Assert
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret); // [確認_異常系] - 失敗原因に対応した分類を返すこと。
     EXPECT_EQ(nullptr, ctx.peers);                 // [確認_異常系] - テーブルを残さないこと。
@@ -44,11 +47,13 @@ TEST(potrPeerTableTest, mutex_failure_does_not_retain_table)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.max_peers = 2;
-    ON_CALL(mock_cplat, cplat_local_lock_create(_))
-        .WillByDefault(Return(
-            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+
+    // [状態] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_create(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
     // Act
     int actual_ret = potr_internal_peer_table_init(&ctx); // [手順] - ピアテーブルの初期化を失敗させる。
+
     // Assert
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret); // [確認_異常系] - 失敗原因に対応した分類を返すこと。
     EXPECT_EQ(nullptr, ctx.peers);           // [確認_異常系] - テーブルを残さないこと。
@@ -64,9 +69,11 @@ TEST(potrPeerTableTest, dispose_clears_ownership)
     potr_context ctx = {};
     ctx.max_peers = 2;
     (void)potr_internal_peer_table_init(&ctx);
+
     // Act
     potr_internal_peer_table_dispose(&ctx); // [手順] - 初期化したテーブルを破棄する。
     potr_internal_peer_table_dispose(&ctx); // [手順] - 再度破棄を呼ぶ。
+
     // Assert
     EXPECT_EQ(nullptr, ctx.peers);       // [確認_正常系] - テーブルを NULL にすること。
     EXPECT_EQ(nullptr, ctx.peers_mutex); // [確認_正常系] - ロックを NULL にすること。
@@ -83,26 +90,26 @@ TEST(potrPeerTableTest, peer_mutex_failure_rolls_back_windows)
     ctx.peers = &peer;
     ctx.max_peers = 1;
     cplat_ipv4_endpoint sender = {};
-    ON_CALL(mock_cplat, cplat_random_bytes(_, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_random_bytes() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_utc_time_now(_))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_utc_time_now() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_window_init(_, _, _, _))
-        .WillByDefault(
-            Return(POTR_OK)); // [状態] - potr_internal_window_init() から POTR_OK を返すように既定動作を設定する。
+
+    // [状態] - cplat_random_bytes() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_random_bytes(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_utc_time_now() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_utc_time_now(_)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - potr_internal_window_init() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_window_init(_, _, _, _)).WillByDefault(Return(POTR_OK));
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_local_lock_create() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_local_lock_create(_)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
-    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.recv_window))
-        .Times(
-            1); // [Pre-Assert確認_異常系] - potr_internal_window_dispose() が peer.recv_window を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.send_window))
-        .Times(
-            1); // [Pre-Assert確認_異常系] - potr_internal_window_dispose() が peer.send_window を指定して 1 回呼び出されること。
+
+    // [Pre-Assert確認_異常系] - potr_internal_window_dispose() が peer.recv_window を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.recv_window)).Times(1);
+
+    // [Pre-Assert確認_異常系] - potr_internal_window_dispose() が peer.send_window を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, potr_internal_window_dispose(&peer.send_window)).Times(1);
 
     // Act
     auto *result = potr_internal_peer_create(&ctx, &sender, 0); // [手順] - ピア生成中のロック作成を失敗させる。
@@ -157,8 +164,10 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
     ctx.global.max_payload = 64U;
     ctx.recv_payload_capacity = 1376U;
     ctx.global.max_message_size = 64U;
-    member.member_id =
-        2U; // [状態] - 通信種別が param.type、max_payload が 64、受信容量が 1,376 のサービスと、固定の相手を用意する。
+
+    // [状態] - 通信種別が param.type、max_payload が 64、受信容量が 1,376 のサービスと、固定の相手を用意する。
+    member.member_id = 2U;
+
     // [状態] - &peer.send_window を指定した potr_internal_window_send_init() から、max_payload と can_resend を残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_window_send_init(&peer.send_window, _, _, _, _))
         .WillByDefault(
@@ -168,6 +177,7 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
                 actual_can_resend = can_resend;
                 return POTR_OK;
             });
+
     // [状態] - &peer.recv_window を指定した potr_internal_window_init() から、max_payload を残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_window_init(&peer.recv_window, _, _, _))
         .WillByDefault(DoAll(SaveArg<3>(&actual_recv_payload), Return(POTR_OK)));
@@ -176,9 +186,11 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
 
     // Act
     potr_internal_peer_context *created;
+
     if (param.type == POTR_TYPE_UNICAST_RAW_GROUP)
     {
         created = potr_internal_peer_create_group_fixed(&ctx, &member);
+
         // [状態確認] - 固定の相手の受信状態を確保する potr_internal_peer_ensure_recv_state() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_peer_ensure_recv_state(&ctx, &peer));
     }
@@ -189,10 +201,13 @@ TEST_P(potrPeerTableSendHistoryTest, only_retransmitting_type_keeps_history)
 
     // Assert
     EXPECT_EQ(&peer, created); // [確認_正常系] - ピアを作れること。
+
     // [確認_正常系] - 送信ウィンドウの max_payload が param.expected_payload であること。
     EXPECT_EQ(param.expected_payload, actual_payload);
+
     // [確認_正常系] - 控えを持つ種別だけ、再送の記録の領域を求めること。
     EXPECT_EQ((param.expected_payload != 0) ? 1 : 0, actual_can_resend);
+
     // [確認_正常系] - 受信ウィンドウの max_payload が、受信容量の 1,376 であること。
     EXPECT_EQ(1376, actual_recv_payload);
 
@@ -214,6 +229,7 @@ TEST(potrPeerTableTest, first_accepted_packet_decides_recv_window_base)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     potr_internal_peer_context peer = {};
+
     // [状態] - 断片の結合の領域が 64 バイトのサービスと、受信状態がないピアを用意する。
     ctx.global.max_message_size = 64U;
 
@@ -230,8 +246,10 @@ TEST(potrPeerTableTest, first_accepted_packet_decides_recv_window_base)
     // Assert
     // [確認_正常系] - potr_internal_peer_ensure_recv_state() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_ret);
+
     // [確認_正常系] - 確保した直後の peer.recv_rebase が POTR_INTERNAL_RECV_REBASE_ANY であること。
     EXPECT_EQ(POTR_INTERNAL_RECV_REBASE_ANY, rebase_after_alloc);
+
     // [確認_正常系] - peer.recv_rebase が POTR_INTERNAL_RECV_REBASE_NONE であること。
     EXPECT_EQ(POTR_INTERNAL_RECV_REBASE_NONE, peer.recv_rebase);
 
@@ -288,6 +306,7 @@ TEST_P(potrPeerTableReleasedCheckTest, accepts_same_session_only_with_larger_cou
     ctx.group_released = released;
     ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_timeout.value = cplat_timespan{10, 0};
+
     if (param.is_fixed != 0)
     {
         peers[0].active = 1;
@@ -304,6 +323,7 @@ TEST_P(potrPeerTableReleasedCheckTest, accepts_same_session_only_with_larger_cou
     {
         potr_internal_group_record_released_session(&ctx, param.kind, 3U, 42U, &session_ts, max_counter, released_at);
     }
+
     // [状態] - 番号 9 まで受け取ったメンバー 3、セッション 42 の相手を、100 秒の時点で param.kind により切断する (監視の期限は 10 秒)。
     if (param.counter == 0U)
     {
@@ -354,7 +374,7 @@ INSTANTIATE_TEST_SUITE_P(
 TEST(potrPeerTableTest, released_fixed_peer_rejects_unreceived_smaller_counter)
 {
     // Arrange
-    // [状態確認] - 番号 5 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
+    // [状態] - 番号 5 と 9 を受け取り、6 から 8 が届いていない固定の相手を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -371,9 +391,11 @@ TEST(potrPeerTableTest, released_fixed_peer_rejects_unreceived_smaller_counter)
     packet.session_id = 42U;
     packet.session_tv_sec = 2000;
     potr_internal_replay_window_prepare(&peer.replay_window, &packet);
-    // [状態確認] - 番号 9 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
+
+    // [状態確認] - 番号 5 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 5U}));
-    // [状態] - 番号 5 と 9 を受け取り、6 から 8 が届いていない固定の相手を用意する。
+
+    // [状態確認] - 番号 9 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 9U}));
 
     // Pre-Assert
@@ -381,16 +403,20 @@ TEST(potrPeerTableTest, released_fixed_peer_rejects_unreceived_smaller_counter)
     // Act
     // [手順] - 期限切れの種別を指定して potr_internal_group_mark_fixed_released() を呼び出す。
     potr_internal_group_mark_fixed_released(&ctx, &peer, POTR_INTERNAL_RELEASED_EXPIRED, cplat_monotonic_time{100, 0});
+
     // [手順] - 届いていなかった番号 7 を指定して potr_internal_replay_window_accept_full() を呼び出す。
     int smaller_ret = potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 7U});
+
     // [手順] - 番号 10 を指定して potr_internal_replay_window_accept_full() を呼び出す。
     int larger_ret = potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 10U});
 
     // Assert
     // [確認_正常系] - peer.released_kind が POTR_INTERNAL_RELEASED_EXPIRED であること。
     EXPECT_EQ(POTR_INTERNAL_RELEASED_EXPIRED, peer.released_kind);
+
     // [確認_異常系] - 番号 7 の potr_internal_replay_window_accept_full() の戻り値が POTR_OK 以外であること。
     EXPECT_NE(POTR_OK, smaller_ret);
+
     // [確認_正常系] - 番号 10 の potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, larger_ret);
 }
@@ -421,6 +447,7 @@ TEST(potrPeerTableTest, record_of_same_session_is_updated_in_place)
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 42U, &session_ts, {0U, 8U},
                                                 cplat_monotonic_time{200, 0});
     uint64_t max_after_smaller = released[0].max_counter.lo;
+
     // [手順] - 300 秒の時点で、最大の番号が 20 の期限切れの記録を加える。
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 42U, &session_ts, {0U, 20U},
                                                 cplat_monotonic_time{300, 0});
@@ -428,6 +455,7 @@ TEST(potrPeerTableTest, record_of_same_session_is_updated_in_place)
     // Assert
     EXPECT_EQ(9U, max_after_smaller);           // [確認_正常系] - max_after_smaller が 9 であること。
     EXPECT_EQ(20U, released[0].max_counter.lo); // [確認_正常系] - released[0].max_counter.lo が 20 であること。
+
     // [確認_正常系] - released[0].kind が POTR_INTERNAL_RELEASED_EXPIRED であること。
     EXPECT_EQ(POTR_INTERNAL_RELEASED_EXPIRED, released[0].kind);
     EXPECT_EQ(310, released[0].expire_at.tv_sec); // [確認_正常系] - released[0].expire_at.tv_sec が 310 であること。
@@ -465,10 +493,12 @@ TEST(potrPeerTableTest, full_records_evict_oldest_except_fin_within_deadline)
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 4U, &session_ts, counter,
                                                 cplat_monotonic_time{13, 0});
     uint32_t after_first[3] = {released[0].session_id, released[1].session_id, released[2].session_id};
+
     // [手順] - すべての FIN の記録が期限の内にある 14 秒の時点で、期限切れの記録 (セッション 5) を加える。
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 5U, &session_ts, counter,
                                                 cplat_monotonic_time{14, 0});
     uint32_t after_second[3] = {released[0].session_id, released[1].session_id, released[2].session_id};
+
     // [手順] - セッション 3 の FIN の記録だけが期限を過ぎた 112 秒の時点で、FIN の記録 (セッション 6) を加える。
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 6U, &session_ts, counter,
                                                 cplat_monotonic_time{112, 0});
@@ -477,8 +507,10 @@ TEST(potrPeerTableTest, full_records_evict_oldest_except_fin_within_deadline)
     // Assert
     // [確認_正常系] - after_first が 1、4、3 であること。(期限の内にある FIN の記録より先に、期限切れの記録を捨てることの確認)
     EXPECT_THAT(after_first, ElementsAre(1U, 4U, 3U));
+
     // [確認_正常系] - after_second が 5、4、3 であること。(すべてが期限の内にある FIN の記録なら、最も古いものを捨てることの確認)
     EXPECT_THAT(after_second, ElementsAre(5U, 4U, 3U));
+
     // [確認_正常系] - after_third が 5、4、6 であること。(期限を過ぎた FIN の記録と期限切れの記録のうち、最も古いものを捨てることの確認)
     EXPECT_THAT(after_third, ElementsAre(5U, 4U, 6U));
 }
@@ -502,11 +534,14 @@ TEST(potrPeerTableTest, older_session_is_new_after_released_deadline)
     // Act
     // [手順] - 期限の 1 ナノ秒前に、開始時刻が 1000 秒のセッションを比べる。
     int before = group_compare_peer_session(&peer, 7U, &older_ts, cplat_monotonic_time{109, 999999999});
+
     // [手順] - 期限の時点で、開始時刻が 1000 秒のセッションを比べる。
     int after = group_compare_peer_session(&peer, 7U, &older_ts, cplat_monotonic_time{110, 0});
+
     // [手順] - 期限の時点で、同じセッションを比べる。
     int same = group_compare_peer_session(&peer, 42U, &known_ts, cplat_monotonic_time{110, 0});
     peer.released_kind = POTR_INTERNAL_RELEASED_NONE;
+
     // [手順] - 切断していない状態で、開始時刻が 1000 秒のセッションを比べる。
     int connected = group_compare_peer_session(&peer, 7U, &older_ts, cplat_monotonic_time{110, 0});
 
@@ -531,6 +566,7 @@ TEST(potrPeerTableTest, freed_peer_wakes_send_thread)
     ctx.n_peers = 1;
     peer.active = 1;
     peer.peer_id = 7U; // [状態] - 使用中のピアを 1 つ持つ、多対一のサービスを用意する。
+
     // [状態] - potr_internal_send_queue_wake_flow() から、呼び出された時点の peer.active を残すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue))
         .WillByDefault([&](potr_internal_send_queue *) { active_when_woken = peer.active; });
@@ -571,9 +607,11 @@ TEST(potrPeerTableTest, freed_peer_with_unconfirmed_data_is_reported)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - すべて届いたことを確かめたピア 8 では、potr_internal_report_undelivered() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_report_undelivered(_, 8U, _, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - potr_internal_report_undelivered() が、ピア 7、相手がいなくなった理由、確かめた番号の次 5、送った番号の次 10 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_report_undelivered(&ctx, 7U, POTR_UNDELIVERED_REASON_PEER_GONE, 5U, 10U))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_delivery_notify() が、解放のたびに 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_delivery_notify(&ctx)).Times(2);
 
@@ -632,10 +670,12 @@ TEST(potrPeerTableTest, fin_carries_received_and_sent_sequence)
     peer.dest_addr[0].port = cplat_hton16(5000U);
     peer.send_window.next_seq = 40U;
     peer.send_has_data = 1; // [状態] - 番号 39 まで DATA を送ったピアを用意する。
+
     // [状態] - potr_internal_receive_start_fin_seq() から 23 を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_receive_start_fin_seq(&peer.receive_start)).WillByDefault(Return(23U));
     int recorder_token = 0;
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&recorder_token);
+
     // [状態] - potr_internal_trace_point_record_send() から、送ったパケットの番号とフラグを残して戻るように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_trace_point_record_send(_, _, _, _, _, _, _, _))
         .WillByDefault(
@@ -655,6 +695,7 @@ TEST(potrPeerTableTest, fin_carries_received_and_sent_sequence)
     // Assert
     EXPECT_EQ(23U, received_next); // [確認_正常系] - 受け取った番号の次が 23 であること。
     EXPECT_EQ(40U, sent_next);     // [確認_正常系] - 送った番号の次が 40 であること。
+
     // [確認_正常系] - FIN と、番号が有効であることを表すフラグが付くこと。
     EXPECT_EQ(POTR_FLAG_FIN | POTR_FLAG_FIN_TARGET_VALID, flags & (POTR_FLAG_FIN | POTR_FLAG_FIN_TARGET_VALID));
 }
@@ -674,21 +715,27 @@ TEST(potrPeerTableTest, fin_is_sent_to_all_peers_after_close_deadline)
     ctx.sock[1] = static_cast<cplat_socket>(10);
     ctx.peers = peers;
     ctx.max_peers = 3;
+
     for (size_t i = 0U; i < 3U; i++)
     {
         peers[i].active = (i != 1U) ? 1 : 0;
+
         for (size_t path = 0U; path < 2U; path++)
         {
             peers[i].dest_addr[path].address = cplat_hton32(0x7F000001U);
             peers[i].dest_addr[path].port = cplat_hton16(5000U);
         }
     } // [状態] - 3 個の位置のうち 2 個を使用中とし、経路を 2 本とする。
+
     // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
     // [状態] - potr_internal_close_is_expired() から、期限を過ぎたことを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_close_is_expired(_)).WillByDefault(Return(1));
+
     // [状態] - potr_internal_udp_sendto_fin() から、宛先を残し、送信の空きがないまま待ち終えたことを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_udp_sendto_fin(_, _, _, _, _))
         .WillByDefault(

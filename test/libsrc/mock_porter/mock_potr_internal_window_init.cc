@@ -9,9 +9,11 @@ MOCK_WEAK_IMPL(int, potr_internal_window_init, potr_internal_window *win, uint32
                uint16_t max_payload)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_window_init(win, initial_seq, window_size, max_payload);
     }
+
     return mock_ret;
 }

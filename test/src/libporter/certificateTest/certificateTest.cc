@@ -45,6 +45,7 @@ cplat_timespan timespan_ms(uint32_t milliseconds)
     cplat_timespan value;
     value.tv_sec = (int64_t)(milliseconds / 1000U);
     value.tv_nsec = (int64_t)(milliseconds % 1000U) * 1000000;
+
     return value;
 }
 
@@ -59,6 +60,7 @@ cplat_monotonic_time monotonic_ms(uint32_t milliseconds)
     cplat_monotonic_time value;
     value.tv_sec = (int64_t)(milliseconds / 1000U);
     value.tv_nsec = (int64_t)(milliseconds % 1000U) * 1000000;
+
     return value;
 }
 
@@ -86,9 +88,11 @@ class certificateTest : public Test
         ctx->recv_payload_capacity = kMaxPayload;
         ctx->n_path = 1;
         ctx->sock[0] = CPLAT_INVALID_SOCKET;
+
         // [状態] - 証明書方式、サービス ID 42、最大ペイロード長 1376、経路 1 本のコンテキストを用意する。
         // [状態確認] - certificate_mutex を作成できること。
         ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->certificate_mutex));
+
         // [状態確認] - callback_mutex を作成できること。
         ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->callback_mutex));
     }
@@ -111,6 +115,7 @@ class certificateTest : public Test
             potr_internal_certificate_state_dispose(&receiver->certificate);
             cplat_free(receiver);
         }
+
         potr_internal_certificate_state_dispose(&ctx->certificate);
         cplat_local_lock_dispose(ctx->callback_mutex);
         cplat_local_lock_dispose(ctx->certificate_mutex);
@@ -126,16 +131,20 @@ class certificateTest : public Test
         ctx->role = POTR_ROLE_RECEIVER;
         ctx->health_interval.value = timespan_ms(retry_interval_ms);
         ctx->health_interval.control = POTR_TIME_CONTROL_VALUE;
+
         // [状態] - 片方向 UDP の受信者 (クライアント側) で、再試行の周期を retry_interval_ms とする条件を用意する。
         // [状態] - potr_internal_auth_session_create() から新しい認証セッションを返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
             .WillByDefault(DoAll(SetArgPointee<3>(kNewSession), Return(POTR_OK)));
+
         // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
             .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+
         // [状態] - potr_internal_auth_session_handle_timeout() から認証の進行中を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _))
             .WillByDefault(DoAll(SetArgPointee<1>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+
         // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
             .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
@@ -164,10 +173,12 @@ TEST_F(certificateTest, receive_warns_when_handshake_output_fails)
     packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
+
     // [状態] - 双方向 UDP の受信者 (サーバー側) が、最初のハンドシェイクを受信する条件を用意する。
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
@@ -175,9 +186,11 @@ TEST_F(certificateTest, receive_warns_when_handshake_output_fails)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 出力レコードの確保 (最大ペイロード長) が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).WillOnce(Return(nullptr));
+
     // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
     EXPECT_CALL(mock_cplat,
@@ -260,6 +273,7 @@ TEST_F(certificateTest, receive_drops_handshake_from_rejected_slow_peer_in_n1)
     packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
+
     // [状態] - 証明書方式の N:1 サーバーで、拒否中の未知セッション (909, 700.800) から HANDSHAKE を受信する条件を用意する。
     // [状態] - cplat_monotonic_time_now() から、1500 [ms] の単調時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -269,8 +283,10 @@ TEST_F(certificateTest, receive_drops_handshake_from_rejected_slow_peer_in_n1)
                 *out = monotonic_ms(1500U);
                 return CPLAT_OK;
             });
+
     // [状態] - potr_internal_peer_find_by_session() から nullptr を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_peer_find_by_session(ctx, 909U, _)).WillByDefault(Return(nullptr));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未知のピアのハンドシェイクで遅いピア拒否の照合が行われること。
     // [Pre-Assert手順] - potr_internal_flow_control_slow_peer_rejected_locked() から、渡された現在時刻が 1500 [ms] であることを確かめて 1 を返す。
@@ -282,10 +298,13 @@ TEST_F(certificateTest, receive_drops_handshake_from_rejected_slow_peer_in_n1)
                 EXPECT_TRUE(same_time(monotonic_ms(1500U), now));
                 return 1;
             });
+
     // [Pre-Assert確認_正常系] - 拒否期間内は認証セッションを開始しないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 拒否期間内は新しいピアを作成しないこと。
     EXPECT_CALL(mock_porter, potr_internal_peer_create(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 拒否期間内は応答パケットを送出しないこと。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
 
@@ -320,10 +339,12 @@ TEST_F(certificateTest, receive_does_not_warn_when_session_is_disconnected)
     packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
+
     // [状態] - 双方向 UDP の受信者 (サーバー側) が、最初のハンドシェイクを受信する条件を用意する。
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の失敗を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_FAILED), Return(POTR_OK)));
@@ -331,13 +352,16 @@ TEST_F(certificateTest, receive_does_not_warn_when_session_is_disconnected)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - セッションの破棄後は出力レコードを確保しないこと。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).Times(0);
+
     // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("authentication failed")))
         .Times(1); // [Pre-Assert確認_異常系] - 認証の失敗の WARNING が 1 回出力されること。
+
     // [Pre-Assert確認_異常系] - 出力の失敗の WARNING を出力しないこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, HasSubstr("handshake output failed"))).Times(0);
 
@@ -370,15 +394,19 @@ TEST_F(certificateTest, receive_warns_when_group_key_send_fails)
     packet.payload_size = (uint16_t)sizeof(payload);
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
+
     // [状態] - マルチキャストの送信者 (サーバー側) が、受信者からハンドシェイクを受信する条件を用意する。
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の確立を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_ESTABLISHED), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_export_keys() から鍵の導出の成功を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_export_keys(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
     // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
@@ -386,11 +414,14 @@ TEST_F(certificateTest, receive_warns_when_group_key_send_fails)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - グループ鍵の送出のパケットの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(POTR_PACKET_HEADER_SIZE + kMaxPayload)).WillOnce(Return(nullptr));
+
     // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - WARNING とグループ鍵の送出の失敗を示す文字列でトレースが 1 回出力されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("group key send failed")))
@@ -404,6 +435,7 @@ TEST_F(certificateTest, receive_warns_when_group_key_send_fails)
     // [確認_異常系] - 送出の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
     EXPECT_EQ(POTR_OK, actual_ret);
     ASSERT_NE(nullptr, ctx->receivers); // [状態確認] - 受信者の管理エントリが作成されていること。
+
     // [確認_異常系] - 受信者との認証は確立した状態のままであること。
     EXPECT_NE(0, ctx->receivers->certificate.established);
 }
@@ -419,10 +451,12 @@ TEST_F(certificateTest, tick_warns_when_retransmission_output_fails)
     ctx->service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx->role = POTR_ROLE_RECEIVER;
     ctx->certificate.session = kFakeSession;
+
     // [状態] - 双方向 UDP の受信者 (サーバー側) が、認証の進行中のセッションを持つ状態を用意する。
     // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の到来 (残り 0 [ms]) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(1), SetArgPointee<2>(cplat_timespan_zero()), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_handle_timeout() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _))
         .WillByDefault(DoAll(SetArgPointee<1>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
@@ -430,9 +464,11 @@ TEST_F(certificateTest, tick_warns_when_retransmission_output_fails)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 再送の出力レコードの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).WillOnce(Return(nullptr));
+
     // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
     EXPECT_CALL(mock_cplat,
@@ -440,8 +476,8 @@ TEST_F(certificateTest, tick_warns_when_retransmission_output_fails)
         .Times(1); // [Pre-Assert確認_異常系] - WARNING と出力の失敗を示す文字列でトレースが 1 回出力されること。
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(1000U)); // [手順] - potr_internal_certificate_tick() で再送の期限を処理する。
+    // [手順] - potr_internal_certificate_tick() で再送の期限を処理する。
+    potr_internal_certificate_tick(ctx, monotonic_ms(1000U));
 
     // Assert
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_異常系] - 出力の失敗では認証セッションを破棄しないこと。
@@ -458,10 +494,12 @@ TEST_F(certificateTest, tick_warns_when_client_first_output_fails)
     NiceMock<Mock_porter> mock_porter;
     ctx->service.type = POTR_TYPE_UNICAST_BIDIR;
     ctx->role = POTR_ROLE_SENDER;
+
     // [状態] - 双方向 UDP の送信者 (クライアント側) が、認証セッションを持たない状態を用意する。
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
@@ -469,11 +507,14 @@ TEST_F(certificateTest, tick_warns_when_client_first_output_fails)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - クライアントの役割で認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
+
     // [Pre-Assert確認_異常系] - cplat_malloc() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 最初の送出の出力レコードの確保が 1 回呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(kMaxPayload)).WillOnce(Return(nullptr));
+
     // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
     EXPECT_CALL(mock_cplat,
@@ -481,8 +522,8 @@ TEST_F(certificateTest, tick_warns_when_client_first_output_fails)
         .Times(1); // [Pre-Assert確認_異常系] - WARNING と出力の失敗を示す文字列でトレースが 1 回出力されること。
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(1000U)); // [手順] - potr_internal_certificate_tick() でクライアントの再試行を処理する。
+    // [手順] - potr_internal_certificate_tick() でクライアントの再試行を処理する。
+    potr_internal_certificate_tick(ctx, monotonic_ms(1000U));
 
     // Assert
     // [確認_異常系] - 出力の失敗では作成した認証セッションを破棄しないこと。
@@ -500,6 +541,7 @@ TEST_F(certificateTest, tick_client_starts_only_new_attempt_when_retransmission_
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
+
     // [状態] - 時刻 0 [ms] に開始し、まだ再送していない試行の認証セッションを持つ状態を用意する。
     // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の到来 (残り 0 [ms]) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
@@ -508,23 +550,29 @@ TEST_F(certificateTest, tick_client_starts_only_new_attempt_when_retransmission_
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 古い試行の再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - potr_internal_auth_session_dispose() が任意の回数呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - 古い試行の認証セッションを 1 回破棄すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(kFakeSession)).Times(1);
+
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_auth_session_receive() が呼び出されないこと。(新しい試行の最初の flight 以外で呼び出さないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 新しい試行の最初の flight (ClientHello) の生成を 1 回だけ行うこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(kNewSession, nullptr, 0U, _)).Times(1);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(1000U));
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが新しい試行のものに替わること。
+
     // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
     EXPECT_TRUE(same_time(monotonic_ms(1000U), ctx->certificate.retry_at));
     EXPECT_EQ(0, ctx->certificate.retransmitted); // [確認_正常系] - 新しい試行は再送していない状態であること。
@@ -542,6 +590,7 @@ TEST_F(certificateTest, tick_client_starts_only_new_attempt_when_retransmitted_a
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
     ctx->certificate.retransmitted = 1;
+
     // [状態] - 時刻 0 [ms] に開始し、すでに 1 回再送した試行の認証セッションを持つ状態を用意する。
     // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の到来 (残り 0 [ms]) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
@@ -550,19 +599,23 @@ TEST_F(certificateTest, tick_client_starts_only_new_attempt_when_retransmitted_a
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 古い試行の再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_auth_session_receive() が呼び出されないこと。(新しい試行の最初の flight 以外で呼び出さないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 新しい試行の最初の flight (ClientHello) の生成を 1 回だけ行うこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(kNewSession, nullptr, 0U, _)).Times(1);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(3000U)); // [手順] - 時刻 3000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 3000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(3000U));
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが新しい試行のものに替わること。
+
     // [確認_正常系] - 試行の開始時刻が 3000 [ms] であること。
     EXPECT_TRUE(same_time(monotonic_ms(3000U), ctx->certificate.retry_at));
     EXPECT_EQ(0, ctx->certificate.retransmitted); // [確認_正常系] - 新しい試行は再送していない状態であること。
@@ -578,6 +631,7 @@ TEST_F(certificateTest, tick_client_only_retransmits_when_retry_interval_has_not
     PrepareClient(mock_porter, 3000U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
+
     // [状態] - 時刻 0 [ms] に開始し、まだ再送していない試行の認証セッションを持つ状態を用意する。
     // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の到来 (残り 0 [ms]) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
@@ -586,17 +640,20 @@ TEST_F(certificateTest, tick_client_only_retransmits_when_retry_interval_has_not
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 古い試行の認証セッションで再送 (potr_internal_auth_session_handle_timeout()) を 1 回呼ぶこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(kFakeSession, _)).Times(1);
+
     // [Pre-Assert確認_正常系] - 認証セッションを破棄しないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(_)).Times(0);
+
     // [Pre-Assert確認_正常系] - 新しい試行の認証セッションを作成しないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _)).Times(0);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(1000U));
 
     // Assert
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが古い試行のままであること。
+
     // [確認_正常系] - 試行の開始時刻が 0 [ms] のままであること。
     EXPECT_TRUE(same_time(monotonic_ms(0U), ctx->certificate.retry_at));
     EXPECT_NE(0, ctx->certificate.retransmitted); // [確認_正常系] - 再送した状態が記録されていること。
@@ -613,6 +670,7 @@ TEST_F(certificateTest, tick_client_retries_retransmitted_attempt_after_retry_in
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
     ctx->certificate.retransmitted = 1;
+
     // [状態] - 時刻 0 [ms] に開始し、すでに 1 回再送した試行の認証セッションを持つ状態を用意する。
     // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の未到来 (残り 500 [ms]) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
@@ -621,15 +679,17 @@ TEST_F(certificateTest, tick_client_retries_retransmitted_attempt_after_retry_in
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 古い試行の再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(1000U));
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが新しい試行のものに替わること。
+
     // [確認_正常系] - 試行の開始時刻が 1000 [ms] であること。
     EXPECT_TRUE(same_time(monotonic_ms(1000U), ctx->certificate.retry_at));
 }
@@ -644,6 +704,7 @@ TEST_F(certificateTest, tick_client_keeps_attempt_without_retransmission)
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
     ctx->certificate.session = kFakeSession;
     ctx->certificate.retry_at = monotonic_ms(0U);
+
     // [状態] - 時刻 0 [ms] に開始し、まだ再送していない試行の認証セッションを持つ状態を用意する。
     // [状態] - potr_internal_auth_session_get_timeout() から再送の期限の未到来 (残り 500 [ms]) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
@@ -652,12 +713,13 @@ TEST_F(certificateTest, tick_client_keeps_attempt_without_retransmission)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 新しい試行の認証セッションを作成しないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _)).Times(0);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(1000U)); // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 1000 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(1000U));
 
     // Assert
     EXPECT_EQ(kFakeSession, ctx->certificate.session); // [確認_正常系] - 認証セッションが進行中の試行のままであること。
@@ -672,6 +734,7 @@ TEST_F(certificateTest, tick_client_retries_after_failure)
     // Arrange
     NiceMock<Mock_porter> mock_porter;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+
     // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
     ctx->certificate.failed = 1;
     ctx->certificate.retry_at = monotonic_ms(0U);
@@ -679,18 +742,21 @@ TEST_F(certificateTest, tick_client_retries_after_failure)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 認証セッションがないため、再送の期限を問い合わせないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - クライアントの役割で新しい試行の認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(500U)); // [手順] - 時刻 500 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 500 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(500U));
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 新しい試行の認証セッションを持つこと。
     EXPECT_EQ(0, ctx->certificate.failed);            // [確認_正常系] - 失敗の状態が解除されていること。
+
     // [確認_正常系] - 試行の開始時刻が 500 [ms] であること。
     EXPECT_TRUE(same_time(monotonic_ms(500U), ctx->certificate.retry_at));
 }
@@ -703,6 +769,7 @@ TEST_F(certificateTest, tick_client_waits_retry_interval_after_failure)
     // Arrange
     NiceMock<Mock_porter> mock_porter;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+
     // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
     ctx->certificate.failed = 1;
     ctx->certificate.retry_at = monotonic_ms(0U);
@@ -712,8 +779,8 @@ TEST_F(certificateTest, tick_client_waits_retry_interval_after_failure)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _)).Times(0);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(499U)); // [手順] - 時刻 499 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 499 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(499U));
 
     // Assert
     EXPECT_EQ(nullptr, ctx->certificate.session); // [確認_正常系] - 認証セッションを持たないままであること。
@@ -733,6 +800,7 @@ TEST_F(certificateTest, tick_client_puts_payload_limit_in_handshake_header)
     ctx->peer_address[0] = 1U;
     ctx->peer_port[0] = 9000U; // [状態] - HANDSHAKE を送れる経路を 1 本用意する。
     std::vector<uint8_t> sent;
+
     // [状態] - potr_internal_packet_build_ping() から、渡された本文を持つパケットを設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_build_ping(_, _, _, _, _, _))
         .WillByDefault(
@@ -744,6 +812,7 @@ TEST_F(certificateTest, tick_client_puts_payload_limit_in_handshake_header)
                 packet->payload_size = cplat_hton16(body_size);
                 return POTR_OK;
             });
+
     // [状態] - potr_internal_udp_sendto() から、送出したパケットを sent へ残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
@@ -762,11 +831,12 @@ TEST_F(certificateTest, tick_client_puts_payload_limit_in_handshake_header)
         .WillOnce(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(100U)); // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(100U));
 
     // Assert
     ASSERT_EQ(POTR_PACKET_HEADER_SIZE + 10U, sent.size()); // [確認_正常系] - HANDSHAKE を 1 個送出すること。
+
     // [確認_正常系] - ヘッダーの max_receive_payload が、最大ペイロード長と一致すること。
     EXPECT_EQ(kMaxPayload, (sent[32] << 8) | sent[33]);
 }
@@ -779,25 +849,30 @@ TEST_F(certificateTest, tick_client_starts_first_attempt_without_session)
     // Arrange
     NiceMock<Mock_porter> mock_porter;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+
     // [状態] - 認証セッションを持たず、失敗もしていない状態を用意する。
     ctx->certificate.retry_at = monotonic_ms(0U);
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_handle_timeout(_, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - クライアントの役割で認証セッションを 1 回作成すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_create(_, POTR_INTERNAL_AUTH_ROLE_CLIENT, _, _)).Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_auth_session_receive() が呼び出されないこと。(新しい試行の最初の flight 以外で呼び出さないことの確認)
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 最初の flight (ClientHello) の生成を 1 回だけ行うこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_receive(kNewSession, nullptr, 0U, _)).Times(1);
 
     // Act
-    potr_internal_certificate_tick(
-        ctx, monotonic_ms(100U)); // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼ぶ。
+    potr_internal_certificate_tick(ctx, monotonic_ms(100U));
 
     // Assert
     EXPECT_EQ(kNewSession, ctx->certificate.session); // [確認_正常系] - 認証セッションを持つこと。
+
     // [確認_正常系] - 試行の開始時刻が 100 [ms] であること。
     EXPECT_TRUE(same_time(monotonic_ms(100U), ctx->certificate.retry_at));
 }
@@ -825,19 +900,24 @@ TEST_F(certificateTest, connect_reports_only_handshake_over_receive_capacity)
     ctx->service.type = POTR_TYPE_TCP_BIDIR;
     ctx->role = POTR_ROLE_RECEIVER;
     ctx->is_multi_peer = 0;
+
     // [状態] - TCP_BIDIR の待ち受け側が、最初の HANDSHAKE を受信済みで、続くパケットを読み取る条件を用意する。
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_recv() から、1 回目はペイロード長が claimed のヘッダーを返し、2 回目は相手の切断として長さ 0 を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
         .WillByDefault(
@@ -866,8 +946,9 @@ TEST_F(certificateTest, connect_reports_only_handshake_over_receive_capacity)
     int actual_exact =
         potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
     reads = 0;
-    claimed = static_cast<uint16_t>(kMaxPayload +
-                                    1U); // [手順] - 受信容量を 1 バイト超えるペイロード長を示すパケットを読み取る。
+
+    // [手順] - 受信容量を 1 バイト超えるペイロード長を示すパケットを読み取る。
+    claimed = static_cast<uint16_t>(kMaxPayload + 1U);
     int actual_over =
         potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
 
@@ -900,15 +981,19 @@ TEST_F(certificateTest, connect_does_not_hold_certificate_mutex_during_communica
     first.payload_size = static_cast<uint16_t>(sizeof(payload));
     ctx->service.type = POTR_TYPE_TCP_BIDIR;
     ctx->role = POTR_ROLE_RECEIVER;
+
     // [状態] - TCP_BIDIR の待ち受け側が、最初の HANDSHAKE を受信済みの条件を用意する。
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の完了を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_ESTABLISHED), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_export_keys() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_export_keys(_, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
     // [状態] - potr_internal_auth_session_take_output() から、1 回だけ 4 バイトの出力を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(
@@ -918,6 +1003,7 @@ TEST_F(certificateTest, connect_does_not_hold_certificate_mutex_during_communica
                 std::memset(out, 0, *out_size);
                 return POTR_OK;
             });
+
     // [状態] - cplat_local_lock_lock() から、certificate_mutex の保持の数を 1 増やし、実関数へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_lock(ctx->certificate_mutex, _))
         .WillByDefault(
@@ -926,6 +1012,7 @@ TEST_F(certificateTest, connect_does_not_hold_certificate_mutex_during_communica
                 lock_depth++;
                 return delegate_real_cplat_local_lock_lock(mutex, lock_timeout);
             });
+
     // [状態] - cplat_local_lock_unlock() から、certificate_mutex の保持の数を 1 減らし、実関数へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx->certificate_mutex))
         .WillByDefault(
@@ -934,6 +1021,7 @@ TEST_F(certificateTest, connect_does_not_hold_certificate_mutex_during_communica
                 lock_depth--;
                 delegate_real_cplat_local_lock_unlock(mutex);
             });
+
     // [状態] - cplat_socket_watch_send_all() から、保持の数とサービスの状態を残し、すべてを渡して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_send_all(watch, _, _, cancel, _, _, _))
         .WillByDefault(
@@ -956,8 +1044,10 @@ TEST_F(certificateTest, connect_does_not_hold_certificate_mutex_during_communica
     // Assert
     // [確認_正常系] - potr_internal_certificate_connect() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_ret);
+
     // [確認_正常系] - 相手への送信が 1 回で、その間に certificate_mutex を保持していないこと。
     EXPECT_EQ((std::vector<int>{0}), depth_during_send);
+
     // [確認_正常系] - 通信を終えるまで、サービスの状態が確立前のままであること。
     EXPECT_EQ((std::vector<int>{0}), established_during_send);
     EXPECT_EQ(1, ctx->certificate.established);        // [確認_正常系] - 終了後に、鍵の導出が完了した状態であること。
@@ -988,24 +1078,30 @@ TEST_F(certificateTest, connect_failure_keeps_published_state)
     ctx->certificate.established = 1; // [状態] - 前の接続で確立した状態を、サービスが持つ条件を用意する。
     ctx->certificate.session = kNewSession;
     ctx->certificate.send_key[0] = 0x5AU;
+
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_recv() から、相手の切断として長さ 0 を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _)).WillByDefault(DoAll(SetArgPointee<3>(0U), Return(CPLAT_OK)));
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 使用途中の認証セッションを 1 回破棄すること。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(kFakeSession)).Times(1);
+
     // [Pre-Assert確認_正常系] - サービスが持つ認証セッションを破棄しないこと。
     EXPECT_CALL(mock_porter, potr_internal_auth_session_dispose(kNewSession)).Times(0);
 
@@ -1050,13 +1146,16 @@ TEST_F(certificateTest, connect_counts_sent_handshake_size)
     first.payload_size = static_cast<uint16_t>(sizeof(payload));
     ctx->service.type = POTR_TYPE_TCP_BIDIR;
     ctx->role = POTR_ROLE_RECEIVER;
+
     // [状態] - TCP_BIDIR の待ち受け側が、最初の HANDSHAKE を受信済みの条件を用意する。
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_take_output() から、1 回だけ 4 バイトの出力を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(
@@ -1066,6 +1165,7 @@ TEST_F(certificateTest, connect_counts_sent_handshake_size)
                 std::memset(out, 0, *out_size);
                 return POTR_OK;
             });
+
     // [状態] - cplat_socket_watch_send_all() から、成功ではすべて、失敗では 10 バイトを渡したものとして、send_result を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_send_all(watch, _, _, cancel, _, _, _))
         .WillByDefault(
@@ -1076,9 +1176,11 @@ TEST_F(certificateTest, connect_counts_sent_handshake_size)
                 *sent = (send_result == CPLAT_OK) ? size : 10U;
                 return send_result;
             });
+
     // [状態] - CPLAT_ERR_TIMEOUT を指定した potr_internal_result_from_socket_result() から POTR_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_result_from_socket_result(CPLAT_ERR_TIMEOUT, _))
         .WillByDefault(Return(POTR_ERR_TIMEOUT));
+
     // [状態] - potr_internal_count_sent_size() に渡された長さを counted へ残すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_count_sent_size(ctx, _))
         .WillByDefault([&counted](potr_context *, size_t size) { counted.push_back(size); });
@@ -1090,12 +1192,14 @@ TEST_F(certificateTest, connect_counts_sent_handshake_size)
     (void)potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
     outputs = 0;
     send_result = CPLAT_ERR_TIMEOUT;
+
     // [手順] - 10 バイトだけを渡して期限に達する接続で、鍵の確立を進める。
     const int timeout_ret =
         potr_internal_certificate_connect(ctx, static_cast<cplat_socket>(7), watch, cancel, 0, &first, nullptr);
 
     // Assert
     ASSERT_EQ(2U, passed.size()); // [状態確認] - ソケットへ 2 回渡していること。
+
     // [確認_正常系] - counted が、すべて渡せた 1 回目の長さと、2 回目に渡せた 10 であること。
     EXPECT_EQ((std::vector<size_t>{passed[0], 10U}), counted);
     EXPECT_LE(POTR_PACKET_HEADER_SIZE, passed[0]); // [確認_正常系] - 1 回目の長さが、ヘッダーの長さ以上であること。
@@ -1112,6 +1216,7 @@ TEST_F(certificateTest, tick_client_limits_handshake_to_length_every_peer_can_re
     std::vector<size_t> session_limits;
     std::vector<size_t> output_limits;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+
     // [状態] - potr_internal_auth_session_create() から、出力上限を session_limits へ残して新しい認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(
@@ -1122,6 +1227,7 @@ TEST_F(certificateTest, tick_client_limits_handshake_to_length_every_peer_can_re
                 *out = kNewSession;
                 return POTR_OK;
             });
+
     // [状態] - potr_internal_auth_session_take_output() から、出力先の容量を output_limits へ残して出力なしを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(
@@ -1147,6 +1253,7 @@ TEST_F(certificateTest, tick_client_limits_handshake_to_length_every_peer_can_re
     // Assert
     // [確認_正常系] - 認証セッションの出力上限が、順に 256、1,376、1,376 であること。
     EXPECT_EQ((std::vector<size_t>{256U, 1376U, 1376U}), session_limits);
+
     // [確認_正常系] - 出力を取り出す領域の容量が、順に 256、1,376、1,376 であること。
     EXPECT_EQ((std::vector<size_t>{256U, 1376U, 1376U}), output_limits);
 }
@@ -1164,8 +1271,10 @@ TEST_F(certificateTest, tick_client_uses_own_limit_and_keeps_output_capacity)
     potr_internal_certificate_state_dispose(&ctx->certificate);
     ctx->global.max_payload = 1376U;
     ctx->certificate.retry_at = monotonic_ms(0U);
+
     // [状態] - max_payload が 1,376、MTU から求めた上限が 1,276 のクライアントを用意する。
     cplat_atomic_store_u32(&ctx->mtu_payload_limit, 1276U, CPLAT_MEMORY_ORDER_RELEASE);
+
     // [状態] - potr_internal_auth_session_take_output() から、出力先の容量を残して出力なしを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(
@@ -1190,9 +1299,8 @@ TEST_F(certificateTest, tick_client_uses_own_limit_and_keeps_output_capacity)
             });
 
     // Act
-    potr_internal_certificate_tick(
-        ctx,
-        monotonic_ms(100U)); // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼び、鍵の確立を始める。
+    // [手順] - 時刻 100 [ms] で potr_internal_certificate_tick() を呼び、鍵の確立を始める。
+    potr_internal_certificate_tick(ctx, monotonic_ms(100U));
 
     // Assert
     // [確認_正常系] - 出力を取り出す領域の容量が、max_payload から決めた 1,376 のままであること。
@@ -1346,6 +1454,7 @@ TEST_P(certificateHandshakeRecordTest, handshake_is_recorded_once_with_reason)
     potr_packet packet = {};
     std::vector<int> recorded; /* 通信記録へ渡した結果 */
     int records_at_output = -1;
+
     // [状態確認] - peers_mutex を作成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->peers_mutex));
     ctx->service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -1361,16 +1470,20 @@ TEST_P(certificateHandshakeRecordTest, handshake_is_recorded_once_with_reason)
     packet.payload_size = static_cast<uint16_t>(sizeof(payload));
     sender.address = 0x0100007FU;
     sender.port = 0x3930U;
+
     // [状態] - 再試行の間隔が 1 秒で、通信記録を有効にした双方向 UDP のサーバー側が、セッション 5 の HANDSHAKE を受信する条件を用意する。
     // [状態] - cplat_monotonic_time_now() から、1500 [ms] の単調時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(DoAll(SetArgPointee<0>(monotonic_ms(1500U)), Return(CPLAT_OK)));
+
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_take_output() から、その時点の記録の件数を残し、出力なし (0 byte) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(
@@ -1380,6 +1493,7 @@ TEST_P(certificateHandshakeRecordTest, handshake_is_recorded_once_with_reason)
                 *out_size = 0U;
                 return POTR_OK;
             });
+
     // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, &packet, &sender, _))
         .WillByDefault(WithArg<6>([&recorded](int result) { recorded.push_back(result); }));
@@ -1394,8 +1508,10 @@ TEST_P(certificateHandshakeRecordTest, handshake_is_recorded_once_with_reason)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - どの場合も、パケットを処理して POTR_OK を返すこと。
+
     // [確認_正常系] - 記録が 1 件だけで、値が param.expected_result であること。
     EXPECT_EQ((std::vector<int>{param.expected_result}), recorded);
+
     // [確認_正常系] - 応答を取り出す時点の記録の件数が、param.expected_records_at_output であること。
     EXPECT_EQ(param.expected_records_at_output, records_at_output);
 
@@ -1432,6 +1548,7 @@ TEST_F(certificateTest, receive_records_reason_of_discarded_group_key)
     ctx->certificate.established = 1;
     ctx->certificate.peer_known = 1;
     ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+
     // [状態] - 通信記録を有効にした multicast の受信者が、識別子がすべて 0 のセッションの送信者と、認証を完了している条件を用意する。
     // [状態] - cplat_monotonic_time_now() から、clock_result を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -1455,6 +1572,7 @@ TEST_F(certificateTest, receive_records_reason_of_discarded_group_key)
                 *out_size = POTR_INTERNAL_KEY_PAYLOAD_SIZE;
                 return decrypt_result;
             });
+
     // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, _, &sender, _))
         .WillByDefault(WithArg<6>([&recorded](int result) { recorded.push_back(result); }));
@@ -1660,6 +1778,7 @@ TEST_F(certificateTest, restarted_receiver_is_still_awaited)
     potr_internal_receiver *restarted_receiver = ctx->receivers;
     potr_internal_certificate_state *restarted = &restarted_receiver->certificate;
     restarted_receiver->active = 1;
+
     // [状態] - やり直す受信者が、送出上限を知らせている状態にする。
     restarted_receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_HELD | 5U;
     potr_internal_certificate_state *other = &ctx->receivers->next->certificate;
@@ -1738,6 +1857,7 @@ TEST_F(certificateTest, receive_records_group_key_of_unused_role)
         int refused; /* 遅いピアとして拒否中か */
         int expected_result;
     };
+
     // [状態] - グループ鍵を送る側、グループ鍵を使わない通信種別、N 対 1 のサーバーと、その相手が拒否中の場合の条件を用意する。
     const Case cases[] = {
         {POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, 0, POTR_TRACE_DISCARD_MALFORMED},
@@ -1749,6 +1869,7 @@ TEST_F(certificateTest, receive_records_group_key_of_unused_role)
     const uint8_t payload[POTR_INTERNAL_KEY_PAYLOAD_SIZE + POTR_CRYPTO_TAG_SIZE] = {};
     const uint8_t wire_header[POTR_PACKET_HEADER_SIZE] = {};
     cplat_ipv4_endpoint sender = {};
+
     // [状態確認] - peers_mutex を作成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&ctx->peers_mutex));
     ctx->certificate.session = kFakeSession;
@@ -1756,6 +1877,7 @@ TEST_F(certificateTest, receive_records_group_key_of_unused_role)
     ctx->certificate.peer_known = 1;
     ctx->max_peers = 2;
     ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+
     for (const auto &item : cases)
     {
         SCOPED_TRACE(Message() << "type " << item.type << ", role " << item.role << ", refused " << item.refused);
@@ -1765,14 +1887,17 @@ TEST_F(certificateTest, receive_records_group_key_of_unused_role)
         ctx->service.type = item.type;
         ctx->role = item.role;
         ctx->is_multi_peer = 0;
+
         if (item.type == POTR_TYPE_UNICAST_BIDIR_N1)
         {
             ctx->is_multi_peer = 1;
         }
+
         packet.service_id = 42;
         packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
         packet.payload = payload;
         packet.payload_size = static_cast<uint16_t>(sizeof(payload));
+
         // [状態] - potr_internal_flow_control_slow_peer_rejected_locked() から、条件ごとの refused を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_flow_control_slow_peer_rejected_locked(ctx, _, _, _))
             .WillByDefault(Return(item.refused));
@@ -1780,6 +1905,7 @@ TEST_F(certificateTest, receive_records_group_key_of_unused_role)
         // Pre-Assert
         // [Pre-Assert確認_異常系 回数=5] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
         EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+
         // [Pre-Assert確認_異常系 回数=5] - potr_internal_trace_point_record_recv() が、条件ごとの expected_result を指定して 1 回だけ呼び出されること。
         EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, &packet, &sender,
                                                                        item.expected_result))
@@ -1816,6 +1942,7 @@ TEST_F(certificateTest, receive_records_packets_of_other_auth_method)
     ctx->service.auth = POTR_AUTH_PSK;
     ctx->role = POTR_ROLE_RECEIVER;
     ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+
     for (const auto type : types)
     {
         for (size_t i = 0U; i < 2U; i++)
@@ -1833,6 +1960,7 @@ TEST_F(certificateTest, receive_records_packets_of_other_auth_method)
             // Pre-Assert
             // [Pre-Assert確認_異常系 回数=2*2] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+
             // [Pre-Assert確認_異常系 回数=2*2] - potr_internal_trace_point_record_recv() が、種別ごとの expected_results[i] を指定して 1 回だけ呼び出されること。
             EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, wire_header, _, &packet, &sender,
                                                                            expected_results[i]))
@@ -1907,22 +2035,28 @@ TEST_P(certificateConnectRecordTest, stream_packet_is_recorded_once_with_reason)
     first.payload_size = static_cast<uint16_t>(sizeof(payload));
     potr_packet second = first;
     second.session_id = 6U;
+
     // [状態] - 通信記録を有効にした TCP_BIDIR の待ち受け側が、セッション 5 の HANDSHAKE を先読みし、続けてセッション 6 の HANDSHAKE を受ける条件を用意する。
     // [状態] - cplat_monotonic_time_now() から、1500 [ms] の単調時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(DoAll(SetArgPointee<0>(monotonic_ms(1500U)), Return(CPLAT_OK)));
+
     // [状態] - potr_internal_auth_session_create() から認証セッションを返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(kFakeSession), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_receive() から認証の進行中を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_receive(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(POTR_INTERNAL_AUTH_STATE_IN_PROGRESS), Return(POTR_OK)));
+
     // [状態] - potr_internal_auth_session_take_output() から出力なし (0 byte) を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_auth_session_take_output(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(0U), Return(POTR_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_recv() から、param.reads_second が 1 の場合だけ、ペイロード長が 4 のヘッダーと 4 バイトのペイロードを返し、その後は相手の切断として長さ 0 を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
         .WillByDefault(
@@ -1941,9 +2075,11 @@ TEST_P(certificateConnectRecordTest, stream_packet_is_recorded_once_with_reason)
                 }
                 return CPLAT_OK;
             });
+
     // [状態] - potr_internal_packet_parse() から、セッション 6 の HANDSHAKE を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(second), Return(POTR_OK)));
+
     // [状態] - potr_internal_trace_point_record_recv() に渡された結果を、recorded へ残すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_trace_point_record_recv(ctx, 0, NotNull(), _, _, nullptr, _))
         .WillByDefault(WithArg<6>([&recorded](int result) { recorded.push_back(result); }));
@@ -1959,6 +2095,7 @@ TEST_P(certificateConnectRecordTest, stream_packet_is_recorded_once_with_reason)
 
     // Assert
     EXPECT_EQ(param.expected_ret, actual_ret); // [確認_正常系] - 戻り値が param.expected_ret であること。
+
     // [確認_正常系] - 記録が、受けたパケット 1 個につき 1 件で、値が param.expected_results であること。
     EXPECT_EQ(param.expected_results, recorded);
 }
@@ -2060,6 +2197,7 @@ TEST_P(certificateListTest, initialize_checks_own_certificate_list_size)
     ctx->service.type = param.type; // [状態] - 種別を param.type とする。
     ctx->role = POTR_ROLE_RECEIVER;
     ctx->service.service_id = 1001;
+
     // [状態] - initialize が作成し直すため、共通の準備で作成した certificate_mutex を破棄する。
     cplat_local_lock_dispose(ctx->certificate_mutex);
     ctx->certificate_mutex = nullptr;
@@ -2069,12 +2207,15 @@ TEST_P(certificateListTest, initialize_checks_own_certificate_list_size)
     // [Pre-Assert手順] - potr_internal_auth_credentials_create() から、認証情報を格納して POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_internal_auth_credentials_create(_, _, _))
         .WillOnce(DoAll(SetArgPointee<2>(fake_credentials), Return(POTR_OK)));
+
     // [Pre-Assert確認_正常系] - potr_internal_auth_credentials_measure_certificate_list() が、作成した認証情報を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - param の証明書の数、一覧の大きさ、結果コードを返す。
     EXPECT_CALL(mock_porter, potr_internal_auth_credentials_measure_certificate_list(fake_credentials, _, _))
         .WillOnce(DoAll(SetArgPointee<1>(param.count), SetArgPointee<2>(param.size), Return(param.measure_result)));
+
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が、ERROR と、仕様の文言で終わる文字列を指定して param.expected_errors 回呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
@@ -2090,6 +2231,7 @@ TEST_P(certificateListTest, initialize_checks_own_certificate_list_size)
     // Assert
     // [確認_正常系] - potr_internal_certificate_initialize() の戻り値が param.expected_result と一致すること。
     EXPECT_EQ(param.expected_result, actual_ret);
+
     // [確認_正常系] - ctx->credentials が fake_credentials と一致すること。(失敗時も、解放する認証情報をコンテキストが持つことの確認)
     EXPECT_EQ(fake_credentials, ctx->credentials);
 }

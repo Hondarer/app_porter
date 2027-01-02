@@ -27,8 +27,10 @@ TEST_F(threadRecvWindowRawTest, unicast_raw_drops_duplicate_from_other_path)
     // Act
     // [手順] - 通番 100 の DATA を経路 0 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &first.packet, 0);
+
     // [手順] - 同じ通番 100 の複製を経路 1 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &first.packet, 1);
+
     // [手順] - 通番 101 の DATA を経路 0 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &second.packet, 0);
 
@@ -36,6 +38,7 @@ TEST_F(threadRecvWindowRawTest, unicast_raw_drops_duplicate_from_other_path)
     // [確認_正常系] - 通知が、経路 0 の接続、接続、"first"、経路 1 の接続、"next" の順の 5 件であること。(複製の通知と切断がないことの確認)
     EXPECT_EQ(expected, notices);
     EXPECT_EQ(kFirstSeq + 2U, ctx.recv_window.base_seq); // [確認_正常系] - ctx.recv_window.base_seq が 102 であること。
+
     // [確認_正常系] - ctx.path_last_recv_at[1] が設定済みであること。(複製も経路 1 の生存を示すことの確認)
     EXPECT_TRUE(potr_internal_optional_monotonic_time_is_set(&ctx.path_last_recv_at[1]));
 }
@@ -61,14 +64,17 @@ TEST_F(threadRecvWindowRawTest, group_drops_duplicate_from_other_path)
     // Act
     // [手順] - 通番 100 の DATA を経路 0 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &first.packet, 0);
+
     // [手順] - 同じ通番 100 の複製を経路 1 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &first.packet, 1);
+
     // [手順] - 通番 101 の DATA を経路 0 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &second.packet, 0);
 
     // Assert
     // [確認_正常系] - 通知が、ピア ID 7 の経路 0 の接続、接続、"first"、経路 1 の接続、"next" の順の 5 件であること。(複製の通知と切断がないことの確認)
     EXPECT_EQ(expected, notices);
+
     // [確認_正常系] - peer.recv_window.base_seq が 102 であること。
     EXPECT_EQ(kFirstSeq + 2U, peer.recv_window.base_seq);
 }
@@ -156,6 +162,7 @@ TEST_P(threadRecvWindowRawTypeTest, drops_only_duplicates_across_seq_wraparound)
     // [サブ手順参照 名前=threadRecvWindowRawTypeTest.UseParamType]
     // [状態確認] - UseParamType() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(UseParamType());
+
     // [状態] - 受信ウィンドウの基点を、一巡の 2 つ手前の UINT32_MAX - 1 にする。
     potr_internal_window_recv_reset(slot.recv_window, UINT32_MAX - 1U);
 
@@ -164,6 +171,7 @@ TEST_P(threadRecvWindowRawTypeTest, drops_only_duplicates_across_seq_wraparound)
     // Act
     // [手順] - 通番 UINT32_MAX - 1 から 2 までの 5 件の DATA を、それぞれ経路 0 と、複製として経路 1 で受け付ける。
     uint32_t seq = UINT32_MAX - 1U;
+
     for (int i = 0; i < 5; i++)
     {
         const DataPacket data(seq, "d" + std::to_string(i));
@@ -175,6 +183,7 @@ TEST_P(threadRecvWindowRawTypeTest, drops_only_duplicates_across_seq_wraparound)
     // Assert
     // [確認_正常系] - payloads() の戻り値が、複製を含まない "d0" から "d4" の 5 件であること。
     EXPECT_EQ(std::vector<std::string>({"d0", "d1", "d2", "d3", "d4"}), payloads());
+
     // [確認_正常系] - countEvent() の POTR_EVENT_DISCONNECTED の件数が 0 であること。
     EXPECT_EQ(0U, countEvent(POTR_EVENT_DISCONNECTED));
     EXPECT_EQ(3U, slot.recv_window->base_seq); // [確認_正常系] - slot.recv_window->base_seq が 3 であること。
@@ -197,12 +206,14 @@ TEST_P(threadRecvWindowRawTypeTest, accepts_missing_seq_while_waiting_for_reorde
     // Act
     // [手順] - 通番 101 の DATA を経路 0 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &second.packet, 0);
+
     // [手順] - 遅れて届いた通番 100 の DATA を経路 1 で受け付ける。
     (void)thread_recv_window_accept_outer(&slot, &first.packet, 1);
 
     // Assert
     // [確認_正常系] - payloads() の戻り値が "first"、"next" の順の 2 件であること。
     EXPECT_EQ(std::vector<std::string>({"first", "next"}), payloads());
+
     // [確認_正常系] - countEvent() の POTR_EVENT_DISCONNECTED の件数が 0 であること。
     EXPECT_EQ(0U, countEvent(POTR_EVENT_DISCONNECTED));
 }
@@ -228,6 +239,7 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_restarted_sender_from_first_seq)
     // [サブ手順参照 名前=threadRecvWindowRawTypeTest.UseParamType]
     // [状態確認] - UseParamType() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(UseParamType());
+
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     ctx.peer_session_id = 10U; // [状態] - セッション 10 の、基点が 100 の受信状態にする。
@@ -240,6 +252,7 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_restarted_sender_from_first_seq)
 
     // Act
     (void)receive(old_data, 10U, 0); // [手順] - セッション 10 の通番 100 の DATA を受信する。
+
     // [手順] - 再起動した送信者の、識別子が大きいセッション 11 の通番 0 の DATA を受信する。
     int first_adopted = receive(new_first, 11U, 1);
     int late_adopted = receive(old_late, 10U, 0);     // [手順] - 遅れて届いた、前のセッション 10 の DATA を受信する。
@@ -249,6 +262,7 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_restarted_sender_from_first_seq)
     EXPECT_EQ(1, first_adopted);  // [確認_正常系] - 新しいセッションの採用の判定が 1 (採用) であること。
     EXPECT_EQ(0, late_adopted);   // [確認_正常系] - 前のセッションの採用の判定が 0 (破棄) であること。
     EXPECT_EQ(1, second_adopted); // [確認_正常系] - 続きの DATA の採用の判定が 1 (採用) であること。
+
     // [確認_正常系] - payloads() の戻り値が "old"、"new0"、"new1" の 3 件であること。
     EXPECT_EQ(std::vector<std::string>({"old", "new0", "new1"}), payloads());
 }
@@ -262,9 +276,11 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_from_middle_of_unknown_session)
     // [サブ手順参照 名前=threadRecvWindowRawTypeTest.UseParamType]
     // [状態確認] - UseParamType() で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(UseParamType());
+
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     ctx.peer_session_known = 0;
+
     // [状態] - セッションが未知で、以前の受信による基点 5000 が残る受信状態にする。
     potr_internal_window_recv_reset(&ctx.recv_window, 5000U);
     DataPacket middle(40U, "seq40");
@@ -280,6 +296,7 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_from_middle_of_unknown_session)
     // Assert
     // [確認_正常系] - payloads() の戻り値が "seq40"、"seq41" の 2 件であること。
     EXPECT_EQ(std::vector<std::string>({"seq40", "seq41"}), payloads());
+
     // [確認_正常系] - countEvent() の POTR_EVENT_DISCONNECTED の件数が 0 であること。
     EXPECT_EQ(0U, countEvent(POTR_EVENT_DISCONNECTED));
 }

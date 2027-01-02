@@ -56,8 +56,10 @@ class potrRecvThreadGapTest : public TestWithParam<GapLoopParam>
         gap = (param.is_multi_peer != 0) ? &peer.recv_gap : &ctx.recv_gap;
         ctx.reorder_wait = cplat_timespan{0, 10000000};
         ctx.recv_payload_capacity = 64U;
+
         // [状態確認] - peers_mutex の delegate_real_cplat_local_lock_create() の戻り値が CPLAT_OK であること。
         ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.peers_mutex));
+
         // [状態] - 欠番を 10 ミリ秒だけ待つ、param の構成の受信者を用意する。監視の期限は無効とする。
         ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
             .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), Return(CPLAT_OK)));
@@ -68,6 +70,7 @@ class potrRecvThreadGapTest : public TestWithParam<GapLoopParam>
                     *out = now;
                     return CPLAT_OK;
                 }); // [状態] - cplat_monotonic_time_now() から、テストが進める時刻を返すように既定動作を設定する。
+
         // [状態] - thread_recv_slot_init_ctx() と thread_recv_slot_init_peer() から、対象の状態を指すビューを返すように既定動作を設定する。
         ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
             .WillByDefault(
@@ -76,6 +79,7 @@ class potrRecvThreadGapTest : public TestWithParam<GapLoopParam>
                     *slot = {};
                     slot->ctx = context;
                 });
+
         // [状態] - thread_recv_slot_init_peer() で、スロットへコンテキストとピアを設定するように既定動作を設定する。
         ON_CALL(mock_porter, thread_recv_slot_init_peer(_, _, _))
             .WillByDefault(
@@ -135,6 +139,7 @@ class potrRecvThreadGapTest : public TestWithParam<GapLoopParam>
                     }
                     return CPLAT_OK;
                 });
+
         // [状態確認] - potr_internal_comm_recv_thread_start() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_comm_recv_thread_start(&ctx));
         ASSERT_NE(nullptr, entry); // [状態確認] - entry が nullptr 以外であること。
@@ -160,6 +165,7 @@ TEST_P(potrRecvThreadGapTest, waits_until_gap_deadline_only_while_pending)
 {
     // Arrange
     int checks = 0;
+
     // [状態] - thread_recv_window_check_reorder_timeout() から、期限を過ぎていれば待機を解くように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_window_check_reorder_timeout(_))
         .WillByDefault(
@@ -198,6 +204,7 @@ TEST_P(potrRecvThreadGapTest, waits_until_gap_deadline_only_while_pending)
     // Assert
     // [確認_正常系] - 受信待ちが、欠番のない間は 500 ミリ秒、待つ間は期限までの 7 と 1 ミリ秒、解けた後は 500 ミリ秒であること。
     EXPECT_EQ((std::vector<int64_t>{500000000, 7000000, 1000000, 500000000}), waits);
+
     // [確認_正常系] - 待つ間の期限の判定が、受信待ちの結果によらず 3 回行われること。
     EXPECT_EQ(3, checks);
 }
@@ -210,12 +217,15 @@ TEST_P(potrRecvThreadGapTest, checks_gap_before_health_timeout)
     // Arrange
     std::vector<std::string> calls;
     start_wait(now); // [状態] - 欠番を待っている状態にする。
+
     // [状態] - 欠番の期限の判定で、"gap" を calls へ残すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_window_check_reorder_timeout(_))
         .WillByDefault([&](thread_recv_slot *) { calls.emplace_back("gap"); });
+
     // [状態] - サービスの監視の判定で、"health" を calls へ残すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_health_check_service(_))
         .WillByDefault([&](thread_recv_slot *) { calls.emplace_back("health"); });
+
     // [状態] - ピアの監視の判定で、"health" を calls へ残すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_health_check_peers(_))
         .WillByDefault([&](potr_context *) { calls.emplace_back("health"); });

@@ -24,6 +24,7 @@ static int parse_ping(potr_packet *packet, const void *buf, size_t size)
     {
         return POTR_ERR_PROTOCOL;
     }
+
     const auto *wire = static_cast<const uint8_t *>(buf);
     *packet = {};
     std::memcpy(&packet->flags, wire + POTR_PACKET_FLAGS_OFFSET, sizeof(packet->flags));
@@ -35,6 +36,7 @@ static int parse_ping(potr_packet *packet, const void *buf, size_t size)
     packet->seq_num = cplat_ntoh32(packet->seq_num);
     packet->tx_counter = cplat_ntoh64(packet->tx_counter);
     packet->payload = wire + POTR_PACKET_HEADER_SIZE;
+
     return packet->flags == (POTR_FLAG_PING | POTR_FLAG_ENCRYPTED) &&
                    size == POTR_PACKET_HEADER_SIZE + packet->payload_size
                ? POTR_OK
@@ -96,28 +98,38 @@ TEST(potrRecvThreadEmissionTest, replayed_tcp_ping_does_not_change_receive_state
     potr_packet packet = {};
     potr_internal_tx_session sender = {};
     potr_internal_packet_session_hdr identity = {};
+
     // [状態確認] - リプレイする PING を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&packet, &identity, 55, 256U, health, sizeof(health)));
+
     // [状態確認] - PING の暗号化が成功すること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_seal(&sender, &packet, key, wire, &wire_size));
+
     // [状態確認] - 認証済み受信記録の準備に使うヘッダーを解析できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_size));
+
     // [状態確認] - 同じ送出通番を受信済みとして記録できること。
     ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept(&ctx.replay_window, &packet));
     potr_internal_replay_window before = ctx.replay_window;
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 経路の PING 状態を更新しないこと。
     EXPECT_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - セッション採用処理を行わないこと。
     EXPECT_CALL(mock_porter, thread_recv_session_adopt(_, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - 受信ウィンドウへ投入しないこと。
     EXPECT_CALL(mock_porter, potr_internal_window_recv_push(_, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - 経路の最終受信時刻を取得しないこと。
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(0);
+
     // Act
     // [手順] - 受信済みの認証付き PING を再受信する。
     int actual_ret =
         test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_size - POTR_PACKET_HEADER_SIZE), 1U);
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);           // [確認_正常系] - ストリームを切断せず破棄すること。
     EXPECT_EQ(17U, ctx.recv_window.base_seq); // [確認_異常系] - ウィンドウの先頭を変更しないこと。
@@ -125,13 +137,17 @@ TEST(potrRecvThreadEmissionTest, replayed_tcp_ping_does_not_change_receive_state
     EXPECT_EQ(1, ctx.peer_session_known);     // [確認_異常系] - セッション追跡状態を変更しないこと。
     EXPECT_EQ(7U, ctx.peer_session_id);       // [確認_異常系] - 相手セッション識別子を変更しないこと。
     EXPECT_EQ(1, ctx.path_logical_alive[0]);  // [確認_異常系] - 論理経路状態を変更しないこと。
+
     // [確認_異常系] - 経路の PING 受信状態を変更しないこと。
     EXPECT_EQ(POTR_PING_STATE_UNDEFINED, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+
     // [確認_異常系] - &ctx.tcp_last_ping_recv_at[0] を指定した potr_internal_optional_monotonic_time_is_set() の戻り値が true であること。
     EXPECT_TRUE(potr_internal_optional_monotonic_time_is_set(&ctx.tcp_last_ping_recv_at[0]));
+
     // [確認_異常系] - ctx.tcp_last_ping_recv_at[0].value.tv_sec が 123 であること。
     EXPECT_EQ(123, ctx.tcp_last_ping_recv_at[0].value.tv_sec);
     EXPECT_EQ(0, ctx.tcp_last_ping_recv_at[0].value.tv_nsec); // [確認_異常系] - 最終受信時刻を変更しないこと。
+
     // [確認_異常系] - リプレイ窓を変更しないこと。
     EXPECT_EQ(0, std::memcmp(&before, &ctx.replay_window, sizeof(before)));
 }
@@ -205,6 +221,7 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.max_peers = 2;
+
     // [状態確認] - 受信者表のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     uint8_t request[POTR_NACK_PAYLOAD_SIZE] = {};
@@ -214,6 +231,7 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
     packet.payload_size = POTR_NACK_PAYLOAD_SIZE;
     ctx.tx_session.next_counter_lo = 1U; // [状態] - NACK に載せる送出番号 0 を使用済みとする。
     int actual_ret[4] = {};
+
     // Pre-Assert
     // Act
     // [手順] - セッション識別子の異なる返送元から同じ通番を受信し、各返送元で再受信する。
@@ -224,11 +242,13 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
     actual_ret[2] = test_check_service_replay(&ctx, &packet, wire);
     packet.session_id = 2;
     actual_ret[3] = test_check_service_replay(&ctx, &packet, wire);
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret[0]);           // [確認_正常系] - 最初の返送元を受理すること。
     EXPECT_EQ(POTR_OK, actual_ret[1]);           // [確認_正常系] - 小さい識別子の別返送元も受理すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret[2]); // [確認_異常系] - 同じ返送元の重複を破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret[3]); // [確認_異常系] - 先の返送元の重複も破棄すること。
+
     // Cleanup
     while (ctx.receivers != nullptr)
     {
@@ -236,6 +256,7 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
         ctx.receivers = source->next;
         cplat_free(source);
     }
+
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }
 

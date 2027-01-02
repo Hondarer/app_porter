@@ -53,6 +53,7 @@ TEST_F(potrSendThreadResendTest, resends_from_oldest_before_new_data)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     hold_sent(3U);      // [状態] - 通番 0、1、2 の DATA を送り終えた状態にする。
     push_message(100U); // [状態] - 新しいメッセージを 1 件登録する。
+
     // [状態] - 5 ミリ秒の時点で、通番 2、0、2 の順に再送を渡しておく。
     now_ns_ = 5 * kMs;
     request_resend(2U);
@@ -76,9 +77,11 @@ TEST_F(potrSendThreadResendTest, resends_from_oldest_before_new_data)
     const potr_internal_response_record *second = potr_internal_window_send_resend_record(&ctx_.send_window, 2U);
     ASSERT_NE(nullptr, first);  // [確認_正常系] - 通番 0 に、再送した記録があること。
     ASSERT_NE(nullptr, second); // [確認_正常系] - 通番 2 に、再送した記録があること。
+
     // [確認_正常系] - first->sent_at が、再送した 5 ミリ秒の時点であること。
     EXPECT_EQ(5 * kMs, first->sent_at.tv_nsec);
     EXPECT_EQ(5 * kMs, second->sent_at.tv_nsec); // [確認_正常系] - second->sent_at が、5 ミリ秒の時点であること。
+
     // [確認_正常系] - 再送していない通番 1 に、記録がないこと。
     EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&ctx_.send_window, 1U));
     EXPECT_EQ(0, ctx_.send_queue.resend_active); // [確認_正常系] - ctx_.send_queue.resend_active が 0 であること。
@@ -147,6 +150,7 @@ TEST_P(potrSendThreadResendRecordTest, records_last_counter_and_path_count)
             potr_internal_window_send_resend_record(window, static_cast<uint32_t>(i));
 
         ASSERT_NE(nullptr, record); // [確認_正常系 回数=2] - 再送した通番に、記録があること。
+
         // [確認_正常系 回数=2] - 記録した通番が、再送した通番と一致すること。
         EXPECT_EQ(static_cast<uint32_t>(i), record->seq_num);
 
@@ -184,22 +188,28 @@ TEST_P(potrSendThreadResendWaitTest, resend_is_sent_while_waiting)
     potr_internal_peer_context *resend_peer = nullptr;
     potr_peer_id waiting_peer = POTR_PEER_NA;
     use_type(param.type); // [状態] - 通信種別を param.type とする。
+
     if (ctx_.is_multi_peer != 0)
     {
         resend_peer = &peers_[1];
         waiting_peer = peers_[0].peer_id;
     }
+
     hold_sent(2U, resend_peer); // [状態] - 通番 0、1 の DATA を送り終えた状態にする。
+
     // [状態] - param.wait に応じて、30 ミリ秒の時点まで、新しい DATA を待たせる状態にする。
     cplat_atomic_store_i32(&ctx_.flow_tracked_peers, suppressed, CPLAT_MEMORY_ORDER_RELAXED);
+
     if (param.wait == ResendWait::kFlowControl)
     {
         cplat_atomic_store_u64(&ctx_.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD, CPLAT_MEMORY_ORDER_RELAXED);
     }
+
     if (param.wait == ResendWait::kPacking)
     {
         ctx_.service.pack_wait = potr_time_setting{cplat_timespan{0, 30 * kMs}, POTR_TIME_CONTROL_VALUE, 0U};
     }
+
     // [状態] - potr_internal_flow_control_suppressed() から、待ち時間に 1 秒を設定して suppressed を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_flow_control_suppressed(_, _, _, _))
         .WillByDefault(
@@ -208,17 +218,21 @@ TEST_P(potrSendThreadResendWaitTest, resend_is_sent_while_waiting)
                 *wait = cplat_timespan{1, 0};
                 return suppressed;
             });
+
     // [状態] - potr_internal_flow_control_peer_state() から、待たせるピアには suppressed を、ほかには 0 を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_flow_control_peer_state(_, _, _, _, _))
         .WillByDefault([&suppressed, waiting_peer](potr_context *, potr_peer_id id, cplat_monotonic_time, int *,
                                                    uint32_t *) { return (id == waiting_peer) ? suppressed : 0; });
+
     // [状態] - potr_internal_trace_recorder_is_suppressing() から、trace_suppressed を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_trace_recorder_is_suppressing(_))
         .WillByDefault([&trace_suppressed](const potr_internal_trace_recorder *) { return trace_suppressed; });
+
     if (param.expected_new != 0U)
     {
         push_message(100U, waiting_peer); // [状態] - 待たせる新しいメッセージを、param.expected_new 件登録する。
     }
+
     at(10 * kMs,
        [this, resend_peer]() { request_resend(1U, resend_peer); }); // [状態] - 10 ミリ秒の時点で、再送を渡す。
     at(30 * kMs,
@@ -240,6 +254,7 @@ TEST_P(potrSendThreadResendWaitTest, resend_is_sent_while_waiting)
     EXPECT_EQ(1U, sent_[0].seq);         // [確認_正常系] - sent_[0].seq が 1 であること。
     EXPECT_EQ(1, sent_[0].retransmit);   // [確認_正常系] - sent_[0].retransmit が 1 であること。
     EXPECT_EQ(10 * kMs, sent_[0].at_ns); // [確認_正常系] - 再送を、渡された 10 ミリ秒の時点で送ること。
+
     for (size_t i = 1U; i < sent_.size(); i++)
     {
         EXPECT_EQ(0, sent_[i].retransmit);   // [確認_正常系] - 後に送ったパケットが、再送でないこと。
@@ -269,11 +284,14 @@ TEST_F(potrSendThreadResendTest, marked_data_is_resent_before_it_is_evicted)
     int judged = 0;
     use_window(4U);
     hold_sent(4U); // [状態] - 大きさが 4 の送信ウィンドウを、通番 0 から 3 の DATA で満杯にする。
+
     for (int i = 0; i < 4; i++)
     {
         push_message(180U); // [状態] - 1 件で 1 個のパケットになる新しいメッセージを、4 件登録する。
     }
+
     cplat_atomic_store_u64(&ctx_.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - 相手のフロー制御の判定の間に、受信スレッドが通番 0 と 1 に印を付ける。要求は、まだ知らせない。
     ON_CALL(mock_porter_, potr_internal_flow_control_suppressed(_, _, _, _))
         .WillByDefault(
@@ -295,6 +313,7 @@ TEST_F(potrSendThreadResendTest, marked_data_is_resent_before_it_is_evicted)
     // Assert
     // [確認_正常系] - sent_seqs() の戻り値が、0、1 の後に 4、5、6、7 の順であること。
     EXPECT_EQ((std::vector<uint32_t>{0U, 1U, 4U, 5U, 6U, 7U}), sent_seqs());
+
     // [確認_正常系] - batches_ が、再送は 1 個ずつ、新しい DATA は 4 個を 1 回で渡したことを示すこと。
     EXPECT_EQ((std::vector<size_t>{1U, 1U, 4U}), batches_);
 }
@@ -309,12 +328,14 @@ TEST_F(potrSendThreadResendTest, n1_resends_each_peer_before_new_data)
     int judged = 0;
     use_type(POTR_TYPE_UNICAST_BIDIR_N1);
     use_window(2U);
-    hold_sent(
-        2U, &peers_[0]); // [状態] - ピア 11 と 13 の、大きさが 2 の送信ウィンドウを、通番 0 と 1 の DATA で満杯にする。
+
+    // [状態] - ピア 11 と 13 の、大きさが 2 の送信ウィンドウを、通番 0 と 1 の DATA で満杯にする。
+    hold_sent(2U, &peers_[0]);
     hold_sent(2U, &peers_[2]);
     push_message(180U, peers_[0].peer_id); // [状態] - ピア 11 あての新しいメッセージを、2 件登録する。
     push_message(180U, peers_[0].peer_id);
     cplat_atomic_store_i32(&ctx_.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - ピア 11 の判定の間に、受信スレッドが、ピア 13 の通番 1、ピア 11 の通番 1、0 の再送を渡す。
     ON_CALL(mock_porter_, potr_internal_flow_control_peer_state(_, _, _, _, _))
         .WillByDefault(
@@ -336,19 +357,25 @@ TEST_F(potrSendThreadResendTest, n1_resends_each_peer_before_new_data)
 
     // Assert
     std::vector<std::pair<potr_peer_id, uint32_t>> actual;
+
     for (const SentPacket &packet : sent_)
     {
         actual.emplace_back(packet.peer_id, packet.seq);
     }
+
     // [確認_正常系] - actual が、ピア 11 の 0 と 1、ピア 13 の 1、ピア 11 の新しい 2 と 3 の順であること。
     EXPECT_EQ((std::vector<std::pair<potr_peer_id, uint32_t>>{{11U, 0U}, {11U, 1U}, {13U, 1U}, {11U, 2U}, {11U, 3U}}),
               actual);
+
     // [確認_正常系] - ピア 11 の、新しい 2 と 3 に置き換わった通番 0 の記録が、残っていないこと。
     EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&peers_[0].send_window, 0U));
+
     // [確認_正常系] - 同じく、ピア 11 の通番 1 の記録が、残っていないこと。
     EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&peers_[0].send_window, 1U));
+
     // [確認_正常系] - ピア 13 の通番 1 に、再送した記録があること。
     EXPECT_NE(nullptr, potr_internal_window_send_resend_record(&peers_[2].send_window, 1U));
+
     // [確認_正常系] - 再送していない、ピア 13 の通番 0 に、記録がないこと。
     EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&peers_[2].send_window, 0U));
 }
@@ -361,10 +388,12 @@ TEST_F(potrSendThreadResendTest, n1_resend_precedes_other_peer_while_entries_are
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_type(POTR_TYPE_UNICAST_BIDIR_N1);
     hold_sent(1U, &peers_[2]);
+
     // [状態] - 送出を止めているピア 11 と、ピア 12 あてのメッセージを、1 件ずつ登録する。
     push_message(180U, 11U);
     push_message(180U, 12U);
     cplat_atomic_store_i32(&ctx_.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - ピア 11 の判定の間に、受信スレッドが、ピア 13 の通番 0 の再送を渡す。
     ON_CALL(mock_porter_, potr_internal_flow_control_peer_state(_, _, _, _, _))
         .WillByDefault(
@@ -406,6 +435,7 @@ TEST_F(potrSendThreadResendTest, n1_exhausted_peer_is_disconnected_and_lost_peer
     request_resend(0U, &peers_[1]);
     peers_[1].active = 0; // [状態] - ピア 12 は、送る前に切断されたものとする。
     cplat_atomic_store_i32(&peers_[0].tx_session.exhausted, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - ピア 11 は、1 個目の再送で送出番号を使い切るものとする。
     ON_CALL(mock_porter_, potr_internal_peer_free(_, _))
         .WillByDefault([](potr_context *, potr_internal_peer_context *peer) { peer->active = 0; });
@@ -419,10 +449,12 @@ TEST_F(potrSendThreadResendTest, n1_exhausted_peer_is_disconnected_and_lost_peer
 
     // Assert
     EXPECT_EQ(0, peers_[0].active); // [確認_異常系] - peers_[0].active が 0 であること。
+
     for (const SentPacket &packet : sent_)
     {
         EXPECT_EQ(11U, packet.peer_id); // [確認_異常系] - 送ったパケットの宛先が、ピア 11 だけであること。
     }
+
     EXPECT_GE(1U, sent_.size()); // [確認_異常系] - 切断した後に、ピア 11 の通番 1 を送らないこと。
 }
 
@@ -434,6 +466,7 @@ TEST_F(potrSendThreadResendTest, resend_uses_selected_paths)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     ctx_.n_path = 3;
+
     // [状態] - 3 経路のうち、経路 0 と 2 を選択中とし、切り戻しの間の経路 1 にも新しい DATA を送る状態にする。
     ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
         .WillByDefault(
@@ -491,6 +524,7 @@ TEST_F(potrSendThreadResendTest, n1_restarted_session_drops_handed_resends)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_type(POTR_TYPE_UNICAST_BIDIR_N1);
     hold_sent(3U, &peers_[0]);
+
     // [状態] - 10 ミリ秒の時点で、ピア 11 の通番 0 と 2 の再送を渡した直後に、そのピアの送信セッションをやり直す。
     at(10 * kMs,
        [this]()
@@ -513,6 +547,7 @@ TEST_F(potrSendThreadResendTest, n1_restarted_session_drops_handed_resends)
     EXPECT_EQ(0U, sent_[0].seq);         // [確認_正常系] - 新しいセッションの通番 0 の DATA を送ること。
     EXPECT_EQ(0, sent_[0].retransmit);   // [確認_正常系] - sent_[0].retransmit が 0 であること。
     EXPECT_EQ(20 * kMs, sent_[0].at_ns); // [確認_正常系] - sent_[0].at_ns が 20 ミリ秒の時点であること。
+
     // [確認_正常系] - 送信の完了を待つ処理が、待たずに戻る状態であること。
     EXPECT_EQ(POTR_OK, potr_internal_send_queue_wait_drained_until(&ctx_.send_queue, cplat_monotonic_time{0, 0}));
 }
@@ -524,6 +559,7 @@ TEST_F(potrSendThreadResendTest, handed_resend_is_sent_before_stop)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     hold_sent(2U);
+
     // [状態] - 10 ミリ秒の時点で、通番 1 の再送を渡し、送信スレッドの停止を求める。
     at(10 * kMs,
        [this]()
@@ -540,6 +576,7 @@ TEST_F(potrSendThreadResendTest, handed_resend_is_sent_before_stop)
 
     // Assert
     EXPECT_EQ((std::vector<uint32_t>{1U}), sent_seqs()); // [確認_正常系] - sent_seqs() の戻り値が、1 だけであること。
+
     // [確認_正常系] - 送信の完了を待つ処理が、待たずに戻る状態であること。
     EXPECT_EQ(POTR_OK, potr_internal_send_queue_wait_drained_until(&ctx_.send_queue, cplat_monotonic_time{0, 0}));
 }
@@ -550,6 +587,7 @@ TEST_F(potrSendThreadResendTest, abort_discards_handed_resend)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     hold_sent(2U);
+
     // [状態] - 10 ミリ秒の時点で、通番 1 の再送を渡し、サービスの継続を妨げる異常で送信キューを中断する。
     at(10 * kMs,
        [this]()
@@ -567,6 +605,7 @@ TEST_F(potrSendThreadResendTest, abort_discards_handed_resend)
 
     // Assert
     EXPECT_TRUE(sent_.empty()); // [確認_異常系] - sent_.empty() の戻り値が true であること。
+
     // [確認_異常系] - 送信の完了を待つ処理が、待たずに戻ること。
     potr_internal_send_queue_wait_drained(&ctx_.send_queue);
 }
@@ -602,13 +641,16 @@ TEST_P(potrSendThreadAbortTest, close_deadline_ends_thread)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp 回数=PARAM]
     const AbortParam &param = GetParam();
     use_type(param.type);
+
     if (param.is_deferred != 0)
     {
         cplat_atomic_store_i32(&ctx_.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
         // [状態] - param.is_deferred が 1 の場合は、ピア 11 が送出を止めているものとし、ピア 11 あてのメッセージを 1 件登録する。
         ON_CALL(mock_porter_, potr_internal_flow_control_peer_state(_, _, _, _, _)).WillByDefault(Return(1));
         push_message(10U, 11U);
     }
+
     // [状態] - 10 ミリ秒の時点で、送信キューを POTR_ERR_TIMEOUT で中断する。
     at(10 * kMs, [this]() { potr_internal_send_queue_abort(&ctx_.send_queue, POTR_ERR_TIMEOUT); });
 
@@ -649,8 +691,10 @@ TEST_F(potrSendThreadResendTest, clock_failure_ends_service)
 
     // Assert
     EXPECT_TRUE(sent_.empty()); // [確認_異常系] - sent_.empty() の戻り値が true であること。
+
     // [確認_異常系] - ctx_.fatal_error が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx_.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
-    EXPECT_EQ(POTR_ERR_IO,
-              ctx_.send_queue.failure); // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+
+    // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, ctx_.send_queue.failure);
 }

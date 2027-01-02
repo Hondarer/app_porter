@@ -9,9 +9,11 @@ MOCK_WEAK_IMPL(int, potr_internal_send_limiter_check, potr_internal_send_limiter
                size_t *available_out, cplat_timespan *wait_out)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_send_limiter_check(limiter, size, available_out, wait_out);
     }
+
     return mock_ret;
 }

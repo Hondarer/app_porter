@@ -3979,6 +3979,7 @@ static int flow_control_sender_idle(potr_context *ctx)
         /* 上限なしを acquire で読んだ後なら、その公開に先立つ管理表の追跡開始も見える。 */
         limit_state =
             cplat_atomic_load_u64(&ctx->flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE) & POTR_FLOW_SEND_LIMIT_STATE_MASK;
+
         if (cplat_atomic_load_i32(&ctx->flow_request_pending, CPLAT_MEMORY_ORDER_ACQUIRE) != 0)
         {
             return 0;

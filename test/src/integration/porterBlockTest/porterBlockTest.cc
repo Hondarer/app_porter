@@ -238,6 +238,7 @@ class porterBlockTest : public TestWithParam<BlockParam>
     {
         // [手順] - 開いている送信役と受信役を閉じる。
         const int result = (sender != nullptr) ? potr_service_close(sender) : sender_close_ret;
+
         // [確認_正常系] - 送信役の potr_service_close() の戻り値が sender_close_ret であること。
         EXPECT_EQ(sender_close_ret, result);
 
@@ -261,6 +262,7 @@ class porterBlockTest : public TestWithParam<BlockParam>
         {
             sent.push_back(text);
         }
+
         return result;
     }
 

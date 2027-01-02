@@ -121,6 +121,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, close_reports_data_lost_before_arrival)
 {
     // Arrange
     porter_test_tcp_pair pair(GetParam().type, test_ports[0], test_ports[1]);
+
     // [状態確認] - 受信役と送信役を開いてつなぐ open_connected() の戻り値が true であること。
     ASSERT_TRUE(open_connected(pair));
     ASSERT_TRUE(hold_paths(pair)); // [状態確認] - 送信役からの転送を止める hold_paths() の戻り値が true であること。
@@ -152,6 +153,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, close_reports_lost_data_after_reconnect)
 {
     // Arrange
     porter_test_tcp_pair pair(GetParam().type, test_ports[0], test_ports[1]);
+
     // [状態確認] - 受信役と送信役を開いてつなぐ open_connected() の戻り値が true であること。
     ASSERT_TRUE(open_connected(pair));
     ASSERT_TRUE(hold_paths(pair)); // [状態確認] - 送信役からの転送を止める hold_paths() の戻り値が true であること。
@@ -185,6 +187,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, close_reports_lost_data_when_receiver_clos
 {
     // Arrange
     porter_test_tcp_pair pair(GetParam().type, test_ports[0], test_ports[1]);
+
     // [状態確認] - 受信役と送信役を開いてつなぐ open_connected() の戻り値が true であること。
     ASSERT_TRUE(open_connected(pair));
     ASSERT_TRUE(hold_paths(pair)); // [状態確認] - 送信役からの転送を止める hold_paths() の戻り値が true であること。
@@ -230,6 +233,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, queued_data_is_not_sent_on_next_connection
 {
     // Arrange
     porter_test_tcp_pair pair(GetParam().type, test_ports[0], test_ports[1]);
+
     // [状態確認] - 受信役と送信役を開いてつなぐ open_connected() の戻り値が true であること。
     ASSERT_TRUE(open_connected(pair));
     ASSERT_TRUE(hold_paths(pair)); // [状態確認] - 送信役からの転送を止める hold_paths() の戻り値が true であること。
@@ -282,6 +286,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, close_reports_message_dropped_by_receiver)
     // Arrange
     porter_test_tcp_pair pair(GetParam().type, test_ports[0], test_ports[1]);
     pair.set_receiver_max_message_size(4096U); // [状態] - 受信役の max_message_size を 4096 とする。
+
     // [状態確認] - 受信役と送信役を開いてつなぐ open_connected() の戻り値が true であること。
     ASSERT_TRUE(open_connected(pair));
 
@@ -290,6 +295,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, close_reports_message_dropped_by_receiver)
     // Act
     // [手順] - 8000 バイトのメッセージを、待ち合わせありで送る。
     const int send_ret = pair.send_from_sender(first_number, static_cast<int>(POTR_SEND_BLOCKING), 8000U);
+
     // [手順] - 受け取れる大きさのメッセージを 1 件送る。
     const bool last_sent = pair.send_all_from_sender(last_number, 1U);
     const bool last_received = pair.wait_until_received(last_number);
@@ -310,6 +316,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, close_succeeds_when_every_message_arrived)
 {
     // Arrange
     porter_test_tcp_pair pair(GetParam().type, test_ports[0], test_ports[1]);
+
     // [状態確認] - 受信役と送信役を開いてつなぐ open_connected() の戻り値が true であること。
     ASSERT_TRUE(open_connected(pair));
 
@@ -337,6 +344,7 @@ TEST_P(porterSendRecvTcpDeliveryTest, close_overlapping_disconnect_never_reports
 {
     // Arrange
     porter_test_tcp_pair pair(GetParam().type, test_ports[0], test_ports[1]);
+
     // [状態確認] - 受信役と送信役を開いてつなぐ open_connected() の戻り値が true であること。
     ASSERT_TRUE(open_connected(pair));
     ASSERT_TRUE(hold_paths(pair)); // [状態確認] - 送信役からの転送を止める hold_paths() の戻り値が true であること。

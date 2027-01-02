@@ -73,15 +73,18 @@ std::string write_temp_file(const std::string &name_hint, const std::string &byt
     {
         return "";
     }
+
     size_t written = fwrite(bytes.data(), 1U, bytes.size(), fp);
     (void)fclose(
         fp); // テスト用一時ファイルの書き込み後クローズであり、written 比較で書き込み完了を検証するため戻り値は明示的に破棄する。
+
     if (written != bytes.size())
     {
         std::error_code ec;
         std::filesystem::remove(p, ec);
         return "";
     }
+
     return p.u8string();
 }
 
@@ -176,18 +179,22 @@ TEST(configFileLoadTest, validationIncludesTraceConfigBesideServiceConfig)
 
     // Act
     opts.user_data = &captures[0];
+
     // [手順] - トレース設定ファイルがない状態で、サービス設定を検査する。
     results[0] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[0]);
     trace_path = write_temp_file("trace_beside.trace", "{ \"1001\": { \"enabled\": false } }\n");
     opts.user_data = &captures[1];
+
     // [手順] - 誤りのないトレース設定ファイルを置いて、サービス設定を検査する。
     results[1] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[1]);
     (void)write_temp_file("trace_beside.trace", "{ \"2002\": { \"enabled\": false, \"unknown\": 1 } }\n");
     opts.user_data = &captures[2];
+
     // [手順] - サービス 2002 の項目に知らないキーがあるトレース設定ファイルを置いて、サービス設定を検査する。
     results[2] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[2]);
     (void)write_temp_file("trace_beside", broken_service);
     opts.user_data = &captures[3];
+
     // [手順] - サービス設定にも誤りを加えて、サービス設定を検査する。
     results[3] = potr_config_validate_file(config_path.c_str(), &opts, &issue_counts[3]);
     remove_temp_file(trace_path);
@@ -199,15 +206,19 @@ TEST(configFileLoadTest, validationIncludesTraceConfigBesideServiceConfig)
     EXPECT_EQ(0U, issue_counts[0]);   // [確認_正常系] - トレース設定ファイルがない場合の誤りが 0 件であること。
     EXPECT_EQ(POTR_OK, results[1]);   // [確認_正常系] - 誤りのないトレース設定ファイルがある場合は、正常であること。
     EXPECT_EQ(0U, issue_counts[1]); // [確認_正常系] - 誤りのないトレース設定ファイルがある場合の誤りが 0 件であること。
+
     // [確認_異常系] - トレース設定ファイルだけに誤りがある場合も、POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, results[2]);
     EXPECT_EQ(1U, issue_counts[2]); // [確認_異常系] - トレース設定ファイルの誤りを 1 件数えること。
     ASSERT_EQ(1U, captures[2].issue_service_ids.size()); // [確認_異常系] - 誤りが 1 件通知されること。
-    EXPECT_EQ(2002,
-              captures[2].issue_service_ids[0]); // [確認_異常系] - 誤りがサービス 2002 のものとして通知されること。
+
+    // [確認_異常系] - 誤りがサービス 2002 のものとして通知されること。
+    EXPECT_EQ(2002, captures[2].issue_service_ids[0]);
+
     // [確認_異常系] - 両方に誤りがある場合も、POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, results[3]);
     EXPECT_EQ(2U, issue_counts[3]); // [確認_異常系] - 両方のファイルの誤りを合わせて 2 件数えること。
+
     // [確認_異常系] - 誤りの file_path が、順に、サービス設定とトレース設定ファイルのパスであること。
     EXPECT_EQ((std::vector<std::string>{config_path, trace_path}), captures[3].file_paths);
 }
@@ -318,8 +329,10 @@ TEST(configFileLoadTest, validatesSampleConfigSuccessfully)
             sample.clear();
             break;
         }
+
         sample = sample.parent_path();
     }
+
     // [状態確認] - sample.empty() の戻り値が false であること。
     ASSERT_FALSE(sample.empty()) << "sample-config/porter-services.jsonc not found from cwd";
     std::string sample_path = (sample / "prod" / "sample-config" / "porter-services.jsonc").u8string();
@@ -361,6 +374,7 @@ void config_trace_hook(cplat_tracer_hook_entry *prev, cplat_tracer *handle, cpla
 {
     cplat_tracer_call_next_hook(prev, handle, level, timestamp, message);
     (void)user_data;
+
     if (level == CPLAT_TRACE_LEVEL_ERROR && g_trace_lines != nullptr && message != nullptr)
     {
         g_trace_lines->emplace_back(message);
@@ -390,13 +404,14 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     validate_capture cap;
     size_t issue_count = 0U;
     potr_config_validate_options opts = {POTR_CONFIG_ROLE_ALL, 0U, capture_issue, nullptr, capture_service, &cap};
-    int ret_val = potr_config_validate_file(
-        path.c_str(), &opts,
-        &issue_count); // [手順] - 正常・異常サービスを含む設定ファイルを指定して potr_config_validate_file() を呼び出す。
+
+    // [手順] - 正常・異常サービスを含む設定ファイルを指定して potr_config_validate_file() を呼び出す。
+    int ret_val = potr_config_validate_file(path.c_str(), &opts, &issue_count);
 
     // Assert
     // [確認_異常系] - potr_config_validate_file() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_val);
+
     // [確認_異常系] - issue_count が 1U であること。(サービス 1002 の誤り 1 件だけが報告されることの確認)
     EXPECT_EQ(1U, issue_count);
 
@@ -405,21 +420,26 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     g_trace_lines = &trace_lines;
     cplat_tracer *tracer = potr_tracer_get();
     cplat_tracer_hook_entry *hook = nullptr;
+
     if (tracer != nullptr)
     {
         hook = cplat_tracer_set_hook(tracer, config_trace_hook, nullptr);
+
         /* 検証用の一時フックを有効にするため開始し、解放前に停止する。戻り値は後の確認に影響しないため破棄する。 */
         (void)cplat_tracer_start(tracer);
     }
+
     potr_context *handle = nullptr;
     int ret_open = potr_service_open_from_config(
         path.c_str(), 1002, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
         &handle); // [手順] - サービス 1002 を指定して potr_service_open_from_config() を呼び出す。
+
     if (tracer != nullptr && hook != nullptr)
     {
         (void)cplat_tracer_stop(tracer);
         cplat_tracer_remove_hook(tracer, hook);
     }
+
     g_trace_lines = nullptr;
 
     // Assert_2
@@ -427,6 +447,7 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_open);
     EXPECT_EQ(nullptr, handle); // [確認_異常系] - handle が nullptr であること。
     bool found_matching_trace = false;
+
     for (const auto &line : trace_lines)
     {
         if (line.find("/services/1002/dst_port") != std::string::npos &&
@@ -436,6 +457,7 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
             break;
         }
     }
+
     // [確認_異常系] - validate_file の報告箇所と同じエラーが open_from_config の ERROR トレースへ記録されること。
     EXPECT_TRUE(found_matching_trace);
 
@@ -447,6 +469,7 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
     std::vector<int> list_rets(kThreads, -1);
     std::vector<size_t> list_counts(kThreads, 0U);
     std::vector<std::thread> threads;
+
     for (size_t t = 0U; t < kThreads; t++)
     {
         threads.emplace_back(
@@ -461,6 +484,7 @@ TEST(configFileLoadTest, parityWithOpenAndConcurrentValidateAndListIds)
                 potr_config_service_ids_free(t_ids);
             });
     }
+
     for (auto &th : threads)
     {
         th.join();

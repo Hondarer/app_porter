@@ -68,6 +68,7 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
     ctx.frag_packet_count = 1U;
     ctx.frag_compressed = 1;
     ctx.receive_start.is_known = 1;
+
     if (param.is_multi_peer != 0)
     {
         ctx.is_multi_peer = 1;
@@ -78,12 +79,15 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
 
     // Pre-Assert
     InSequence sequence;
+
     // [Pre-Assert確認_正常系] - 最初に、thread_recv_window_release_held() が 1 回呼び出されること。
     EXPECT_CALL(mock_porter, thread_recv_window_release_held(&slot)).Times(1);
+
     if (param.is_multi_peer == 0)
     {
         // [Pre-Assert確認_正常系] - 次に、thread_recv_disconnect_service_all_paths() が 1 回呼び出されること。
         EXPECT_CALL(mock_porter, thread_recv_disconnect_service_all_paths(&ctx)).Times(1);
+
         // [Pre-Assert確認_正常系] - 最後に、受信ウィンドウの potr_internal_window_init() が、受信容量の 1,376 を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, 0U, _, 1376U)).Times(1);
     }
@@ -91,6 +95,7 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
     {
         // [Pre-Assert確認_正常系] - 次に、thread_recv_disconnect_peer_all_paths() が 1 回呼び出されること。
         EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
+
         // [Pre-Assert確認_正常系] - 最後に、固定の相手の potr_internal_peer_release_recv_state() が 1 回呼び出されること。
         EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(&peer)).Times(1);
     }
@@ -100,12 +105,15 @@ TEST_P(threadRecvFinTest, releases_held_data_before_disconnect)
 
     // Assert
     EXPECT_EQ(0, ctx.pending_fin); // [確認_正常系] - FIN の保留が解けること。
+
     if (param.is_multi_peer == 0)
     {
         EXPECT_EQ(0, ctx.recv_gap.pending);   // [確認_正常系] - 欠番の待機が解けること。
         EXPECT_EQ(0, ctx.peer_session_known); // [確認_正常系] - セッションが未知に戻ること。
+
         // [確認_正常系] - 送信側が残りを送らなかったメッセージの断片を捨てること。
         EXPECT_EQ(0U, ctx.frag_buf_size);
+
         // [確認_正常系] - 送信側が残りを送らなかったメッセージを、渡せなかったデータとして記録しないこと。
         EXPECT_EQ(0, ctx.receive_start.is_skipped);
     }
@@ -247,12 +255,15 @@ TEST_P(threadRecvFinDroppedTest, fin_ack_is_withheld_when_data_was_dropped)
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_control_packet(&ctx, _))
         .Times((is_withheld != 0) ? 0 : 1)
         .WillRepeatedly(Return(POTR_OK));
+
     // [Pre-Assert確認_正常系 回数=PARAM] - ほかの出力を、任意の回数行うこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系 回数=PARAM] - 捨てた DATA か異常がある場合だけ、理由を示す WARNING を 1 回出力すること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("FIN_ACK withheld because received data was dropped")))
         .Times(is_withheld);
+
     // [Pre-Assert確認_正常系 回数=PARAM] - 捨てた DATA か異常がある場合と、自局の閉じる処理が待っていない場合に、すべての経路を閉じること。
     EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close_all(&ctx))
         .Times((is_closed_here != 0) ? AtLeast(1) : Exactly(0));
@@ -316,6 +327,7 @@ TEST_P(threadRecvFinAckTest, expected_fin_ack_clears_unconfirmed_before_waking_c
     ctx.tcp_has_unconfirmed = 1;                  // [状態] - 届いたことを確かめていないデータがあるものとする。
     ctx.tcp_close_waiting_ack = param.is_waiting; // [状態] - 閉じる処理が待っているかを param のとおりにする。
     ctx.tcp_close_wait_target_seq = 14U;          // [状態] - 閉じる処理が 14 番の FIN_ACK を待つものとする。
+
     // [状態] - cplat_condvar_signal() から、呼び出された時点の記録を残して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_signal(_))
         .WillByDefault(
@@ -339,8 +351,10 @@ TEST_P(threadRecvFinAckTest, expected_fin_ack_clears_unconfirmed_before_waking_c
     // Assert
     // [確認_正常系 回数=PARAM] - FIN_ACK を受けた記録が param.expected_received であること。
     EXPECT_EQ(param.expected_received, ctx.tcp_close_ack_received);
+
     // [確認_正常系 回数=PARAM] - 届いたことを確かめる対象の記録が param.expected_unconfirmed であること。
     EXPECT_EQ(param.expected_unconfirmed, ctx.tcp_has_unconfirmed);
+
     // [確認_正常系 回数=PARAM] - 閉じる処理を起こした場合は、その時点で記録が消えていること。
     EXPECT_EQ((param.expected_received != 0) ? 0 : -1, unconfirmed_at_signal);
 

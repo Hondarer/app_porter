@@ -24,6 +24,7 @@ void PrintTo(const expected_name_parameter &parameter, std::ostream *stream);
 void PrintTo(const expected_name_parameter &parameter, std::ostream *stream)
 {
     *stream << "name: \"" << parameter.name << "\", mode: " << parameter.mode << ", expected_name: ";
+
     if (parameter.expected_name == nullptr)
     {
         *stream << "nullptr";
@@ -32,6 +33,7 @@ void PrintTo(const expected_name_parameter &parameter, std::ostream *stream)
     {
         *stream << '"' << parameter.expected_name << '"';
     }
+
     *stream << ", expected_state: " << parameter.expected_state;
 }
 
@@ -48,11 +50,14 @@ TEST_P(potrAuthExpectedNameTest, checks_expected_name_for_ca_and_pinned)
     auth_configuration client("client", parameter.mode, "server");
     auth_configuration server("server", parameter.mode, "client");
     auth_pair pair;
-    int open_ret = pair.open(client.config, server.config,
-                             POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM); // [サブ手順参照 名前=auth_pair.open 回数=PARAM]
+
+    // [サブ手順参照 名前=auth_pair.open 回数=PARAM]
+    int open_ret = pair.open(client.config, server.config, POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM);
     ASSERT_EQ(POTR_OK, open_ret); // [状態確認] - pair.open() の戻り値が POTR_OK であること。
+
     // [状態] - サーバーの session に、SAN の DNS 名が "porter.test" のクライアント証明書に期待する名前を設定する。
     int set_ret = potr_internal_auth_session_set_expected_peer_name(pair.server, parameter.expected_name);
+
     // [状態確認] - potr_internal_auth_session_set_expected_peer_name() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, set_ret);
 

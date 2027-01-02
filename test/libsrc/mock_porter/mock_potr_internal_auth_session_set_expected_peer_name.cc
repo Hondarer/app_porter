@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_auth_session_set_expected_peer_name, potr_inte
                const char *name)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_auth_session_set_expected_peer_name(session, name);
     }
+
     return mock_ret;
 }

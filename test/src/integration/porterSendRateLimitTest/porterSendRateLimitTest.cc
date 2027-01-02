@@ -60,12 +60,14 @@ using Clock = std::chrono::steady_clock;
 constexpr uint16_t kMaxPayload = 1000U;
 constexpr size_t kMessageSize = 994U;
 constexpr uint32_t kBurstSize = 20000U;
+
 /*
  * 失わせない場合の速度とメッセージの数。毎秒 200 Mbit は、1 マイクロ秒に 25 バイトである。
  * 1 個分がたまる 44 マイクロ秒は OS の待ちの粗さより短く、待つたびに複数個がたまるため、一括の送信が続く。
  */
 constexpr uint64_t kFastRate = 200000000U;
 constexpr uint32_t kFastMessages = 2000U;
+
 /*
  * 失わせる場合の速度とメッセージの数。求められた DATA が、再送の前に送信ウィンドウから外れない速さとする。
  * 毎秒 4 Mbit は、2 マイクロ秒に 1 バイトである。
@@ -116,12 +118,14 @@ void receiver_callback(int64_t, potr_peer_id, potr_event event, const void *data
 
     s_receiver_connected += (event == POTR_EVENT_CONNECTED) ? 1 : 0;
     s_disconnected += (event == POTR_EVENT_DISCONNECTED) ? 1 : 0;
+
     if (event == POTR_EVENT_DATA && size == kMessageSize)
     {
         uint32_t number = 0U;
         std::memcpy(&number, data, sizeof(number));
         s_received.push_back(number);
     }
+
     s_changed.notify_all();
 }
 
@@ -157,14 +161,18 @@ bool should_lose(uint32_t seq)
     if (static_cast<int64_t>(seq) > s_newest)
     {
         s_newest = seq;
+
         if (s_is_lossy != 0 && seq % 10U == 5U)
         {
             s_lost.insert(seq);
             return true;
         }
+
         return false;
     }
+
     s_resent += (s_lost.count(seq) != 0U) ? 1 : 0;
+
     return false;
 }
 
@@ -186,6 +194,7 @@ uint64_t written_bytes()
     {
         total += each.size;
     }
+
     return total;
 }
 
@@ -202,6 +211,7 @@ int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, cons
 
     const Clock::time_point before = Clock::now();
     int result = CPLAT_OK;
+
     if (should_lose(seq))
     {
         *sent = size;
@@ -210,10 +220,12 @@ int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, cons
     {
         result = delegate_real_cplat_socket_watch_sendto(watch, wire, size, endpoint, sent, detail);
     }
+
     if (result == CPLAT_OK)
     {
         note_write(before, size, 1U);
     }
+
     return result;
 }
 
@@ -228,14 +240,17 @@ int send_datagrams(cplat_socket_watch *watch, const cplat_socket_datagram *datag
     {
         return delegate_real_cplat_socket_watch_sendto_multi(watch, datagrams, count, sent_count, detail);
     }
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
+
         if (count > 1U && s_calls++ % 2 == 0)
         {
             limit = (count + 1U) / 2U;
             s_split++;
         }
     }
+
     for (*sent_count = 0U; *sent_count < limit; (*sent_count)++)
     {
         const cplat_socket_datagram &each = datagrams[*sent_count];
@@ -246,6 +261,7 @@ int send_datagrams(cplat_socket_watch *watch, const cplat_socket_datagram *datag
             break;
         }
     }
+
     return (*sent_count > 0U) ? CPLAT_OK : result;
 }
 
@@ -269,6 +285,7 @@ int send_stream(cplat_socket_watch *watch, const void *data, size_t size, size_t
         s_resent += (static_cast<int64_t>(seq) <= s_newest) ? 1 : 0;
         s_newest = (std::max)(s_newest, last);
     }
+
     const Clock::time_point before = Clock::now();
     const int result = delegate_real_cplat_socket_watch_send(watch, data, (std::min)(size, size_t{700}), sent, detail);
     if (result == CPLAT_OK)
@@ -278,6 +295,7 @@ int send_stream(cplat_socket_watch *watch, const void *data, size_t size, size_t
         std::lock_guard<std::mutex> lock(s_mutex);
         s_split += (s_rest != 0U) ? 1 : 0;
     }
+
     return result;
 }
 
@@ -313,37 +331,45 @@ void make_services(const RateLimitParam &param, const std::vector<uint16_t> &por
     sender.service_id = 7406;
     sender.type = param.type;
     sender.dst_port = ports[1];
+
     for (int i = 0; i < param.n_path; i++)
     {
         const std::string address = "127.0.0." + std::to_string(i + 1);
         cplat_strcpy(sender.src_addr[i], sizeof(sender.src_addr[i]), address.c_str());
         cplat_strcpy(sender.dst_addr[i], sizeof(sender.dst_addr[i]), address.c_str());
     }
+
     if (param.type == POTR_TYPE_MULTICAST)
     {
         cplat_strcpy(sender.multicast_group, sizeof(sender.multicast_group), "239.255.86.81");
     }
+
     if (param.type == POTR_TYPE_BROADCAST)
     {
         cplat_strcpy(sender.broadcast_addr, sizeof(sender.broadcast_addr), "127.255.255.255");
         sender.dst_addr[0][0] = '\0';
     }
+
     if (param.type == POTR_TYPE_UNICAST || param.type == POTR_TYPE_UNICAST_BIDIR)
     {
         sender.src_port = ports[0];
     }
+
     if (is_tcp(param.type))
     {
         sender.src_addr[0][0] = '\0';
         sender.src_addr[1][0] = '\0';
         sender.reconnect_interval = porter_test_time_setting_ms(100U);
     }
+
     if (param.sizing == kEncrypted)
     {
         sender.encrypt_enabled = 1;
         std::memset(sender.encrypt_key, 0x5A, sizeof(sender.encrypt_key));
     }
+
     receiver = sender;
+
     for (int i = 0; i < param.n_path && param.switches_group != 0; i++)
     {
         const std::string back = porter_test_tcp_relay::back_address(i);
@@ -352,12 +378,14 @@ void make_services(const RateLimitParam &param, const std::vector<uint16_t> &por
         receiver.dst_port = ports[0];
         cplat_strcpy(receiver.dst_addr[i], sizeof(receiver.dst_addr[i]), back.c_str());
     }
+
     if (param.type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
         sender.src_addr[0][0] = '\0';
         sender.max_peers = 4;
         receiver.type = POTR_TYPE_UNICAST_BIDIR;
     }
+
     sender.send_rate_limit = (param.is_lossy != 0) ? kSlowRate : kFastRate;
     sender.send_burst_size = kBurstSize;
 }
@@ -370,15 +398,18 @@ size_t count_violations(const std::vector<DataWrite> &writes, uint64_t rate)
     for (size_t i = 0U; i < writes.size(); i++)
     {
         uint64_t total = 0U;
+
         for (size_t j = i; j < writes.size(); j++)
         {
             const auto elapsed_us = static_cast<uint64_t>(
                 std::chrono::duration_cast<std::chrono::microseconds>(writes[j].after - writes[i].before).count());
             total += writes[j].size;
+
             /* 1 マイクロ秒未満を切り捨てた分として、1 バイトを加える。 */
             violations += (total > kBurstSize + rate / 8U * elapsed_us / 1000000U + 1U) ? 1U : 0U;
         }
     }
+
     return violations;
 }
 
@@ -421,12 +452,16 @@ class porterSendRateLimitTest : public TestWithParam<RateLimitParam>
         s_calls = 0;
         s_newest = -1;
         s_is_lossy = GetParam().is_lossy;
+
         // [状態] - ソケットを開いた局を記録するように、mock_cplat の既定動作を設定する。
         s_stations.install(mock_cplat);
+
         // [状態] - cplat_socket_watch_sendto() から、送信側の DATA の時刻と長さを記録し、指定に従って失わせて実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillByDefault(send_datagram);
+
         // [状態] - cplat_socket_watch_sendto_multi() から、送信側では 2 回に 1 回を途中までで戻すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_sendto_multi(_, _, _, _, _)).WillByDefault(send_datagrams);
+
         // [状態] - cplat_socket_watch_send() から、送信側の DATA の書き込みを 700 バイトまでに区切り、時刻と長さを記録するように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_send(_, _, _, _, _)).WillByDefault(send_stream);
     }
@@ -449,12 +484,15 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
     std::vector<uint16_t> ports;
     std::vector<uint32_t> expected;
     const uint32_t messages = (param.is_lossy != 0) ? kSlowMessages : kFastMessages;
+
     // [状態] - 2 局が使うポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
+
     /*
      * 失わせる場合は、200 ミリ秒の間に送る量 (約 120,000 バイト) を送信ウィンドウに保持できるように、最大の 256 とする。
      * 小さいと、NACK や再送が数十ミリ秒遅れただけで、求められた DATA が外れて切断になる。
@@ -469,32 +507,41 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
     global.tcp_health_interval = porter_test_time_setting_ms(100U);
     global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
     global.close_timeout = porter_test_time_setting_ms(10000U);
+
     // [状態] - 送信側だけに、毎秒 200 Mbit (失わせる場合は 4 Mbit)、集中許容量 20,000 バイトの上限を設定する。
     make_services(param, ports, services[kSender], services[kReceiver]);
+
     // [状態] - param.switches_group が 1 の場合は、2 経路を中継役を通してつなぎ、経路 0 を優先グループ 1、経路 1 を 2 とする。
     porter_test_tcp_relay relay(ports[1], ports[0]);
+
     if (param.switches_group != 0)
     {
         ASSERT_TRUE(relay.start(0)); // [状態確認] - 経路 0 の中継を始められること。
         ASSERT_TRUE(relay.start(1)); // [状態確認] - 経路 1 の中継を始められること。
     }
+
     const bool is_server = (param.type == POTR_TYPE_UNICAST_BIDIR_N1);
     const potr_role roles[2] = {is_server ? POTR_ROLE_RECEIVER : POTR_ROLE_SENDER,
                                 is_server ? POTR_ROLE_SENDER : POTR_ROLE_RECEIVER};
     potr_recv_fn const callbacks[2] = {is_oneway(param.type) ? nullptr : sender_callback, receiver_callback};
+
     /* 多対一ではサーバーである送信側を、ほかでは受信側を先に開く。 */
     for (const int station : {is_server ? kSender : kReceiver, is_server ? kReceiver : kSender})
     {
         s_stations.set_opening(station);
+
         // [状態] - param.sizing が kSmallerPeer の場合は、受信側だけ max_payload を 600 とする。
         global.max_payload = (param.sizing == kSmallerPeer && station == kReceiver) ? 600U : kMaxPayload;
+
         // [状態確認] - 2 局の potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[station], roles[station], 0U, nullptr, 0U, nullptr, 0U,
                                              callbacks[station], &handles.values[station], nullptr));
     }
+
     // [状態確認] - 受信側と、双方向の通信種別では送信側も、接続の通知を受けること。
     ASSERT_TRUE(
         wait_for([&param] { return s_receiver_connected > 0 && (is_oneway(param.type) || s_sender_connected > 0); }));
+
     if (param.switches_group != 0)
     {
         // [状態] - 送信側の 2 経路が、どちらも使える状態になるまで、最長 10 秒待つ。
@@ -502,9 +549,11 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+
         // [状態確認] - both_paths_alive() の戻り値が true であること。
         ASSERT_TRUE(both_paths_alive(handles.values[kSender]));
     }
+
     const potr_peer_id peer = is_server ? s_peer : POTR_PEER_NA;
 
     // Pre-Assert
@@ -516,27 +565,34 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
 
         std::memcpy(message.data(), &i, sizeof(i));
         expected.push_back(i);
+
         if (param.switches_group != 0 && i == messages / 4U)
         {
             /* 途中の機器に残って失われる分をなくすため、それまでの分が届いてから切る。 */
             (void)wait_for([i] { return s_received.size() >= i; });
             relay.cut(0); // [手順] - param.switches_group が 1 の場合は、4 分の 1 が届いた時点で経路 0 を切る。
+
             /* 切断に気付く前に書き込みが失敗したメッセージは、従来どおり失われる。気付いてから、残りを送る。 */
             (void)wait_for([] { return s_path_disconnected > 0; });
         }
+
         // [手順] - 1 件で 1 個のパケットを満たすメッセージを 2,000 件 (失わせる場合は 300 件) 送る。相手が送出を止めている間は、1 ミリ秒ごとに送り直す。
         int result = potr_service_send(handles.values[kSender], peer, message.data(), message.size(), 0, nullptr);
+
         /* 最初の 1 件は、TCP の送信側が接続を処理し終える前に当たることがあるため、切断も送り直す。 */
         for (int n = 0; (result == POTR_ERR_FULL || (i == 0U && result == POTR_ERR_DISCONNECTED)) && n < 10000; n++)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             result = potr_service_send(handles.values[kSender], peer, message.data(), message.size(), 0, nullptr);
         }
+
         ASSERT_EQ(POTR_OK, result); // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
     }
+
     const uint64_t used_paths = (param.switches_group != 0) ? 1U : static_cast<uint64_t>(param.n_path);
     const uint64_t expected_bytes =
         static_cast<uint64_t>(messages) * used_paths * (POTR_PACKET_HEADER_SIZE + kMaxPayload);
+
     /* 書き込みは、戻った後に数える。2 経路では、片方の経路ですべて届いた後に、もう片方の経路の書き込みが残る場合もある。 */
     // [手順] - すべて届き、messages 件を、同時に使う経路の数だけ送る量が渡されるまで待つ。
     (void)wait_for([&messages, &expected_bytes]
@@ -558,25 +614,30 @@ TEST_P(porterSendRateLimitTest, sent_data_stays_within_limit)
         {
             std::cout << "received " << s_received.size() << ", first missing " << *mismatch.first << std::endl;
         }
+
         EXPECT_EQ(expected, s_received); // [確認_正常系] - messages 件が、送った順にすべて届くこと。
         EXPECT_EQ(0, s_disconnected);    // [確認_正常系] - 切断を通知しないこと。
+
         // [確認_正常系] - 渡した量が、messages 件を、同時に使う経路の数だけ送る量以上であること。(数え漏れがないことの確認)
         EXPECT_LE(expected_bytes, total);
-        EXPECT_EQ(0U,
-                  count_violations(
-                      s_writes,
-                      services[kSender].send_rate_limit)); // [確認_正常系] - 上限の式を超えた区間の数が 0 であること。
+
+        // [確認_正常系] - 上限の式を超えた区間の数が 0 であること。
+        EXPECT_EQ(0U, count_violations(s_writes, services[kSender].send_rate_limit));
+
         if (param.is_lossy == 0)
         {
             EXPECT_LT(0, s_split); // [確認_正常系] - 失わせない場合は、一部だけを渡して戻した呼び出しがあること。
         }
+
         // [確認_正常系] - 失わせた場合は、失わせた DATA を再送したこと。
         EXPECT_LE(static_cast<int64_t>(s_lost.size()), s_resent);
+
         if (param.switches_group != 0)
         {
             // [確認_正常系] - 切り替えた場合は、保持していた 64 個の DATA を、集中許容量を超えて送り直したこと。
             EXPECT_LT(static_cast<int64_t>(kBurstSize / (POTR_PACKET_HEADER_SIZE + kMaxPayload)), s_resent);
         }
+
         EXPECT_EQ(param.is_lossy != 0, !s_lost.empty()); // [確認_正常系] - param.is_lossy の指定どおりに失わせたこと。
     }
 

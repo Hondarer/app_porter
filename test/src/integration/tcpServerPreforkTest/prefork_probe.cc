@@ -37,17 +37,21 @@ bool claim(const int scenario)
     {
         return false;
     }
+
     if (InterlockedCompareExchange(&s_state->claimed, 1, 0) != 0)
     {
         return false;
     }
+
     InterlockedExchange(&s_state->target_pid, static_cast<LONG>(GetCurrentProcessId()));
+
     return true;
 }
 
 void hold(void)
 {
     InterlockedExchange(&s_state->hook_ready, 1);
+
     // 期限と回収はテスト側の Job Object が担当する。
     if (WaitForSingleObject(s_release, INFINITE) != WAIT_OBJECT_0)
     {
@@ -64,11 +68,13 @@ extern "C" void prefork_probe_initialize(void)
     {
         ExitProcess(92);
     }
+
     HANDLE mapping = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, key);
     if (mapping == nullptr)
     {
         ExitProcess(93);
     }
+
     s_state = static_cast<prefork_probe_state *>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(*s_state)));
     CloseHandle(mapping);
     wchar_t event_name[160];
@@ -78,6 +84,7 @@ extern "C" void prefork_probe_initialize(void)
     {
         ExitProcess(94);
     }
+
     s_tracer = cplat_tracer_create(CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED);
     if (s_tracer == nullptr || cplat_tracer_set_hook(s_tracer, record_trace, nullptr) == nullptr ||
         cplat_tracer_start(s_tracer) != CPLAT_OK)
@@ -103,6 +110,7 @@ extern "C" SOCKET prefork_probe_restore(WSAPROTOCOL_INFOW *information)
 {
     SOCKET restored =
         WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, information, 0, WSA_FLAG_OVERLAPPED);
+
     if (claim(PREFORK_PROBE_RESTORE_FAIL))
     {
         // 複製情報を消費した実ソケットを回収してから戻り値だけを異常にする。
@@ -111,10 +119,12 @@ extern "C" SOCKET prefork_probe_restore(WSAPROTOCOL_INFOW *information)
             InterlockedExchange(&s_state->restored_socket_created, 1);
             closesocket(restored);
         }
+
         InterlockedExchange(&s_state->hook_ready, 1);
         WSASetLastError(WSAEINVAL);
         return INVALID_SOCKET;
     }
+
     return restored;
 }
 
@@ -127,10 +137,12 @@ extern "C" void prefork_probe_before_ack(const HANDLE pipe, const SOCKET socket_
     else if (claim(PREFORK_PROBE_PIPE_BREAK))
     {
         hold();
+
         if (socket_value != INVALID_SOCKET)
         {
             closesocket(socket_value);
         }
+
         // クライアント側パイプを閉じ、ワーカーのプロセス ハンドルはシグナルにしない。
         CloseHandle(pipe);
         InterlockedExchange(&s_state->pipe_broken, 1);
@@ -139,6 +151,7 @@ extern "C" void prefork_probe_before_ack(const HANDLE pipe, const SOCKET socket_
         {
             ExitProcess(96);
         }
+
         WaitForSingleObject(parked, INFINITE);
         ExitProcess(97);
     }
@@ -160,6 +173,7 @@ extern "C" int prefork_probe_skip_close(const SOCKET socket_value)
         InterlockedExchange(&s_state->hook_ready, 1);
         return 1;
     }
+
     return 0;
 }
 
@@ -186,12 +200,15 @@ int main(int argc, char **argv)
     {
         return tcpserver_command_main(argc - 1, argv + 1);
     }
+
     if (argc > 1 && std::strcmp(argv[1], "--worker") == 0)
     {
         return tcpserver_command_main(argc, argv);
     }
+
     cplat_console_init();
     testing::InitGoogleTest(&argc, argv);
+
     return RUN_ALL_TESTS();
 }
 #endif

@@ -57,8 +57,10 @@ TEST(apiOpenPathsUdpTest, unicast_requires_destination_port)
                 return POTR_OK;
             }); // [状態] - api_paths_parse_ipv4() から、出力に 42 を設定して POTR_OK を返すように既定動作を設定する。
     potr_context ctx = {}; // [状態] - 必須ポートを未設定にする。
+
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_SENDER); // [手順] - ソケット準備を試す。
+
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret); // [確認_異常系] - 必須ポートの欠落を設定エラーとして拒否すること。
 }
@@ -82,8 +84,10 @@ TEST(apiOpenPathsUdpTest, multicast_requires_destination_port)
                 return POTR_OK;
             }); // [状態] - api_paths_parse_ipv4() から、出力に 42 を設定して POTR_OK を返すように既定動作を設定する。
     potr_context ctx = {}; // [状態] - 必須ポートを未設定にする。
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - ソケット準備を試す。
+
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret); // [確認_異常系] - 必須ポートの欠落を設定エラーとして拒否すること。
 }
@@ -107,8 +111,10 @@ TEST(apiOpenPathsUdpTest, broadcast_requires_destination_port)
                 return POTR_OK;
             }); // [状態] - api_paths_parse_ipv4() から、出力に 42 を設定して POTR_OK を返すように既定動作を設定する。
     potr_context ctx = {}; // [状態] - 必須ポートを未設定にする。
+
     // Act
     int actual_ret = api_open_paths_broadcast(&ctx, POTR_ROLE_SENDER); // [手順] - ソケット準備を試す。
+
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret); // [確認_異常系] - 必須ポートの欠落を設定エラーとして拒否すること。
 }
@@ -132,8 +138,10 @@ TEST(apiOpenPathsUdpTest, bidir_requires_destination_port)
                 return POTR_OK;
             }); // [状態] - api_paths_parse_ipv4() から、出力に 42 を設定して POTR_OK を返すように既定動作を設定する。
     potr_context ctx = {}; // [状態] - 必須ポートを未設定にする。
+
     // Act
     int actual_ret = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_SENDER); // [手順] - ソケット準備を試す。
+
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret); // [確認_異常系] - 必須ポートの欠落を設定エラーとして拒否すること。
 }
@@ -157,8 +165,10 @@ TEST(apiOpenPathsUdpTest, n1_requires_destination_port)
                 return POTR_OK;
             }); // [状態] - api_paths_parse_ipv4() から、出力に 42 を設定して POTR_OK を返すように既定動作を設定する。
     potr_context ctx = {}; // [状態] - 必須ポートを未設定にする。
+
     // Act
     int actual_ret = api_open_paths_unicast_bidir_n1(&ctx); // [手順] - ソケット準備を試す。
+
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret); // [確認_異常系] - 必須ポートの欠落を設定エラーとして拒否すること。
 }
@@ -189,21 +199,27 @@ TEST(apiOpenPathsUdpTest, unicast_success)
     std::memcpy(ctx.service.dst_addr[0], "dst", sizeof("dst"));
 
     int opens = 0;
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - ソケット生成と bind の結果を制御する。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
         .WillByDefault([&](cplat_socket, const cplat_ipv4_endpoint *, cplat_error *) { return CPLAT_OK; });
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).Times(0);
+
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_SENDER); // [手順] - unicast を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                       // [確認_正常系] - 準備結果を返すこと。
     EXPECT_EQ(1, ctx.n_path);                             // [確認_正常系] - 成功したパスを保持すること。
@@ -236,19 +252,20 @@ TEST(apiOpenPathsUdpTest, unicast_second_bind_failure)
     std::memcpy(ctx.service.src_addr[1], "src2", sizeof("src2"));
     std::memcpy(ctx.service.dst_addr[1], "dst2", sizeof("dst2"));
     int opens = 0;
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から、ソケット生成が 2 回目のときだけ CPLAT_ERR_UNKNOWN を返し、それ以外は CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(
-            [&](cplat_socket, const cplat_ipv4_endpoint *, cplat_error *)
-            {
-                return opens == 2 ? CPLAT_ERR_UNKNOWN : CPLAT_OK;
-            }); // [状態] - cplat_socket_bind_udp_exclusive() から、ソケット生成が 2 回目のときだけ CPLAT_ERR_UNKNOWN を返し、それ以外は CPLAT_OK を返すように既定動作を設定する。
+        .WillByDefault([&](cplat_socket, const cplat_ipv4_endpoint *, cplat_error *)
+                       { return opens == 2 ? CPLAT_ERR_UNKNOWN : CPLAT_OK; });
     int watch_token = 0;
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(
@@ -257,23 +274,29 @@ TEST(apiOpenPathsUdpTest, unicast_second_bind_failure)
                 *watch_out = reinterpret_cast<cplat_socket_watch *>(&watch_token);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成と bind の結果を制御する。
+
     // Pre-Assert
     {
         InSequence seq;
+
         // [Pre-Assert確認_異常系] - cplat_socket_close() が 2 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).WillOnce(Return());
+
         // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch_token の watch を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(reinterpret_cast<cplat_socket_watch *>(&watch_token)))
             .WillOnce(Return());
+
         // [Pre-Assert確認_異常系] - cplat_socket_close() が 1 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1))).WillOnce(Return());
     }
+
     // 失敗した 2 本目のソケットを閉じた後、1 本目の watch を解除してソケットを閉じること。
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_SENDER); // [手順] - unicast を準備する。
+
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret);           // [確認_異常系] - 準備結果を返すこと。
     EXPECT_EQ(0, ctx.n_path);                     // [確認_異常系] - 途中失敗時は全経路を回収して 0 に戻すこと。
@@ -305,27 +328,35 @@ TEST(apiOpenPathsUdpTest, multicast_success)
     ctx.service.dst_port = 1234;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+
+    // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 準備結果を保持すること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - 成功したパスだけを数えること。
@@ -354,28 +385,35 @@ TEST(apiOpenPathsUdpTest, multicast_operation_failure)
     ctx.service.dst_port = 1234;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_socket_bind() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+
+    // [状態] - cplat_socket_bind() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 準備結果を保持すること。
     EXPECT_EQ(0, ctx.n_path);           // [確認_異常系] - 成功したパスだけを数えること。
@@ -405,27 +443,35 @@ TEST(apiOpenPathsUdpTest, broadcast_success)
     ctx.service.dst_port = 1234;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+
+    // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
+
     // Act
     int actual_ret = api_open_paths_broadcast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 準備結果を保持すること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - 成功したパスだけを数えること。
@@ -454,28 +500,35 @@ TEST(apiOpenPathsUdpTest, broadcast_operation_failure)
     ctx.service.dst_port = 1234;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_socket_bind() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+
+    // [状態] - cplat_socket_bind() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
+
     // Act
     int actual_ret = api_open_paths_broadcast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 準備結果を保持すること。
     EXPECT_EQ(0, ctx.n_path);           // [確認_異常系] - 成功したパスだけを数えること。
@@ -505,26 +558,32 @@ TEST(apiOpenPathsUdpTest, dynamic_bidir_success)
     ctx.service.dst_port = 1234;
 
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
+
     // Act
     int actual_ret = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 準備結果を保持すること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - 成功したパスだけを数えること。
@@ -553,26 +612,32 @@ TEST(apiOpenPathsUdpTest, dynamic_bidir_operation_failure)
     ctx.service.dst_port = 1234;
 
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
+
     // Act
     int actual_ret = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_RECEIVER); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 準備結果を保持すること。
     EXPECT_EQ(0, ctx.n_path);           // [確認_異常系] - 成功したパスだけを数えること。
@@ -602,26 +667,32 @@ TEST(apiOpenPathsUdpTest, n1_success)
     ctx.service.dst_port = 1234;
 
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未登録ソケットを 閉じないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(0);
+
     // Act
     int actual_ret = api_open_paths_unicast_bidir_n1(&ctx); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 準備結果を保持すること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - 成功したパスだけを数えること。
@@ -650,26 +721,32 @@ TEST(apiOpenPathsUdpTest, n1_operation_failure)
     ctx.service.dst_port = 1234;
 
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 方式に必要な設定と bind の結果を指定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 未登録ソケットを 1 回閉じること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
+
     // Act
     int actual_ret = api_open_paths_unicast_bidir_n1(&ctx); // [手順] - 方式別の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 準備結果を保持すること。
     EXPECT_EQ(0, ctx.n_path);           // [確認_異常系] - 成功したパスだけを数えること。
@@ -696,40 +773,50 @@ TEST(apiOpenPathsUdpTest, n1_table_failure_preserves_socket_for_cleanup)
             }); // [状態] - api_paths_parse_ipv4() から、出力に 42 を設定して POTR_OK を返すように既定動作を設定する。
     potr_context ctx = {};
     ctx.service.dst_port = 1234;
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 5 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(5);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 5 を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
     int watch_token = 0;
+
+    // [状態] - cplat_socket_watch_attach() から、出力に watch_token の watch を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(
             [&](cplat_socket, cplat_socket_watch **watch_out, cplat_error *)
             {
                 *watch_out = reinterpret_cast<cplat_socket_watch *>(&watch_token);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_watch_attach() から、出力に watch_token の watch を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - ソケット生成後のピア テーブル初期化を失敗させる。
     ON_CALL(mock_porter, potr_internal_peer_table_init(_)).WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
+
     // Pre-Assert
     {
         InSequence seq;
+
         // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch_token の watch を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(reinterpret_cast<cplat_socket_watch *>(&watch_token)))
             .WillOnce(Return());
+
         // [Pre-Assert確認_異常系] - cplat_socket_close() が 5 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(5))).WillOnce(Return());
     }
+
     // テーブル初期化失敗時に watch を解除してソケットを閉じること。
     // Act
     int actual_ret = api_open_paths_unicast_bidir_n1(&ctx); // [手順] - N:1 を準備する。
+
     // Assert
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret); // [確認_異常系] - テーブルの失敗を返すこと。
     EXPECT_EQ(0, ctx.n_path);                      // [確認_異常系] - 回収後は経路数が 0 であること。
@@ -760,13 +847,17 @@ TEST(apiOpenPathsUdpTest, resolution_failure_precedes_socket_creation)
     ctx.service.dst_port = 1234;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.dst_addr[0], "dst", sizeof("dst"));
+
     // [状態] - アドレス解決を失敗させる。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).WillByDefault(Return(POTR_ERR_INVALID_ARGUMENT));
+
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_socket_open(_, _, _))
-        .Times(0); // [Pre-Assert確認_異常系] - 解決失敗後にソケットを生成しないこと。
+    // [Pre-Assert確認_異常系] - 解決失敗後にソケットを生成しないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_open(_, _, _)).Times(0);
+
     // Act
     int actual_ret = api_open_paths_unicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret); // [確認_異常系] - アドレスの結果分類を保持すること。
     EXPECT_EQ(0, ctx.n_path);                         // [確認_異常系] - 未完成の経路を数えないこと。
@@ -812,22 +903,29 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_joins_with_dst_addr)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
+
     // [状態] - グループ参加を成功させる。
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 77U を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 77U, _)).Times(1);
     EXPECT_CALL(mock_cplat, cplat_socket_close(_)).Times(0); // [Pre-Assert確認_正常系] - 未登録ソケットを閉じないこと。
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
+
     // [確認_正常系] - ctx.multicast_if_resolved[0] が 77U であること。(dst_addr1 の解決値を参加 NIC として保持したことの確認)
     EXPECT_EQ(77U, ctx.multicast_if_resolved[0]);
+
     // [確認_正常系] - ctx.src_addr_resolved[0] が 42U であること。(送信元の照合値を変えていないことの確認)
     EXPECT_EQ(42U, ctx.src_addr_resolved[0]);
 }
@@ -864,19 +962,25 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_joins_with_src_addr_when_dst_omitte
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
+
     // [状態] - グループ参加を成功させる。
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 42U を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
+
     // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(省略時に src_addr1 の解決値を参加 NIC としたことの確認)
     EXPECT_EQ(42U, ctx.multicast_if_resolved[0]);
 }
@@ -921,22 +1025,30 @@ TEST(apiOpenPathsUdpTest, multicast_sender_joins_with_src_addr)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
+
     // [状態] - bind を成功させる。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - グループ参加を成功させる。
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - 送信インターフェイスの設定を成功させる。
     ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 42U を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
+
     // [Pre-Assert確認_正常系] - api_paths_resolve_ipv4() が 1 回呼び出されること。(dst_addr1 を解決しないことの確認)
     EXPECT_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).Times(1);
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_SENDER); // [手順] - 送信側の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - ctx.n_path が 1 であること。
+
     // [確認_正常系] - ctx.multicast_if_resolved[0] が 42U であること。(送信側が src_addr1 の解決値を参加 NIC としたことの確認)
     EXPECT_EQ(42U, ctx.multicast_if_resolved[0]);
 }
@@ -972,19 +1084,25 @@ TEST(apiOpenPathsUdpTest, multicast_sender_set_interface_failure)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
+
     // [状態] - bind を成功させる。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - グループ参加を成功させる。
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_interface() が 9、42U を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_multicast_interface() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_interface(static_cast<cplat_socket>(9), 42U, _))
         .WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
     // [Pre-Assert確認_異常系] - cplat_socket_close() が 9 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(9))).Times(1);
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_SENDER); // [手順] - 送信側の経路を準備する。
+
     // Assert
     // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, actual_ret);
@@ -1030,18 +1148,24 @@ TEST(apiOpenPathsUdpTest, multicast_ignores_dst_only_path)
                 *out = static_cast<cplat_socket>(9);
                 return CPLAT_OK;
             }); // [状態] - ソケット生成を成功させる。
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK)); // [状態] - bind を成功させる。
+
     // [状態] - グループ参加を成功させる。
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_join_multicast_group() が 42U を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, 42U, _)).Times(1);
+
     // [Pre-Assert確認_正常系] - api_paths_resolve_ipv4() が 1 回呼び出されること。(dst_addr2 だけの経路を解決しないことの確認)
     EXPECT_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).Times(1);
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_multicast() の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path); // [確認_正常系] - ctx.n_path が 1 であること。(dst_addr2 だけの経路を数えないことの確認)
@@ -1076,11 +1200,14 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_dst_resolution_failure)
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.dst_addr[0], "dst", sizeof("dst"));
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 解決失敗後にソケットを生成しないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_open(_, _, _)).Times(0);
+
     // Act
     int actual_ret = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER); // [手順] - 受信側の経路を準備する。
+
     // Assert
     // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_INVALID_ARGUMENT であること。(解決関数の結果を返したことの確認)
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret);
@@ -1099,21 +1226,27 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_resolution)
 
     // Act
     uint32_t default_val = resolve_udp_receive_buffer_size(&svc, &glb);
+
     // [手順] - 両方 0 で解決する。
     glb.udp_receive_buffer_size = 1048576U;
     uint32_t global_val = resolve_udp_receive_buffer_size(&svc, &glb);
+
     // [手順] - global に 1048576U、service に 0 で解決する。
     svc.udp_receive_buffer_size = 524288U;
     uint32_t service_val = resolve_udp_receive_buffer_size(&svc, &glb);
+
     // [手順] - service に 524288U を指定して解決する。
     svc.udp_receive_buffer_size = POTR_FLOW_CONTROL_DISABLED;
     uint32_t service_disabled_val = resolve_udp_receive_buffer_size(&svc, &glb);
+
     // [手順] - service に POTR_FLOW_CONTROL_DISABLED を指定して解決する。
     svc.udp_receive_buffer_size = 0U;
     glb.udp_receive_buffer_size = POTR_FLOW_CONTROL_DISABLED;
     uint32_t global_disabled_val = resolve_udp_receive_buffer_size(&svc, &glb);
+
     // [手順] - global に POTR_FLOW_CONTROL_DISABLED、service に 0 を指定して解決する。
     svc.udp_receive_buffer_size = 262144U;
+
     // [手順] - global が POTR_FLOW_CONTROL_DISABLED のまま、service に 262144U を指定して解決する。
     uint32_t service_over_global_disabled_val = resolve_udp_receive_buffer_size(&svc, &glb);
 
@@ -1123,8 +1256,10 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_resolution)
     EXPECT_EQ(1048576U, global_val);     // [確認_正常系] - service が 0 のとき global の値であること。
     EXPECT_EQ(524288U, service_val);     // [確認_正常系] - service が非 0 のとき service の値が優先されること。
     EXPECT_EQ(0U, service_disabled_val); // [確認_正常系] - service が DISABLED のとき 0U (要求しない) であること。
+
     // [確認_正常系] - global が DISABLED かつ service が 0 のとき 0U (要求しない) であること。
     EXPECT_EQ(0U, global_disabled_val);
+
     // [確認_正常系] - global の DISABLED を service の値で上書きできること。
     EXPECT_EQ(262144U, service_over_global_disabled_val);
 }
@@ -1136,13 +1271,15 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
     NiceMock<Mock_cplat> mock_cplat;
     setup_default_udp_watch_and_ttl(mock_cplat);
     NiceMock<Mock_porter> mock_porter;
+
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 42U;
                 return POTR_OK;
-            }); // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+            });
     ON_CALL(mock_porter, api_paths_parse_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
@@ -1150,32 +1287,37 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
                 *out = 42U;
                 return POTR_OK;
             }); // [状態] - api_paths_parse_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_peer_table_init(_))
-        .WillByDefault(
-            Return(POTR_OK)); // [状態] - potr_internal_peer_table_init() から POTR_OK を返すように既定動作を設定する。
+
+    // [状態] - potr_internal_peer_table_init() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_table_init(_)).WillByDefault(Return(POTR_OK));
     int next_sock = 10;
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_UDP, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++next_sock);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_socket_set_broadcast() から CPLAT_OK を返すように既定動作を設定する。
+
+    // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_set_broadcast() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _))
         .WillByDefault(
             [](cplat_socket, size_t *size_out, cplat_error *)
@@ -1261,23 +1403,28 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_disabled_skips_request)
     NiceMock<Mock_cplat> mock_cplat;
     setup_default_udp_watch_and_ttl(mock_cplat);
     NiceMock<Mock_porter> mock_porter;
+
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 42U;
                 return POTR_OK;
-            }); // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_open() から、出力にソケット番号 10 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(10);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力にソケット番号 10 を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - サービスの udp_receive_buffer_size に POTR_FLOW_CONTROL_DISABLED を設定する。
     potr_context ctx = {};
     ctx.service.dst_port = 5000;
@@ -1288,6 +1435,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_disabled_skips_request)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_set_receive_buffer_size() が呼ばれないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - cplat_socket_get_receive_buffer_size() が呼ばれないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _)).Times(0);
 
@@ -1305,34 +1453,41 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_warns_on
     NiceMock<Mock_cplat> mock_cplat;
     setup_default_udp_watch_and_ttl(mock_cplat);
     NiceMock<Mock_porter> mock_porter;
+
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 42U;
                 return POTR_OK;
-            }); // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+            });
     int opens = 0;
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_ERR_UNKNOWN)); // [状態] - cplat_socket_set_receive_buffer_size() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_set_receive_buffer_size() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
+    // [状態] - cplat_socket_get_receive_buffer_size() から、受信バッファー サイズの出力に 212992U を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _))
         .WillByDefault(
             [](cplat_socket, size_t *size_out, cplat_error *)
             {
                 *size_out = 212992U;
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_get_receive_buffer_size() から、受信バッファー サイズの出力に 212992U を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - 2 経路の unicast で、要求を失敗させ、取得値を 212992 にする。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
@@ -1344,8 +1499,9 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_warns_on
     std::memcpy(ctx.service.dst_addr[1], "dst2", sizeof("dst2"));
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - 2 経路あっても警告に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    AllOf(HasSubstr("requested=4194304"), HasSubstr("actual=212992"),
@@ -1367,6 +1523,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_unknown_continues_and_warns_on
     NiceMock<Mock_cplat> mock_cplat;
     setup_default_udp_watch_and_ttl(mock_cplat);
     NiceMock<Mock_porter> mock_porter;
+
     // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
@@ -1376,6 +1533,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_unknown_continues_and_warns_on
                 return POTR_OK;
             });
     int opens = 0;
+
     // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
@@ -1384,12 +1542,16 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_unknown_continues_and_warns_on
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_receive_buffer_size() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
     // [状態] - cplat_socket_get_receive_buffer_size() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+
     // [状態] - 2 経路の unicast で、要求と取得をどちらも失敗させる。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
@@ -1403,6 +1565,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_unknown_continues_and_warns_on
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - 2 経路あっても警告に要求値、実際の値、OS 設定の見直しが 1 回だけ記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    AllOf(HasSubstr("requested=4194304"), HasSubstr("actual=unknown"),
@@ -1424,35 +1587,42 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
     NiceMock<Mock_cplat> mock_cplat;
     setup_default_udp_watch_and_ttl(mock_cplat);
     NiceMock<Mock_porter> mock_porter;
+
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 42U;
                 return POTR_OK;
-            }); // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+            });
     int opens = 0;
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_set_receive_buffer_size() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_set_receive_buffer_size() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_OK));
     size_t mock_actual_size = 425984U;
+
+    // [状態] - cplat_socket_get_receive_buffer_size() から、受信バッファー サイズの出力に mock_actual_size を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _))
         .WillByDefault(
             [&](cplat_socket, size_t *size_out, cplat_error *)
             {
                 *size_out = mock_actual_size;
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_get_receive_buffer_size() から、受信バッファー サイズの出力に mock_actual_size を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - 要求成功とし、取得値が要求値未満・同値・2 倍の 3 ケースを用意する。
     potr_context ctx_small = {};
     ctx_small.service.service_id = 1002;
@@ -1468,8 +1638,9 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
     ctx_doubled.service.service_id = 1004;
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - 取得値が要求値より小さいサービス 1002 は 2 経路でも警告が 1 回だけ記録されること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
@@ -1484,11 +1655,14 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
     // Act
     mock_actual_size = 425984U;
     int ret_small = api_open_paths_unicast(&ctx_small, POTR_ROLE_RECEIVER);
+
     // [手順] - 取得値 425984 (< 4194304) でサービス 1002 を開く。
     mock_actual_size = 4194304U;
     int ret_exact = api_open_paths_unicast(&ctx_exact, POTR_ROLE_RECEIVER);
+
     // [手順] - 取得値 4194304 (== 4194304) でサービス 1003 を開く。
     mock_actual_size = 8388608U;
+
     // [手順] - 取得値 8388608 (2 倍) でサービス 1004 を開く。
     int ret_doubled = api_open_paths_unicast(&ctx_doubled, POTR_ROLE_RECEIVER);
 
@@ -1520,9 +1694,11 @@ MATCHER_P2(IsEndpoint, address, port, "")
     {
         return false;
     }
+
     std::memcpy(port_octets, &arg->port, sizeof(port_octets));
     const int actual_port = (port_octets[0] << 8) | port_octets[1];
     *result_listener << "address: " << arg->address << ", port: " << actual_port;
+
     return arg->address == expected && actual_port == port;
 }
 
@@ -1537,10 +1713,13 @@ template <size_t Size> void set_text(char (&field)[Size], const char *text)
 void prepare_numbered_sockets(NiceMock<Mock_cplat> &mock_cplat, NiceMock<Mock_porter> &mock_porter, int &opens)
 {
     setup_default_udp_watch_and_ttl(mock_cplat);
+
     // [状態] - api_paths_resolve_ipv4() から、"192.0.2.1" 形式の文字列を解析した値を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).WillByDefault(parse_address);
+
     // [状態] - api_paths_parse_ipv4() から、api_paths_resolve_ipv4() と同じ結果を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_parse_ipv4(_, _)).WillByDefault(parse_address);
+
     // [状態] - cplat_socket_open() から、出力に 1 から順に増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_UDP, _, _))
         .WillByDefault(
@@ -1549,22 +1728,31 @@ void prepare_numbered_sockets(NiceMock<Mock_cplat> &mock_cplat, NiceMock<Mock_po
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_close() が、何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
     // [状態] - cplat_socket_watch_detach() が、何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
     // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_broadcast() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - potr_internal_peer_table_init() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_peer_table_init(_)).WillByDefault(Return(POTR_OK));
+
     // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
 }
@@ -1579,8 +1767,10 @@ TEST(apiOpenPathsUdpTest, unicast_ephemeral_port_binds_exclusively)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     int opens = 0;
+
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
+
     // [状態] - unicast と unicast_bidir の送信者に src_port=0 を設定する。
     potr_context ctx_unicast = {};
     ctx_unicast.service.dst_port = 5000;
@@ -1593,12 +1783,15 @@ TEST(apiOpenPathsUdpTest, unicast_ephemeral_port_binds_exclusively)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_set_reuse_address() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - cplat_socket_bind() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_bind(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - cplat_socket_bind_udp_exclusive() がソケット 1 と 192.0.2.1 のポート 0 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(1), IsEndpoint("192.0.2.1", 0), _))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - cplat_socket_bind_udp_exclusive() がソケット 2 と 0.0.0.0 のポート 0 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(2), IsEndpoint("0.0.0.0", 0), _))
         .Times(1);
@@ -1606,6 +1799,7 @@ TEST(apiOpenPathsUdpTest, unicast_ephemeral_port_binds_exclusively)
     // Act
     // [手順] - src_port=0 で unicast 送信者の経路を開く。
     int ret_unicast = api_open_paths_unicast(&ctx_unicast, POTR_ROLE_SENDER);
+
     // [手順] - src_port=0 で unicast_bidir 送信者の経路を開く。
     int ret_bidir = api_open_paths_unicast_bidir(&ctx_bidir, POTR_ROLE_SENDER);
 
@@ -1621,6 +1815,7 @@ TEST(apiOpenPathsUdpTest, unicast_fixed_port_binds_exclusively)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     int opens = 0;
+
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
     potr_context ctx = {};
@@ -1628,24 +1823,30 @@ TEST(apiOpenPathsUdpTest, unicast_fixed_port_binds_exclusively)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_set_reuse_address() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - cplat_socket_bind() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_bind(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 独占の bind が、unicast 送信者のソケット 1 と 192.0.2.1:40000 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(1), IsEndpoint("192.0.2.1", 40000), _))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - 独占の bind が、unicast 受信者のソケット 2 と 192.0.2.2:5000 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(2), IsEndpoint("192.0.2.2", 5000), _))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - 独占の bind が、unicast_bidir 送信者のソケット 3 と 0.0.0.0:40001 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(3), IsEndpoint("0.0.0.0", 40001), _))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - 独占の bind が、unicast_bidir 受信者のソケット 4 と 0.0.0.0:5001 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(4), IsEndpoint("0.0.0.0", 5001), _))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - 独占の bind が、unicast_bidir_n1 のソケット 5 と 0.0.0.0:5002 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(5), IsEndpoint("0.0.0.0", 5002), _))
@@ -1656,6 +1857,7 @@ TEST(apiOpenPathsUdpTest, unicast_fixed_port_binds_exclusively)
     ctx.service.dst_port = 5000;
     set_text(ctx.service.src_addr[0], "192.0.2.1");
     set_text(ctx.service.dst_addr[0], "192.0.2.2");
+
     // [手順] - 固定ポートで unicast の送信者と受信者を開く。
     int ret_unicast_sender = api_open_paths_unicast(&ctx, POTR_ROLE_SENDER);
     ctx.n_path = 0;
@@ -1665,6 +1867,7 @@ TEST(apiOpenPathsUdpTest, unicast_fixed_port_binds_exclusively)
     ctx.service.src_port = 40001;
     ctx.service.dst_port = 5001;
     set_text(ctx.service.dst_addr[0], "192.0.2.2");
+
     // [手順] - 固定ポートで unicast_bidir の送信者と受信者を開く。
     int ret_bidir_sender = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_SENDER);
     ctx = {};
@@ -1690,8 +1893,10 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_sender_is_exclusive_and_receiv
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     int opens = 0;
+
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
+
     // [状態] - 2 経路の multicast と broadcast のサービスを用意する。
     potr_context ctx = {};
     ctx.service.dst_port = 6000;
@@ -1706,26 +1911,32 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_sender_is_exclusive_and_receiv
         EXPECT_CALL(mock_cplat,
                     cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(first), IsEndpoint("192.0.2.1", 0), _))
             .Times(1);
+
         // [Pre-Assert確認_正常系] - 独占の bind が、src_port=0 の送信者の経路 1 のソケットと 198.51.100.1:0 を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(first + 1),
                                                                 IsEndpoint("198.51.100.1", 0), _))
             .Times(1);
+
         // [Pre-Assert確認_正常系] - 独占の bind が、固定 src_port の送信者の経路 0 のソケットと 192.0.2.1:40010 を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(first + 2),
                                                                 IsEndpoint("192.0.2.1", 40010), _))
             .Times(1);
+
         // [Pre-Assert確認_正常系] - 独占の bind が、固定 src_port の送信者の経路 1 のソケットと 198.51.100.1:40010 を指定して 1 回呼び出されること。
         EXPECT_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(first + 3),
                                                                 IsEndpoint("198.51.100.1", 40010), _))
             .Times(1);
     }
+
     // [Pre-Assert確認_正常系] - 送信者のソケット 1 から 8 を指定した cplat_socket_set_reuse_address() の呼び出しがないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(Le(static_cast<cplat_socket>(8)), _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 受信者の 4 つのソケットと 1 を指定した cplat_socket_set_reuse_address() が 4 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_reuse_address() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(Gt(static_cast<cplat_socket>(8)), 1, _))
         .Times(4)
         .WillRepeatedly(Return(CPLAT_OK));
+
     // [Pre-Assert確認_正常系] - 受信者の 4 つのソケットと 0.0.0.0:6000 を指定した cplat_socket_bind() が 4 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_bind() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_bind(Gt(static_cast<cplat_socket>(8)), IsEndpoint("0.0.0.0", 6000), _))
@@ -1734,12 +1945,14 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_sender_is_exclusive_and_receiv
 
     // Act
     std::vector<int> results;
+
     // [手順] - multicast の送信者を、src_port=0 と固定の src_port で開く。
     results.push_back(api_open_paths_multicast(&ctx, POTR_ROLE_SENDER));
     ctx.n_path = 0;
     ctx.service.src_port = 40010;
     results.push_back(api_open_paths_multicast(&ctx, POTR_ROLE_SENDER));
     ctx.n_path = 0;
+
     // [手順] - broadcast の送信者を、src_port=0 と固定の src_port で開く。
     ctx.service.src_port = 0;
     results.push_back(api_open_paths_broadcast(&ctx, POTR_ROLE_SENDER));
@@ -1747,6 +1960,7 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_sender_is_exclusive_and_receiv
     ctx.service.src_port = 40010;
     results.push_back(api_open_paths_broadcast(&ctx, POTR_ROLE_SENDER));
     ctx.n_path = 0;
+
     // [手順] - multicast と broadcast の受信者を開く。
     results.push_back(api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER));
     ctx.n_path = 0;
@@ -1781,6 +1995,7 @@ TEST_P(apiOpenPathsUdpInUseTest, closes_all_paths_and_records_endpoint)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     int opens = 0;
+
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
     const port_in_use_case &param = GetParam();
@@ -1789,14 +2004,19 @@ TEST_P(apiOpenPathsUdpInUseTest, closes_all_paths_and_records_endpoint)
     self.member_id = 1U;
     self.path_present[0] = 1U;
     self.path_present[1] = 1U;
+
     // [状態確認] - "192.0.2.1" を指定した parse_address() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, parse_address("192.0.2.1", &local_addrs[0]));
+
     // [状態確認] - "198.51.100.1" を指定した parse_address() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, parse_address("198.51.100.1", &local_addrs[1]));
+
     // [状態確認] - "192.0.2.1" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.1", &self.path_range[0]));
+
     // [状態確認] - "198.51.100.1" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("198.51.100.1", &self.path_range[1]));
+
     // [状態] - cplat_net_local_ipv4_addresses() から、自局の 2 つのアドレスを返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillByDefault(
@@ -1810,6 +2030,7 @@ TEST_P(apiOpenPathsUdpInUseTest, closes_all_paths_and_records_endpoint)
                 return CPLAT_OK;
             });
     potr_context ctx = {};
+
     // [状態] - 自局の 192.0.2.1:5000 と 198.51.100.1:5000 を使う、2 経路のサービスを用意する。
     std::fill(std::begin(ctx.sock), std::end(ctx.sock), CPLAT_INVALID_SOCKET);
     ctx.service.service_id = 1001;
@@ -1830,15 +2051,19 @@ TEST_P(apiOpenPathsUdpInUseTest, closes_all_paths_and_records_endpoint)
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(1), IsEndpoint("192.0.2.1", 5000), _))
         .WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_異常系] - 独占の bind が、ソケット 2 と 198.51.100.1:5000 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - 2 つ目の経路の bind から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat,
                 cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(2), IsEndpoint("198.51.100.1", 5000), _))
         .WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
     // [Pre-Assert確認_異常系] - cplat_socket_close() がソケット 1 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1))).Times(1);
+
     // [Pre-Assert確認_異常系] - cplat_socket_close() がソケット 2 を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).Times(1);
+
     // [Pre-Assert確認_異常系] - サービス ID、アドレス、ポートを含む bind の失敗が、ERROR で 1 回記録されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_socket_failure_at(
                                  _, _, CPLAT_TRACE_LEVEL_ERROR, NotNull(),
@@ -1870,8 +2095,10 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_receiver_fails_when_sharing_is
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     int opens = 0;
+
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
+
     // [状態] - サービス ID が 2001 でポートが 6001 の、multicast と broadcast のサービスを用意する。
     potr_context ctx = {};
     ctx.service.service_id = 2001;
@@ -1883,12 +2110,16 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_receiver_fails_when_sharing_is
     // [Pre-Assert確認_異常系] - cplat_socket_set_reuse_address() が 1 を指定して 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_socket_set_reuse_address() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_set_reuse_address(_, 1, _)).Times(2).WillRepeatedly(Return(CPLAT_ERR_UNKNOWN));
-    EXPECT_CALL(mock_cplat, cplat_socket_bind(_, _, _))
-        .Times(0); // [Pre-Assert確認_異常系] - cplat_socket_bind() が呼び出されないこと。
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1)))
-        .Times(1); // [Pre-Assert確認_異常系] - cplat_socket_close() がソケット 1 を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2)))
-        .Times(1); // [Pre-Assert確認_異常系] - cplat_socket_close() がソケット 2 を指定して 1 回呼び出されること。
+
+    // [Pre-Assert確認_異常系] - cplat_socket_bind() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_socket_bind(_, _, _)).Times(0);
+
+    // [Pre-Assert確認_異常系] - cplat_socket_close() がソケット 1 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1))).Times(1);
+
+    // [Pre-Assert確認_異常系] - cplat_socket_close() がソケット 2 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).Times(1);
+
     // [Pre-Assert確認_異常系] - サービス ID、アドレス、ポートを含む共有の指定の失敗が、ERROR で 2 回記録されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_socket_failure_at(
                                  _, _, CPLAT_TRACE_LEVEL_ERROR, NotNull(),
@@ -1903,6 +2134,7 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_receiver_fails_when_sharing_is
     // Assert
     // [確認_異常系] - api_open_paths_multicast() の戻り値が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, ret_multicast);
+
     // [確認_異常系] - api_open_paths_broadcast() の戻り値が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, ret_broadcast);
 }
@@ -1913,35 +2145,42 @@ TEST(apiOpenPathsUdpTest, multicast_sender_sets_effective_ttl_before_watch_attac
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
+
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 42U;
                 return POTR_OK;
-            }); // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - api_paths_parse_ipv4() から、出力に 0xE0000101U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_parse_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 0xE0000101U;
                 return POTR_OK;
-            }); // [状態] - api_paths_parse_ipv4() から、出力に 0xE0000101U を設定して POTR_OK を返すように既定動作を設定する。
+            });
     int opens = 0;
     int watch_tokens[12] = {};
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_UDP, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
@@ -1954,6 +2193,7 @@ TEST(apiOpenPathsUdpTest, multicast_sender_sets_effective_ttl_before_watch_attac
     {
         InSequence seq;
         int sock_id = 0;
+
         for (int t = 0; t < 2; t++)
         {
             for (int v = 0; v < 3; v++)
@@ -1963,10 +2203,12 @@ TEST(apiOpenPathsUdpTest, multicast_sender_sets_effective_ttl_before_watch_attac
                     sock_id++;
                     cplat_socket expected_sock = static_cast<cplat_socket>(sock_id);
                     cplat_socket_watch *watch_ptr = reinterpret_cast<cplat_socket_watch *>(&watch_tokens[sock_id - 1]);
+
                     // [Pre-Assert確認_正常系 回数=12] - cplat_socket_set_multicast_ttl() が経路のソケットと実効 TTL を指定して 1 回呼び出されること。
                     // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_OK を返す。
                     EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(expected_sock, expected_ttls[v], _))
                         .WillOnce(Return(CPLAT_OK));
+
                     // [Pre-Assert確認_正常系 回数=12] - cplat_socket_watch_attach() が経路のソケットを指定して 1 回呼び出されること。
                     // [Pre-Assert手順] - cplat_socket_watch_attach() から、出力に経路の watch を設定して CPLAT_OK を返す。
                     EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(expected_sock, _, _))
@@ -1975,6 +2217,7 @@ TEST(apiOpenPathsUdpTest, multicast_sender_sets_effective_ttl_before_watch_attac
             }
         }
     }
+
     // 各経路で実効 TTL が設定された直後に watch_attach が呼ばれること。
 
     // Act & Assert
@@ -2002,44 +2245,53 @@ TEST(apiOpenPathsUdpTest, multicast_ttl_not_set_for_receiver_or_other_types)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
+
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 42U;
                 return POTR_OK;
-            }); // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - api_paths_parse_ipv4() から、出力に 0xE0000101U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_parse_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 0xE0000101U;
                 return POTR_OK;
-            }); // [状態] - api_paths_parse_ipv4() から、出力に 0xE0000101U を設定して POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_peer_table_init(_))
-        .WillByDefault(
-            Return(POTR_OK)); // [状態] - potr_internal_peer_table_init() から POTR_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - potr_internal_peer_table_init() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_peer_table_init(_)).WillByDefault(Return(POTR_OK));
     int opens = 0;
     int watch_token = 0;
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_UDP, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
-    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_socket_set_broadcast() から CPLAT_OK を返すように既定動作を設定する。
+
+    // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_set_broadcast() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(
             [&](cplat_socket, cplat_socket_watch **watch_out, cplat_error *)
@@ -2108,39 +2360,45 @@ TEST(apiOpenPathsUdpTest, multicast_second_path_ttl_failure_rolls_back_all_paths
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
+
+    // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 42U;
                 return POTR_OK;
-            }); // [状態] - api_paths_resolve_ipv4() から、出力に 42U を設定して POTR_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - api_paths_parse_ipv4() から、出力に 0xE0000101U を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_parse_ipv4(_, _))
         .WillByDefault(
             [](const char *, uint32_t *out)
             {
                 *out = 0xE0000101U;
                 return POTR_OK;
-            }); // [状態] - api_paths_parse_ipv4() から、出力に 0xE0000101U を設定して POTR_OK を返すように既定動作を設定する。
+            });
     int opens = 0;
     int watch_token1 = 0;
     cplat_socket_watch *watch1 = reinterpret_cast<cplat_socket_watch *>(&watch_token1);
+
+    // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_UDP, _, _))
         .WillByDefault(
             [&](cplat_socket_kind, cplat_socket *out, cplat_error *)
             {
                 *out = static_cast<cplat_socket>(++opens);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_open() から、出力に呼び出しごとに 1 ずつ増やしたソケット番号を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
     // [状態] - 2 経路の multicast 送信役で 2 本目の TTL 設定を失敗させる。
     potr_context ctx = {};
@@ -2155,28 +2413,35 @@ TEST(apiOpenPathsUdpTest, multicast_second_path_ttl_failure_rolls_back_all_paths
     // Pre-Assert
     {
         InSequence seq;
+
         // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_ttl() が 1 と 8 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(static_cast<cplat_socket>(1), 8U, _))
             .WillOnce(Return(CPLAT_OK));
+
         // [Pre-Assert確認_異常系] - cplat_socket_watch_attach() が 1 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_attach() から、出力に watch1 を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(1), _, _))
             .WillOnce(DoAll(SetArgPointee<1>(watch1), Return(CPLAT_OK)));
+
         // [Pre-Assert確認_異常系] - cplat_socket_set_multicast_ttl() が 2 と 8 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_set_multicast_ttl() から CPLAT_ERR_UNKNOWN を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_set_multicast_ttl(static_cast<cplat_socket>(2), 8U, _))
             .WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
         // [Pre-Assert確認_異常系] - cplat_socket_close() が 2 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(2))).WillOnce(Return());
+
         // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が watch1 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(watch1)).WillOnce(Return());
+
         // [Pre-Assert確認_異常系] - cplat_socket_close() が 1 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(1))).WillOnce(Return());
     }
+
     // 2 本目の失敗後に 2 本目を閉じ、1 本目の watch 解除とソケット閉鎖を行うこと。
 
     // Act
@@ -2197,6 +2462,7 @@ TEST(apiOpenPathsUdpTest, group_retry_binds_after_address_appears)
     NiceMock<Mock_porter> mock_porter;
     setup_default_udp_watch_and_ttl(mock_cplat);
     std::vector<uint32_t> local_addrs = {cplat_hton32(0xC0000201U)}; // [状態] - 自局のアドレスを 192.0.2.1 だけにする。
+
     // [状態] - cplat_net_local_ipv4_addresses() から、local_addrs の内容を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillByDefault(
@@ -2209,6 +2475,7 @@ TEST(apiOpenPathsUdpTest, group_retry_binds_after_address_appears)
                 }
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
@@ -2221,10 +2488,13 @@ TEST(apiOpenPathsUdpTest, group_retry_binds_after_address_appears)
     self.member_id = 1U;
     self.path_present[0] = 1U;
     self.path_present[1] = 1U;
+
     // [状態確認] - "192.0.2.1" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.1", &self.path_range[0]));
+
     // [状態確認] - "192.0.2.2" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.2", &self.path_range[1]));
+
     // [状態] - 経路 0 (192.0.2.1) は開いていて、経路 1 (192.0.2.2) は開けていない、試行の間隔が 3 秒のサービスを用意する。
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
@@ -2253,19 +2523,23 @@ TEST(apiOpenPathsUdpTest, group_retry_binds_after_address_appears)
     cplat_socket absent_sock = ctx.sock[1];
     int absent_pending = ctx.group_bind_retry_pending;
     local_addrs.push_back(cplat_hton32(0xC0000202U)); // [手順] - 自局のアドレスに 192.0.2.2 を加える。
+
     // [手順] - 次の時刻より前の 12 秒に呼ぶ。
     int early_ret = api_group_retry_unbound_paths(&ctx, cplat_monotonic_time{12, 0});
+
     // [手順] - 次の時刻の 13 秒に試行する。
     int bound_ret = api_group_retry_unbound_paths(&ctx, cplat_monotonic_time{13, 0});
 
     // Assert
     EXPECT_EQ(0, absent_ret); // [確認_正常系] - アドレスがない間の戻り値が 0 であること。
+
     // [確認_正常系] - アドレスがない間の ctx.sock[1] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, absent_sock);
     EXPECT_EQ(1, absent_pending); // [確認_正常系] - アドレスがない間は、開けていない経路が残る 1 であること。
     EXPECT_EQ(0, early_ret);      // [確認_正常系] - 次の時刻より前の戻り値が 0 であること。
     EXPECT_EQ(1, bound_ret);      // [確認_正常系] - アドレスが現れた後の戻り値が 1 であること。
     EXPECT_EQ(static_cast<cplat_socket>(9), ctx.sock[1]); // [確認_正常系] - ctx.sock[1] がソケット番号 9 であること。
+
     // [確認_正常系] - ctx.group_local_addr[1] が 192.0.2.2 であること。
     EXPECT_EQ(cplat_hton32(0xC0000202U), ctx.group_local_addr[1]);
     EXPECT_EQ(0, ctx.group_bind_retry_pending); // [確認_正常系] - 開けていない経路がない 0 であること。
@@ -2278,6 +2552,7 @@ TEST(apiOpenPathsUdpTest, group_open_warns_absent_paths_and_uses_remaining_path)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     setup_default_udp_watch_and_ttl(mock_cplat);
+
     // [状態] - cplat_net_local_ipv4_addresses() から、192.0.2.1 だけを返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillByDefault(
@@ -2290,25 +2565,32 @@ TEST(apiOpenPathsUdpTest, group_open_warns_absent_paths_and_uses_remaining_path)
                 }
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(9)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_detach() が、何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
     // [状態] - cplat_socket_close() が、何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
     // [状態] - 4 経路のうち、経路 0 だけが自局にあるサービスを用意する。経路 1 は bind するアドレス 198.51.100.10 を渡し、経路 2 は固定のアドレス、経路 3 は範囲で、どちらも bind するアドレスを渡さない。
     const char *const roster[4] = {"192.0.2.1", "198.51.100.0/24", "192.0.2.3", "203.0.113.0/24"};
     potr_internal_group_member self = {};
     self.member_id = 1U;
     potr_context ctx = {};
+
     for (size_t i = 0U; i < 4U; i++)
     {
         self.path_present[i] = 1U;
+
         // [状態確認] - roster[i] を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse(roster[i], &self.path_range[i]));
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     ctx.service.service_id = 1001;
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
     ctx.service.port = 5000U;
@@ -2325,18 +2607,22 @@ TEST(apiOpenPathsUdpTest, group_open_warns_absent_paths_and_uses_remaining_path)
     // [Pre-Assert手順] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(9), _, _))
         .WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - 経路 1 の渡したアドレスが自局にないことが、WARNING で 1 回記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("service_id=1001 member_id=1 path=1 addr=198.51.100.10"
                                                              " not assigned locally, will retry")))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - 経路 2 の固定のアドレスが自局にないことが、WARNING で 1 回記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("service_id=1001 member_id=1 path=2 no local address"
                                                              " matches roster, will retry")))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - 経路 3 の範囲に入るアドレスが自局にないことが、WARNING で 1 回記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("service_id=1001 member_id=1 path=3 no local address"
@@ -2349,6 +2635,7 @@ TEST(apiOpenPathsUdpTest, group_open_warns_absent_paths_and_uses_remaining_path)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 残りの経路で開き、戻り値が POTR_OK であること。
     EXPECT_EQ(static_cast<cplat_socket>(9), ctx.sock[0]); // [確認_正常系] - ctx.sock[0] がソケット番号 9 であること。
+
     // [確認_正常系] - ctx.group_local_addr[0] が 192.0.2.1 であること。
     EXPECT_EQ(cplat_hton32(0xC0000201U), ctx.group_local_addr[0]);
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.sock[1]); // [確認_正常系] - 経路 1 を開いていないこと。
@@ -2364,8 +2651,10 @@ TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_ma
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     setup_default_udp_watch_and_ttl(mock_cplat);
+
     // [状態] - 自局のアドレスを 192.0.2.2 と 192.0.2.3 にする。
     std::vector<uint32_t> local_addrs = {cplat_hton32(0xC0000202U), cplat_hton32(0xC0000203U)};
+
     // [状態] - cplat_net_local_ipv4_addresses() から、local_addrs の内容を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillByDefault(
@@ -2378,6 +2667,7 @@ TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_ma
                 }
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_open() から、出力にソケット番号 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(9)), Return(CPLAT_OK)));
@@ -2385,10 +2675,13 @@ TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_ma
     self.member_id = 1U;
     self.path_present[0] = 1U;
     self.path_present[1] = 1U;
+
     // [状態確認] - "198.51.100.1" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("198.51.100.1", &self.path_range[0]));
+
     // [状態確認] - "192.0.2.0/24" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.0/24", &self.path_range[1]));
+
     // [状態] - 経路 0 は開いていて、経路 1 (192.0.2.0/24) は開けていない、試行の間隔が 3 秒のサービスを用意する。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
@@ -2412,8 +2705,10 @@ TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_ma
     // [Pre-Assert手順] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(static_cast<cplat_socket>(9), _, _))
         .WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 経路 1 の候補のアドレスが 2 つあることが、ERROR で 1 回記録されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
                                                    HasSubstr("service_id=1001 member_id=1 path=1 multiple local"
@@ -2426,16 +2721,19 @@ TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_ma
     cplat_socket multiple_sock = ctx.sock[1];
     int multiple_pending = ctx.group_bind_retry_pending;
     local_addrs.pop_back(); // [手順] - 自局のアドレスから 192.0.2.3 を外す。
+
     // [手順] - 候補のアドレスが 1 つになった 13 秒に試行する。
     int single_ret = api_group_retry_unbound_paths(&ctx, cplat_monotonic_time{13, 0});
 
     // Assert
     EXPECT_EQ(0, multiple_ret); // [確認_異常系] - 候補が 2 つある間の戻り値が 0 であること。
+
     // [確認_異常系] - 候補が 2 つある間の ctx.sock[1] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, multiple_sock);
     EXPECT_EQ(1, multiple_pending); // [確認_異常系] - 候補が 2 つある間は、開けていない経路が残る 1 であること。
     EXPECT_EQ(1, single_ret);       // [確認_正常系] - 候補が 1 つになった後の戻り値が 1 であること。
     EXPECT_EQ(static_cast<cplat_socket>(9), ctx.sock[1]); // [確認_正常系] - ctx.sock[1] がソケット番号 9 であること。
+
     // [確認_正常系] - ctx.group_local_addr[1] が 192.0.2.2 であること。
     EXPECT_EQ(cplat_hton32(0xC0000202U), ctx.group_local_addr[1]);
 }
@@ -2447,8 +2745,10 @@ TEST(apiOpenPathsUdpTest, group_retry_continues_while_port_is_in_use)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     int opens = 0;
+
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
+
     // [状態] - cplat_net_local_ipv4_addresses() から、192.0.2.2 だけを返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillByDefault(
@@ -2465,8 +2765,10 @@ TEST(apiOpenPathsUdpTest, group_retry_continues_while_port_is_in_use)
     self.member_id = 1U;
     self.path_present[0] = 1U;
     self.path_present[1] = 1U;
+
     // [状態確認] - "192.0.2.2" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.2", &self.path_range[1]));
+
     // [状態] - 経路 0 は開いていて、経路 1 (192.0.2.2) は開けていない、試行の間隔が 3 秒のサービスを用意する。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
@@ -2492,6 +2794,7 @@ TEST(apiOpenPathsUdpTest, group_retry_continues_while_port_is_in_use)
         .WillOnce(Return(CPLAT_ERR_UNKNOWN))
         .WillOnce(Return(CPLAT_ERR_UNKNOWN))
         .WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_異常系] - bind の失敗が、試行のたびに ERROR で計 2 回記録されること。
     EXPECT_CALL(mock_porter,
                 potr_internal_trace_socket_failure_at(_, _, CPLAT_TRACE_LEVEL_ERROR, NotNull(),
@@ -2504,6 +2807,7 @@ TEST(apiOpenPathsUdpTest, group_retry_continues_while_port_is_in_use)
     int second_ret = api_group_retry_unbound_paths(&ctx, cplat_monotonic_time{13, 0});
     cplat_socket used_sock = ctx.sock[1];
     int used_pending = ctx.group_bind_retry_pending;
+
     // [手順] - ポートが空いた 16 秒に試行する。
     int bound_ret = api_group_retry_unbound_paths(&ctx, cplat_monotonic_time{16, 0});
 
@@ -2511,8 +2815,10 @@ TEST(apiOpenPathsUdpTest, group_retry_continues_while_port_is_in_use)
     EXPECT_EQ(0, first_ret);                    // [確認_異常系] - 使用中の間の 1 回目の戻り値が 0 であること。
     EXPECT_EQ(0, second_ret);                   // [確認_異常系] - 使用中の間の 2 回目の戻り値が 0 であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, used_sock); // [確認_異常系] - used_sock が CPLAT_INVALID_SOCKET であること。
+
     // [確認_異常系] - used_pending が 1 であること。(開けていない経路を試し続けることの確認)
     EXPECT_EQ(1, used_pending);
+
     // [確認_正常系] - ctx.sock[0] が 80 であること。(開いている経路を使い続けることの確認)
     EXPECT_EQ(static_cast<cplat_socket>(80), ctx.sock[0]);
     EXPECT_EQ(1, bound_ret); // [確認_正常系] - 空いた後の api_group_retry_unbound_paths() の戻り値が 1 であること。

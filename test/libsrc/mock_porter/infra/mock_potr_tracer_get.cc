@@ -19,6 +19,7 @@ MOCK_WEAK_IMPL(cplat_tracer *, potr_tracer_get, void)
     if (getTraceLevel() > TRACE_NONE)
     {
         printf("  > %s", __func__);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> 0x%p\n", (void *)mock_ret);

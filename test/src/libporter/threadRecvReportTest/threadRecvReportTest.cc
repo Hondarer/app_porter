@@ -47,6 +47,7 @@ int64_t ToMs(potr_internal_optional_monotonic_time time)
     {
         return 0;
     }
+
     return ToMs(time.value);
 }
 
@@ -74,6 +75,7 @@ TEST(threadRecvReportTest, randomized_intervals_include_bounds)
                 std::memcpy(out, &random_value, size);
                 return CPLAT_OK;
             }); // [状態] - 乱数の下限と上限を指定できるようにする。
+
     // Pre-Assert
     // Act
     // [手順] - multicast と broadcast の下限と上限の間隔を取得する。
@@ -86,6 +88,7 @@ TEST(threadRecvReportTest, randomized_intervals_include_bounds)
     actual_ret[2] = thread_recv_report_interval(&ctx, &interval[2]);
     random_value = 50000000U;
     actual_ret[3] = thread_recv_report_interval(&ctx, &interval[3]);
+
     // Assert
     for (size_t i = 0; i < 4; i++)
     {
@@ -93,6 +96,7 @@ TEST(threadRecvReportTest, randomized_intervals_include_bounds)
         EXPECT_GE(ToMs(interval[i]), 100); // [確認_正常系 回数=4] - 100% 以上であること。
         EXPECT_LE(ToMs(interval[i]), 150); // [確認_正常系 回数=4] - 150% 以下であること。
     }
+
     EXPECT_EQ(100, ToMs(interval[0])); // [確認_正常系] - 下限 100% を含むこと。
     EXPECT_EQ(150, ToMs(interval[1])); // [確認_正常系] - 上限 150% を含むこと。
 }
@@ -107,9 +111,11 @@ TEST(threadRecvReportTest, disabled_and_raw_do_not_send)
     ctx.role = POTR_ROLE_RECEIVER;
     SetHealthInterval(ctx, 100);
     int actual_ret[5] = {};
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 対象外の構成で受信報告を送出しないこと。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
+
     // Act
     // [手順] - RAW 3 種、監視無効、送信者に対して周期処理を行う。
     ctx.service.type = POTR_TYPE_UNICAST_RAW;
@@ -124,11 +130,13 @@ TEST(threadRecvReportTest, disabled_and_raw_do_not_send)
     SetHealthInterval(ctx, 100);
     ctx.role = POTR_ROLE_SENDER;
     actual_ret[4] = thread_recv_report_tick(&ctx, MonoMs(1000));
+
     // Assert
     for (size_t i = 0; i < 5; i++)
     {
         EXPECT_EQ(POTR_OK, actual_ret[i]); // [確認_正常系 回数=5] - 対象外の周期処理は成功として戻ること。
     }
+
     EXPECT_EQ(0U, ToMs(ctx.next_report_at)); // [確認_正常系] - 報告の予定を作らないこと。
 }
 
@@ -157,6 +165,7 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELAXED);
     cplat_atomic_store_u8(&ctx.path_ping_state[1], POTR_PING_STATE_ABNORMAL, CPLAT_MEMORY_ORDER_RELAXED);
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が 4 回呼び出されること。(2 周期にそれぞれ 2 経路から送ることの確認)
     // [Pre-Assert手順] - potr_internal_udp_sendto() から、封緘したワイヤーと送出経路を保存して POTR_OK を返す。
@@ -173,12 +182,14 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
                 EXPECT_EQ(cplat_hton16(4000), destination->port);
                 return POTR_OK;
             });
+
     // Act
     // [手順] - 起動時、期限直前、1 周期目と 2 周期目で報告処理を行う。
     int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000));
     int actual_ret_early = thread_recv_report_tick(&ctx, MonoMs(1099));
     int actual_ret_first = thread_recv_report_tick(&ctx, MonoMs(1100));
     int actual_ret_second = thread_recv_report_tick(&ctx, MonoMs(1200));
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_start);                      // [確認_正常系] - 初回は予定時刻を設定すること。
     EXPECT_EQ(POTR_OK, actual_ret_early);                      // [確認_正常系] - 期限前の処理が成功すること。
@@ -187,22 +198,27 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
     ASSERT_EQ(4U, emitted.size());                             // [確認_正常系] - 全送出を捕捉できること。
     EXPECT_EQ((std::vector<cplat_socket>{7, 8, 7, 8}), paths); // [確認_正常系] - 毎回全経路へ送ること。
     EXPECT_EQ(1300U, ToMs(ctx.next_report_at));                // [確認_正常系] - 次回は実効間隔後となること。
+
     for (size_t i = 0; i < 4; i++)
     {
         potr_packet packet = {};
         uint8_t plaintext[POTR_MAX_PATH] = {};
         uint8_t derived_key[POTR_CRYPTO_KEY_SIZE] = {};
+
         // [確認_正常系 回数=4] - REPORT のワイヤーを解析できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
+
         // [確認_正常系 回数=4] - REPORT を暗号化していること。
         EXPECT_EQ(POTR_FLAG_REPORT | POTR_FLAG_ENCRYPTED, packet.flags);
         const potr_internal_u128 full_counter = {packet.tx_counter_high, packet.tx_counter};
         const potr_internal_u128 gen = potr_internal_u128_key_generation(full_counter);
+
         // [状態確認] - PSK セッション世代鍵を導出できること。(確認 4 回)
         ASSERT_EQ(POTR_OK,
                   potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id, packet.member_id,
                                                        packet.session_tv_sec, packet.session_tv_nsec, packet.session_id,
                                                        POTR_INTERNAL_PSK_DEST_UNICAST, 0U, gen, derived_key));
+
         // [確認_正常系 回数=4] - REPORT のペイロードを導出した世代鍵で開封できること。
         ASSERT_EQ(POTR_OK,
                   potr_internal_packet_open(&packet, emitted[i].data(), derived_key, plaintext, sizeof(plaintext)));
@@ -245,6 +261,7 @@ TEST(threadRecvReportTest, multicast_report_carries_send_limit)
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.src_addr_resolved[0] = cplat_hton32(0x7f000001U);
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - 暗号化しない multicast の受信者で、経路 1 本とする。
     ON_CALL(mock_cplat, cplat_random_bytes(_, _))
         .WillByDefault(
@@ -253,6 +270,8 @@ TEST(threadRecvReportTest, multicast_report_carries_send_limit)
                 std::memset(out, 0, size);
                 return CPLAT_OK;
             }); // [状態] - 報告間隔のばらつきを 0 にする。
+
+    // [状態] - limit_held が 1 の間は送出上限 0x12345678 と許可数の上限 42 を返し、0 の間は送出上限がないことを返す。
     ON_CALL(mock_porter, potr_internal_flow_control_report_limit(_, _, _))
         .WillByDefault(
             [&](potr_context *, uint32_t *send_limit, uint32_t *max_allowance)
@@ -260,7 +279,7 @@ TEST(threadRecvReportTest, multicast_report_carries_send_limit)
                 *send_limit = limit_held != 0 ? 0x12345678U : 0U;
                 *max_allowance = limit_held != 0 ? 42U : 0U;
                 return limit_held;
-            }); // [状態] - limit_held が 1 の間は送出上限 0x12345678 と許可数の上限 42 を返し、0 の間は送出上限がないことを返す。
+            });
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
             [&](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
@@ -269,15 +288,19 @@ TEST(threadRecvReportTest, multicast_report_carries_send_limit)
                 emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             }); // [状態] - 送出したワイヤーを保存する。
+
     // Pre-Assert
     // Act
-    int actual_ret_start =
-        thread_recv_report_tick(&ctx, MonoMs(1000)); // [手順] - 起動時の周期処理で、報告の予定を作る。
-    int actual_ret_held =
-        thread_recv_report_tick(&ctx, MonoMs(1100)); // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
+    // [手順] - 起動時の周期処理で、報告の予定を作る。
+    int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000));
+
+    // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
+    int actual_ret_held = thread_recv_report_tick(&ctx, MonoMs(1100));
     limit_held = 0;
-    int actual_ret_none =
-        thread_recv_report_tick(&ctx, MonoMs(1200)); // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
+
+    // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
+    int actual_ret_none = thread_recv_report_tick(&ctx, MonoMs(1200));
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_start);        // [確認_正常系] - 起動時の周期処理が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_held);         // [確認_正常系] - 送出上限がある報告を送れること。
@@ -308,7 +331,9 @@ TEST(threadRecvReportTest, unicast_report_carries_send_limit)
     ctx.sock[0] = static_cast<cplat_socket>(7);
     ctx.src_addr_resolved[0] = cplat_hton32(0x7f000001U);
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - 暗号化しない unicast の受信者で、経路 1 本とする。
+    // [状態] - limit_held が 1 の間は送出上限 0x12345678 と許可数の上限 208 を返し、0 の間は送出上限がないことを返す。
     ON_CALL(mock_porter, potr_internal_flow_control_report_limit(_, _, _))
         .WillByDefault(
             [&](potr_context *, uint32_t *send_limit, uint32_t *max_allowance)
@@ -316,7 +341,7 @@ TEST(threadRecvReportTest, unicast_report_carries_send_limit)
                 *send_limit = limit_held != 0 ? 0x12345678U : 0U;
                 *max_allowance = limit_held != 0 ? 208U : 0U;
                 return limit_held;
-            }); // [状態] - limit_held が 1 の間は送出上限 0x12345678 と許可数の上限 208 を返し、0 の間は送出上限がないことを返す。
+            });
     ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
         .WillByDefault(
             [&](potr_context *, int, const void *wire, size_t size, const cplat_ipv4_endpoint *, cplat_error *)
@@ -325,15 +350,19 @@ TEST(threadRecvReportTest, unicast_report_carries_send_limit)
                 emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             }); // [状態] - 送出したワイヤーを保存する。
+
     // Pre-Assert
     // Act
-    int actual_ret_start =
-        thread_recv_report_tick(&ctx, MonoMs(1000)); // [手順] - 起動時の周期処理で、報告の予定を作る。
-    int actual_ret_held =
-        thread_recv_report_tick(&ctx, MonoMs(1100)); // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
+    // [手順] - 起動時の周期処理で、報告の予定を作る。
+    int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000));
+
+    // [手順] - 送出上限がある状態で、1 周期目の報告を送る。
+    int actual_ret_held = thread_recv_report_tick(&ctx, MonoMs(1100));
     limit_held = 0;
-    int actual_ret_none =
-        thread_recv_report_tick(&ctx, MonoMs(1200)); // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
+
+    // [手順] - 送出上限がない状態で、2 周期目の報告を送る。
+    int actual_ret_none = thread_recv_report_tick(&ctx, MonoMs(1200));
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_start);         // [確認_正常系] - 起動時の周期処理が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_held);          // [確認_正常系] - 送出上限がある報告を送れること。
@@ -404,6 +433,7 @@ TEST(threadRecvReportTest, adoption_report_matches_periodic_format_and_keeps_sch
         const int adopt_ret = thread_recv_report_on_adopted(&ctx);        // [手順] - 送信者を採用した時の処理を行う。
         const size_t sent_on_adoption = emitted.size();
         const int64_t next_after_adoption = ToMs(ctx.next_report_at);
+
         // [手順] - 予定の時刻に、周期の処理を行う。
         const int periodic_ret = thread_recv_report_tick(&ctx, MonoMs(1500));
 
@@ -418,6 +448,7 @@ TEST(threadRecvReportTest, adoption_report_matches_periodic_format_and_keeps_sch
         for (const std::vector<uint8_t> &wire : emitted)
         {
             potr_packet packet = {};
+
             // [確認_正常系 回数=2*2] - 受信報告を解析できること。
             ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire.data(), wire.size()));
             EXPECT_EQ(POTR_FLAG_REPORT, packet.flags); // [確認_正常系 回数=2*2] - 種別が REPORT であること。
@@ -425,8 +456,10 @@ TEST(threadRecvReportTest, adoption_report_matches_periodic_format_and_keeps_sch
             EXPECT_EQ(84U, packet.seq_num);            // [確認_正常系 回数=2*2] - 許可数の上限 (84) が一致すること。
             EXPECT_EQ(0x11223344U, packet.ack_num);    // [確認_正常系 回数=2*2] - 送出上限の値が一致すること。
             EXPECT_EQ(POTR_MAX_PATH, packet.payload_size); // [確認_正常系 回数=2*2] - ペイロード長が一致すること。
+
             // [確認_正常系 回数=2*2] - 経路 0 の状態が一致すること。
             EXPECT_EQ(POTR_PING_STATE_NORMAL, packet.payload[0]);
+
             // [確認_正常系 回数=2*2] - 経路 1 の状態が一致すること。
             EXPECT_EQ(POTR_PING_STATE_ABNORMAL, packet.payload[1]);
         }
@@ -463,6 +496,7 @@ TEST(threadRecvReportTest, adoption_report_is_limited_to_shared_destination_rece
     actual_ret[1] = thread_recv_report_on_adopted(&ctx); // [手順] - multicast の送信者で、同じ処理を行う。
     ctx.role = POTR_ROLE_RECEIVER;
     SetHealthInterval(ctx, 0);
+
     // [手順] - 受信報告が無効な multicast の受信者で、同じ処理を行う。
     actual_ret[2] = thread_recv_report_on_adopted(&ctx);
 

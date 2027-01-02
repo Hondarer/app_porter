@@ -79,6 +79,7 @@ int potr_service_open_from_config(const char *config_path, int64_t service_id, p
     {
         role_mask = POTR_CONFIG_ROLE_MEMBER;
     }
+
     potr_internal_config_reporter_init(&reporter, config_path, NULL, NULL, 1);
 
     result = potr_internal_config_document_load(config_path, &reporter, &root);

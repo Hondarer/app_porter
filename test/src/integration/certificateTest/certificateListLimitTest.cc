@@ -55,6 +55,7 @@ bool has_trace(const std::string &first, const std::string &second)
             return true;
         }
     }
+
     return false;
 }
 
@@ -69,8 +70,10 @@ bool wait_for_trace(const std::string &first, const std::string &second)
         {
             return false;
         }
+
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+
     return true;
 }
 
@@ -147,15 +150,19 @@ class certificateListLimitTest : public testing::Test
             std::lock_guard<std::mutex> lock(s_trace_mutex);
             s_traces.clear();
         }
+
         delivered.store(0U);
+
         // [状態] - 宛先、送信元、上限を超える相手の返送用のポートを allocateTestPorts() で 3 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
         ASSERT_TRUE(allocateTestPorts(3U, ports));
+
         // [状態] - WARNING と ERROR の診断ログを記録するフックを、porter のトレーサーに登録して開始する。
         cplat_tracer *tracer = potr_tracer_get();
         cplat_tracer_stop(tracer);
         hook = cplat_tracer_set_hook(tracer, record_trace, nullptr);
         ASSERT_NE(nullptr, hook); // [状態確認] - cplat_tracer_set_hook() の戻り値が nullptr 以外であること。
+
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
         ASSERT_TRUE(porter_test_start_error_trace());
     }
@@ -166,6 +173,7 @@ class certificateListLimitTest : public testing::Test
     {
         // [手順] - トレーサーを停止し、フックの登録を解除する。
         cplat_tracer_stop(potr_tracer_get());
+
         if (hook != nullptr)
         {
             cplat_tracer_remove_hook(potr_tracer_get(), hook);
@@ -183,6 +191,7 @@ class certificateListLimitTest : public testing::Test
                                           role == POTR_ROLE_RECEIVER ? receive_data : nullptr, &handle.value, nullptr);
         ON_CALL(mock_openssl, i2d_X509(testing::_, testing::_, testing::_, testing::_, testing::_))
             .WillByDefault(delegate_real_i2d_X509);
+
         return ret;
     }
 
@@ -206,16 +215,19 @@ TEST_P(certificateOwnListLimitTest, open_rejects_list_over_limit)
     const std::string base = (param.uses_ca_file != 0) ? "limit_chain" : "limit_tls";
     certificate_configuration at_limit(param.type, 0, "client", "server", ports[0], ports[1]);
     certificate_configuration over_limit(param.type, 0, "client", "server", ports[0], ports[1]);
+
     // [状態] - 一覧の大きさが 16384 バイトになる証明書と、16385 バイトになる証明書の設定を用意する。
     use_limit_certificate(at_limit, base);
     use_limit_certificate(over_limit, base + "_over");
     const std::string limit_authority =
         (std::filesystem::path(at_limit.authority).parent_path() / "limit_ca.pem").string();
+
     if (param.uses_ca_file != 0)
     {
         at_limit.definition.ca_file = limit_authority.c_str();
         over_limit.definition.ca_file = limit_authority.c_str();
     } // [状態] - param.uses_ca_file が 1 なら、発行元の証明書を ca_file に設定する。
+
     service_handle rejected;
     service_handle opened;
 
@@ -225,6 +237,7 @@ TEST_P(certificateOwnListLimitTest, open_rejects_list_over_limit)
     // [手順] - 16385 バイトになる設定で、受信者を開く。
     const int over_ret = potr_service_open(&global, &over_limit.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
                                            nullptr, 0U, receive_data, &rejected.value, nullptr);
+
     // [手順] - 16384 バイトになる設定で、受信者を開く。
     const int limit_ret = potr_service_open(&global, &at_limit.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                             0U, receive_data, &opened.value, nullptr);
@@ -232,6 +245,7 @@ TEST_P(certificateOwnListLimitTest, open_rejects_list_over_limit)
     // Assert
     // [確認_異常系 回数=PARAM] - over_ret が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, over_ret);
+
     // [確認_異常系 回数=PARAM] - サービス ID、大きさ、上限、証明書の数と、直し方が記録されること。
     EXPECT_TRUE(
         has_trace("certificate: certificate list too large (service_id=9361 size=16385 limit=16384 certificates=" +
@@ -267,10 +281,12 @@ TEST_F(certificateListLimitTest, udp_peer_over_limit_does_not_stop_other_receive
     service_handle rejecting;
     service_handle sending;
     potr_context *rejected_context = nullptr;
+
     // [状態] - 2 つの CA を信頼する送信者を開く。
     // [状態確認] - 送信者の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          nullptr, &sending.value, nullptr));
+
     // [状態] - 上限を超える一覧を送る受信者を、自局の大きさの確認を通して開く。
     // [状態確認] - open_over_limit() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_over_limit(mock_openssl, global, over_limit.definition, POTR_ROLE_RECEIVER, rejecting));
@@ -280,11 +296,13 @@ TEST_F(certificateListLimitTest, udp_peer_over_limit_does_not_stop_other_receive
     // Act
     // [手順] - 上限を超えたことを示す、鍵の確立の失敗の記録を待つ。
     const bool has_reason = wait_for_trace("certificate: authentication failed: ", "excessive message size");
+
     // [手順] - 通常の証明書の受信者を開き、データが届くまで送る。
     // [状態確認] - 受信者の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                          0U, receive_data, &receiving.value, nullptr));
     const bool is_delivered = send_until_delivered(sending.value, 5U, std::chrono::seconds(10));
+
     // [手順] - 上限を超える受信者の鍵の状態を参照する。
     // [状態確認] - potr_internal_handle_acquire() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(rejecting.value, &rejected_context));
@@ -318,10 +336,12 @@ TEST_F(certificateListLimitTest, tcp_peer_over_limit_does_not_stop_next_sender)
     service_handle receiving;
     service_handle rejecting;
     service_handle sending;
+
     // [状態] - 2 つの CA を信頼する受信者を開く。
     // [状態確認] - 受信者の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                          0U, receive_data, &receiving.value, nullptr));
+
     // [状態] - 上限を超える一覧を送る送信者を、自局の大きさの確認を通して開く。
     // [状態確認] - open_over_limit() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_over_limit(mock_openssl, global, over_limit.definition, POTR_ROLE_SENDER, rejecting));
@@ -331,11 +351,14 @@ TEST_F(certificateListLimitTest, tcp_peer_over_limit_does_not_stop_next_sender)
     // Act
     // [手順] - 上限を超えたことを示す、鍵の確立の失敗の記録を待つ。
     const bool has_reason = wait_for_trace("certificate: authentication failed: ", "excessive message size");
+
     // [手順] - 上限を超える送信者で送る。
     const int rejected_send_ret = potr_service_send(rejecting.value, POTR_PEER_NA, "cert", 4U, 0, nullptr);
+
     // [手順] - 上限を超える送信者を閉じる。
     (void)potr_service_close(rejecting.value); // 未接続のため、戻り値は明示的に破棄する。
     rejecting.value = nullptr;
+
     // [手順] - 通常の証明書の送信者を開き、データが届くまで送る。
     // [状態確認] - 送信者の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
@@ -344,6 +367,7 @@ TEST_F(certificateListLimitTest, tcp_peer_over_limit_does_not_stop_next_sender)
 
     // Assert
     EXPECT_TRUE(has_reason); // [確認_異常系] - 失敗の記録に "excessive message size" が含まれること。
+
     // [確認_異常系] - 上限を超える送信者の potr_service_send() の戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, rejected_send_ret);
     EXPECT_TRUE(is_delivered); // [確認_正常系] - 通常の証明書の送信者の 5 件が届くこと。

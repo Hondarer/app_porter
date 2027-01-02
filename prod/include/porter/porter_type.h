@@ -295,6 +295,7 @@ typedef struct potr_service_def
     uint16_t _pad_port[3];          /**< 8 [byte] アラインメント用の明示パディングです。 */
     const potr_member_def *members; /**< 名簿の配列。 */
     size_t member_count;            /**< 名簿のメンバー数。 */
+
     /** @} */
 
     /** @name 証明書の設定

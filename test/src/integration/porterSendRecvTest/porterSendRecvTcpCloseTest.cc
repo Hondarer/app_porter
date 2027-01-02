@@ -201,6 +201,7 @@ int send_blocking_until_error(const std::shared_ptr<porter_test_close_state> &st
             state->accepted.fetch_add(1);
         }
     }
+
     return send_ret;
 }
 } // namespace
@@ -229,25 +230,31 @@ TEST_P(porterSendRecvTcpStuckSendTest, waiting_sends_return_canceled_when_close_
     const stuck_send_case param = GetParam();
     auto state = std::make_shared<porter_test_close_state>();
     porter_test_tcp_peer peer(test_ports[0], porter_test_close_service_id);
+
     // [状態] - close の期限を 1 秒にした送信役を開き、読まない相手とつなぐ。
     // [状態確認] - porter_test_open_connected_sender() の戻り値が true であること。
     ASSERT_TRUE(porter_test_open_connected_sender(porter_test_close_case{"", POTR_TYPE_TCP, 1}, test_ports[0], 1000U,
                                                   peer, &state->handle));
+
     if (param.fills_queue != 0)
     {
         // [状態] - param.fills_queue が 1 の場合は、送信キューが満杯になるまで送信する。
         // [状態確認] - porter_test_fill_send_queue() の戻り値が true であること。
         ASSERT_TRUE(porter_test_fill_send_queue(state->handle));
     }
+
     std::vector<std::promise<int>> results(static_cast<size_t>(param.senders));
     std::vector<std::thread> senders;
+
     // [状態] - param.senders 個のスレッドで、待ち合わせありの送信を続ける。
     for (std::promise<int> &result : results)
     {
         senders.emplace_back([state, &result] { result.set_value(send_blocking_until_error(state)); });
     }
+
     int accepted_before = state->accepted.load();
     auto changed_at = std::chrono::steady_clock::now();
+
     // [状態] - 成功した送信の件数が 2 秒の間変わらなくなり、すべてのスレッドが待機に入るまで待つ。
     const bool stuck = porter_test_poll_until(
         [&]
@@ -269,6 +276,7 @@ TEST_P(porterSendRecvTcpStuckSendTest, waiting_sends_return_canceled_when_close_
     const bool in_time = porter_test_close_or_give_up(state, peer, &close_ret);
     peer.stop();
     std::vector<int> actual_results;
+
     for (size_t i = 0U; i < senders.size(); ++i)
     {
         actual_results.push_back(results[i].get_future().get());
@@ -278,10 +286,13 @@ TEST_P(porterSendRecvTcpStuckSendTest, waiting_sends_return_canceled_when_close_
     // Assert
     EXPECT_TRUE(stuck);   // [確認_正常系 回数=PARAM] - 閉じる前に、送信が進まなくなっていること。
     EXPECT_TRUE(in_time); // [確認_異常系 回数=PARAM] - potr_service_close() が時間内に戻っていること。
+
     // [確認_異常系 回数=PARAM] - potr_service_close() の戻り値が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, close_ret);
+
     // [確認_異常系 回数=PARAM] - 待っていた送信の戻り値が、すべて POTR_ERR_CANCELED であること。
     EXPECT_EQ(std::vector<int>(static_cast<size_t>(param.senders), POTR_ERR_CANCELED), actual_results);
+
     // [確認_異常系 回数=PARAM] - 閉じ始めた後に、成功を返した送信がないこと。(捨てたデータの送信が成功を返していないことの確認)
     EXPECT_EQ(accepted_before, state->accepted.load());
 }

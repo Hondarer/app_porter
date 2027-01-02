@@ -11,6 +11,7 @@ namespace
 
 /* 毎秒 8 Mbit。1 マイクロ秒に 1 バイトである。 */
 constexpr uint64_t kRate = 8000000U;
+
 /* 200 バイトのペイロードを満たすメッセージの大きさと、そのパケットの長さ。 */
 constexpr size_t kFullMessage = 194U;
 constexpr uint32_t kFullPacket = 296U;
@@ -45,6 +46,7 @@ class potrSendThreadRateTest : public potrSendThreadQueueFixture
         for (size_t i = 0U; i < sent_.size(); i++)
         {
             uint64_t total = 0U;
+
             for (size_t j = i; j < sent_.size(); j++)
             {
                 const auto elapsed_us = static_cast<uint64_t>((sent_[j].at_ns - sent_[i].at_ns + kUs - 1) / kUs);
@@ -52,6 +54,7 @@ class potrSendThreadRateTest : public potrSendThreadQueueFixture
                 violations += (total > elapsed_us + burst_size) ? 1U : 0U;
             }
         }
+
         return violations;
     }
 };
@@ -74,6 +77,7 @@ TEST_P(potrSendThreadRateTypeTest, data_is_sent_within_limit)
     ctx_.n_path = param.n_path; // [状態] - 通信種別を param.type、経路の数を param.n_path とする。
     use_window(64U);
     use_rate(kRate, burst_size); // [状態] - 速度を 1 マイクロ秒に 1 バイト、集中許容量を 1,000 バイトとする。
+
     for (size_t i = 0U; i < messages; i++)
     {
         push_message(kFullMessage); // [状態] - 1 件で 296 バイトのパケットになるメッセージを、40 件登録する。
@@ -87,17 +91,21 @@ TEST_P(potrSendThreadRateTypeTest, data_is_sent_within_limit)
 
     // Assert
     const size_t packets = messages * static_cast<size_t>(param.n_path);
-    ASSERT_EQ(packets,
-              sent_.size()); // [確認_正常系] - sent_.size() の戻り値が、メッセージの数と経路の数の積であること。
+
+    // [確認_正常系] - sent_.size() の戻り値が、メッセージの数と経路の数の積であること。
+    ASSERT_EQ(packets, sent_.size());
     size_t first = 0U;
     while (first < packets && sent_[first].at_ns == 0)
     {
         first++;
     }
+
     EXPECT_EQ(param.expected_first, first); // [確認_正常系] - first が param.expected_first と一致すること。
+
     // [確認_正常系] - 最初の一括の送信のパケットの数が param.expected_first_batches と一致すること。
     EXPECT_EQ(param.expected_first_batches, batches_[0]);
     EXPECT_EQ(0U, count_violations(burst_size)); // [確認_正常系] - 上限の式を超えた区間の数が 0 であること。
+
     // [確認_正常系] - 最後のパケットの時刻が、集中許容量を除いた量を設定した速度で送る時間と一致すること。
     EXPECT_EQ(static_cast<int64_t>(packets * kFullPacket - burst_size), sent_times_us().back());
 }
@@ -121,6 +129,7 @@ TEST_F(potrSendThreadRateTest, copies_for_all_paths_are_sent_together)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     ctx_.n_path = 2;
     use_rate(kRate, 2U * kFullPacket); // [状態] - 集中許容量を、2 経路のそれぞれへ 1 個ずつ送れる量とする。
+
     // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
@@ -134,6 +143,7 @@ TEST_F(potrSendThreadRateTest, copies_for_all_paths_are_sent_together)
     // Assert
     // [確認_正常系] - sent_times_us() の戻り値が、0、0、592、592 であること。
     EXPECT_EQ((std::vector<int64_t>{0, 0, 592, 592}), sent_times_us());
+
     // [確認_正常系] - sent_seqs() の戻り値が、0、0、1、1 であること。
     EXPECT_EQ((std::vector<uint32_t>{0U, 0U, 1U, 1U}), sent_seqs());
 }
@@ -145,10 +155,12 @@ TEST_F(potrSendThreadRateTest, small_messages_are_packed_while_limited)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     for (int i = 0; i < 24; i++)
     {
         push_message(10U); // [状態] - 1 件が 16 バイトの要素になるメッセージを、24 件登録する。
     }
+
     at(300 * kUs, [this]() { push_message(10U); }); // [状態] - 2 個目のパケットを送った後に、2 件に分けて登録する。
     at(310 * kUs, [this]() { push_message(10U); });
 
@@ -161,6 +173,7 @@ TEST_F(potrSendThreadRateTest, small_messages_are_packed_while_limited)
     // Assert
     // [確認_正常系] - 12 件ずつの 288 バイトを 2 個と、後から登録した 2 件の 128 バイトを 1 個送ること。
     EXPECT_EQ((std::vector<size_t>{288U, 288U, 128U}), sent_sizes());
+
     // [確認_正常系] - それぞれ、必要な残量がたまった 0、280、408 マイクロ秒の時点で送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 280, 408}), sent_times_us());
 }
@@ -173,9 +186,11 @@ TEST_F(potrSendThreadRateTest, message_after_check_goes_to_next_packet)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     int selected = 0;
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     // [状態] - 296 バイトと 112 バイトのパケットになるメッセージを、1 件ずつ登録する。
     push_message(kFullMessage);
     push_message(10U);
+
     // [状態] - 2 個目のパケットに必要な長さを求めた後の、経路の選択の間に、もう 1 件の登録が割り込むものとする。
     ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
         .WillByDefault(
@@ -200,6 +215,7 @@ TEST_F(potrSendThreadRateTest, message_after_check_goes_to_next_packet)
     // Assert
     // [確認_正常系] - 割り込んだ 1 件を、別のパケットで送ること。
     EXPECT_EQ((std::vector<size_t>{296U, 112U, 112U}), sent_sizes());
+
     // [確認_正常系] - それぞれ、必要な残量がたまった 0、112、224 マイクロ秒の時点で送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 112, 224}), sent_times_us());
 }
@@ -213,10 +229,12 @@ TEST_F(potrSendThreadRateTest, path_added_after_check_waits_for_all_paths)
     int selected = 0;
     ctx_.n_path = 2;
     use_rate(kRate, 2U * kFullPacket); // [状態] - 集中許容量を、2 経路のそれぞれへ 1 個ずつ送れる量とする。
+
     // [状態] - 296 バイトのパケットになるメッセージを、3 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
     push_message(kFullMessage);
+
     // [状態] - 残量を確かめる時点では経路 0 だけを使い、送る時点で経路 1 も加わるものとする。
     ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
         .WillByDefault(
@@ -237,6 +255,7 @@ TEST_F(potrSendThreadRateTest, path_added_after_check_waits_for_all_paths)
     // Assert
     // [確認_正常系] - sent_seqs() の戻り値が、通番ごとに 2 経路ずつの順であること。
     EXPECT_EQ((std::vector<uint32_t>{0U, 0U, 1U, 1U, 2U, 2U}), sent_seqs());
+
     // [確認_正常系] - 2 経路の分の残量がたまるたびに、0、592、1,184 マイクロ秒の時点で送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 0, 592, 592, 1184, 1184}), sent_times_us());
 }
@@ -249,6 +268,7 @@ TEST_F(potrSendThreadRateTest, resend_is_sent_first_within_limit)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     hold_sent(2U);                // [状態] - 103 バイトのパケットの DATA を、通番 0 と 1 で送り終えた状態にする。
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     // [状態] - 296 バイトのパケットになる新しいメッセージを、2 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
@@ -265,10 +285,12 @@ TEST_F(potrSendThreadRateTest, resend_is_sent_first_within_limit)
     // Assert
     // [確認_正常系] - 新しい通番 2、再送の 0 と 1、新しい通番 3 の順に送ること。
     EXPECT_EQ((std::vector<uint32_t>{2U, 0U, 1U, 3U}), sent_seqs());
+
     // [確認_正常系] - それぞれ、必要な残量がたまった 0、103、206、502 マイクロ秒の時点で送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 103, 206, 502}), sent_times_us());
     const potr_internal_response_record *record = potr_internal_window_send_resend_record(&ctx_.send_window, 0U);
     ASSERT_NE(nullptr, record); // [確認_正常系] - 通番 0 に、再送した記録があること。
+
     // [確認_正常系] - 重ねて再送しないために使う時刻が、渡された時刻ではなく、再送した 103 マイクロ秒の時点であること。
     EXPECT_EQ(103 * kUs, record->sent_at.tv_nsec);
 }
@@ -280,9 +302,11 @@ TEST_F(potrSendThreadRateTest, control_packets_delay_following_data)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
+
     // [状態] - 100 マイクロ秒の時点で、ほかのスレッドが 500 バイトの制御パケットを送る。
     at(100 * kUs, [this]() { (void)potr_internal_send_limiter_consume(&ctx_.send_limiter, 500U); });
 
@@ -305,10 +329,12 @@ TEST_F(potrSendThreadRateTest, flow_control_is_rechecked_after_wait)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     int suppressed = 0;
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
     cplat_atomic_store_u64(&ctx_.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - potr_internal_flow_control_suppressed() から、待ち時間に 1 秒を設定して suppressed を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_flow_control_suppressed(_, _, _, _))
         .WillByDefault(
@@ -317,6 +343,7 @@ TEST_F(potrSendThreadRateTest, flow_control_is_rechecked_after_wait)
                 *wait = cplat_timespan{1, 0};
                 return suppressed;
             });
+
     // [状態] - 相手が、100 マイクロ秒の時点で送出を止め、2,000 マイクロ秒の時点で再開させる。
     at(100 * kUs,
        [this, &suppressed]()
@@ -351,9 +378,11 @@ TEST_F(potrSendThreadRateTest, disconnected_peer_ends_wait_while_budget_is_negat
     int is_disconnected = 0;
     hold_sent(1U);
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
-    (void)potr_internal_send_limiter_consume(
-        &ctx_.send_limiter, 5000U); // [状態] - 5,000 バイトの制御パケットを送り、残量が負の状態にする。
-    push_message(kFullMessage);     // [状態] - 296 バイトのパケットになるメッセージを、1 件登録する。
+
+    // [状態] - 5,000 バイトの制御パケットを送り、残量が負の状態にする。
+    (void)potr_internal_send_limiter_consume(&ctx_.send_limiter, 5000U);
+    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、1 件登録する。
+
     // [状態] - 相手が切断された後は、送れる経路がない選択を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
         .WillByDefault(
@@ -365,6 +394,7 @@ TEST_F(potrSendThreadRateTest, disconnected_peer_ends_wait_while_budget_is_negat
                 selection->selected_paths = selection->data_paths;
                 return POTR_OK;
             });
+
     // [状態] - 100 マイクロ秒の時点で、通番 0 の再送が渡され、相手が切断される。
     at(100 * kUs,
        [this, &is_disconnected]()
@@ -392,9 +422,11 @@ TEST_F(potrSendThreadRateTest, abort_ends_wait)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
+
     // [状態] - 100 マイクロ秒の時点で、送信キューを POTR_ERR_TIMEOUT で中断する。
     at(100 * kUs, [this]() { potr_internal_send_queue_abort(&ctx_.send_queue, POTR_ERR_TIMEOUT); });
 
@@ -416,6 +448,7 @@ TEST_F(potrSendThreadRateTest, clock_failure_ends_service)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
@@ -429,10 +462,12 @@ TEST_F(potrSendThreadRateTest, clock_failure_ends_service)
 
     // Assert
     EXPECT_EQ(1U, sent_.size()); // [確認_異常系] - sent_.size() の戻り値が 1 であること。
+
     // [確認_異常系] - ctx_.fatal_error が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx_.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
-    EXPECT_EQ(POTR_ERR_IO,
-              ctx_.send_queue.failure); // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+
+    // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, ctx_.send_queue.failure);
 }
 
 // 残量を待った場合だけ、待ち始めたことと待った時間を、VERBOSE の診断出力に残すことの確認
@@ -443,9 +478,11 @@ TEST_F(potrSendThreadRateTest, wait_is_logged)
     std::vector<std::string> before_wait;
     std::vector<std::string> logged;
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+
     // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
+
     // [状態] - VERBOSE の診断出力のうち、"send rate limit" を含むものを残す。
     ON_CALL(mock_cplat_, cplat_tracer_writef_at(_, _, _, _))
         .WillByDefault(
@@ -469,8 +506,10 @@ TEST_F(potrSendThreadRateTest, wait_is_logged)
     // Assert
     EXPECT_TRUE(before_wait.empty()); // [確認_正常系] - 待たずに送る間は、出力しないこと。
     ASSERT_EQ(2U, logged.size());     // [確認_正常系] - logged.size() の戻り値が 2 であること。
+
     // [確認_正常系] - logged[0] が "send rate limit reached, waiting to send 296 bytes" を含むこと。
     EXPECT_THAT(logged[0], HasSubstr("send rate limit reached, waiting to send 296 bytes"));
+
     // [確認_正常系] - logged[1] が "waited 0.000296000 s for send rate limit" を含むこと。
     EXPECT_THAT(logged[1], HasSubstr("waited 0.000296000 s for send rate limit"));
 }

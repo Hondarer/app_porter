@@ -44,12 +44,15 @@ class porter_test_udp_relay
     bool start(filter pass)
     {
         pass_ = std::move(pass);
+
         if (ports_.size() != 4U || !open_socket(ports_[1], sockets_[0]) || !open_socket(ports_[2], sockets_[1]))
         {
             return false;
         }
+
         stopping_.store(0);
         worker_ = std::thread(&porter_test_udp_relay::serve, this);
+
         return true;
     }
 
@@ -57,10 +60,12 @@ class porter_test_udp_relay
     void stop()
     {
         stopping_.store(1);
+
         if (worker_.joinable())
         {
             worker_.join();
         }
+
         for (cplat_socket &socket : sockets_)
         {
             if (socket != CPLAT_INVALID_SOCKET)
@@ -78,6 +83,7 @@ class porter_test_udp_relay
 
         endpoint.address = cplat_hton32(0x7F000001U);
         endpoint.port = cplat_hton16(port);
+
         return endpoint;
     }
 

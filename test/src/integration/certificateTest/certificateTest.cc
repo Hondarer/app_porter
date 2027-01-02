@@ -43,38 +43,45 @@ TEST_P(certificateTest, sends_data_after_mutual_authentication)
     const auto mode = GetParam().trust;
     auto global = global_configuration();
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
     certificate_configuration sender(type, mode, "server", "client", ports[0], ports[1]);
     certificate_configuration receiver(type, mode, "client", "server", ports[0], ports[1]);
+
     if (type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
         sender.definition.type = POTR_TYPE_UNICAST_BIDIR;
     }
+
     service_handle receiving;
     service_handle sending;
     delivered.store(0U);
     connected_peer.store(POTR_PEER_NA);
+
     // [状態確認] - 受信側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                          0U, receive_data, &receiving.value, nullptr));
     potr_recv_fn sender_callback = nullptr;
+
     if (sender.definition.type == POTR_TYPE_UNICAST_BIDIR || sender.definition.type == POTR_TYPE_TCP_BIDIR)
     {
         sender_callback = receive_data;
     }
+
     // [状態確認] - 送信側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          sender_callback, &sending.value, nullptr));
 
     // Pre-Assert
     // Act
-    bool actual_delivered = send_until_delivered(
-        sending.value, 1U, std::chrono::seconds(10)); // [手順] - 認証と経路の確立を待ちながら DATA を送る。
+    // [手順] - 認証と経路の確立を待ちながら DATA を送る。
+    bool actual_delivered = send_until_delivered(sending.value, 1U, std::chrono::seconds(10));
 
     // Assert
     EXPECT_TRUE(actual_delivered); // [確認_正常系] - 証明書方式の DATA が受信コールバックに届くこと。
@@ -110,6 +117,7 @@ static std::string write_certificate_chain(const std::string &file_name, const c
 
         output << input.rdbuf() << "\n";
     }
+
     return file_name;
 }
 
@@ -127,14 +135,17 @@ TEST_P(certificatePayloadTest, different_payload_limits_establish_keys)
     auto sender_global = global_configuration();
     auto receiver_global = global_configuration();
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
     certificate_configuration sender(param.type, 0, "server", "client", ports[0], ports[1]);
     certificate_configuration receiver(param.type, 0, "client", "server", ports[0], ports[1]);
+
     // [状態] - 両端の証明書のファイルを、3 枚の証明書を連結したファイルにする。
     const std::string sender_chain =
         write_certificate_chain(std::string("tmp_") + param.name + "_sender.pem", sender, receiver);
@@ -142,6 +153,7 @@ TEST_P(certificatePayloadTest, different_payload_limits_establish_keys)
         write_certificate_chain(std::string("tmp_") + param.name + "_receiver.pem", receiver, sender);
     sender.definition.cert_file = sender_chain.c_str();
     receiver.definition.cert_file = receiver_chain.c_str();
+
     // [状態] - 送信側と受信側の max_payload を、param の値にする。
     sender_global.max_payload = param.sender_payload;
     receiver_global.max_payload = param.receiver_payload;
@@ -149,10 +161,12 @@ TEST_P(certificatePayloadTest, different_payload_limits_establish_keys)
     service_handle sending;
     delivered.store(0U);
     connected_peer.store(POTR_PEER_NA);
+
     // [状態確認] - 受信側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&receiver_global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U,
                                          nullptr, 0U, receive_data, &receiving.value, nullptr));
     potr_recv_fn sender_callback = (param.type == POTR_TYPE_UNICAST) ? nullptr : receive_data;
+
     // [状態確認] - 送信側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&sender_global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr,
                                          0U, sender_callback, &sending.value, nullptr));
@@ -160,8 +174,8 @@ TEST_P(certificatePayloadTest, different_payload_limits_establish_keys)
     // Pre-Assert
 
     // Act
-    bool actual_delivered = send_until_delivered(
-        sending.value, 1U, std::chrono::seconds(10)); // [手順] - 認証と経路の確立を待ちながら DATA を送る。
+    // [手順] - 認証と経路の確立を待ちながら DATA を送る。
+    bool actual_delivered = send_until_delivered(sending.value, 1U, std::chrono::seconds(10));
 
     // Assert
     EXPECT_TRUE(actual_delivered); // [確認_正常系] - 証明書方式の DATA が受信コールバックに届くこと。

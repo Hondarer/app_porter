@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(potr_internal_receive_notice, potr_internal_receive_notice_from_p
                uint8_t reasons)
 {
     potr_internal_receive_notice mock_ret{};
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_receive_notice_from_packet(packet, reasons);
     }
+
     return mock_ret;
 }

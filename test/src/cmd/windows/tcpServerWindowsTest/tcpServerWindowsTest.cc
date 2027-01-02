@@ -37,14 +37,17 @@ TEST(tcpServerWindowsTest, records_parent_close_with_none_level)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - ハンドルとタイムスタンプに nullptr、NONE レベル、worker=42・connection=17・result=0 の parent_close 記録を指定して 1 回呼び出すこと。
     // [Pre-Assert手順] - トレース呼び出しから CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(nullptr, CPLAT_TRACE_LEVEL_NONE, nullptr,
                                                    StrEq("parent_close worker=42 connection=17 result=0")))
         .WillOnce(Return(CPLAT_OK));
+
     // Act
     tcpserver_trace_test_emit(); // [手順] - 製品ソースの内部トレース関数を呼び出す。
+
     // Assert
 }
 
@@ -54,12 +57,14 @@ TEST(tcpServerWindowsTest, worker_closes_connection_when_send_fails)
     // Arrange
     NiceMock<Mock_winsock> mock_winsock;
     WSADATA wsa_data;
+
     // [状態] - Winsock を初期化する。
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
     SOCKET original = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // [状態] - ワーカーへ渡す TCP ソケットを作成する。
     ASSERT_NE(INVALID_SOCKET, original); // [状態確認] - socket() の戻り値が INVALID_SOCKET 以外であること。
     WSAPROTOCOL_INFOW protocol_info;
+
     // [状態] - ソケットを自プロセス向けに複製する情報を作る。
     // [状態確認] - WSADuplicateSocketW() の戻り値が 0 であること。
     ASSERT_EQ(0, WSADuplicateSocketW(original, GetCurrentProcessId(), &protocol_info));
@@ -67,6 +72,7 @@ TEST(tcpServerWindowsTest, worker_closes_connection_when_send_fails)
     HANDLE server_pipe = CreateNamedPipeA(pipe_name.c_str(), PIPE_ACCESS_DUPLEX,
                                           PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 4096, 4096, 0,
                                           NULL); // [状態] - 親プロセス側の名前付きパイプを作成する。
+
     // [状態確認] - CreateNamedPipeA() の戻り値が INVALID_HANDLE_VALUE 以外であること。
     ASSERT_NE(INVALID_HANDLE_VALUE, server_pipe);
     SOCKET received_socket = INVALID_SOCKET;
@@ -79,6 +85,7 @@ TEST(tcpServerWindowsTest, worker_closes_connection_when_send_fails)
     // [Pre-Assert確認_異常系] - select() が 0、nullptr 以外、nullptr、nullptr、nullptr 以外を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - select() から、読み込み可能なソケットが 1 個あることを表す 1 を返す。
     EXPECT_CALL(mock_winsock, select(_, _, _, 0, NotNull(), nullptr, nullptr, NotNull())).WillOnce(Return(1));
+
     // [Pre-Assert確認_異常系] - recv() が BUFFER_SIZE、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - recv() から、ソケットを記録し、"hello" を出力バッファーに設定して 5 を返す。
     EXPECT_CALL(mock_winsock, recv(_, _, _, _, _, (int)BUFFER_SIZE, 0))
@@ -89,9 +96,11 @@ TEST(tcpServerWindowsTest, worker_closes_connection_when_send_fails)
                 memcpy(buf, "hello", 5);
                 return 5;
             });
+
     // [Pre-Assert確認_異常系] - send() が 5、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - send() から SOCKET_ERROR を返す。
     EXPECT_CALL(mock_winsock, send(_, _, _, _, _, 5, 0)).WillOnce(Return(SOCKET_ERROR));
+
     // [Pre-Assert確認_異常系] - closesocket() が 1 回呼び出されること。
     // [Pre-Assert手順] - closesocket() から、ソケットを記録して実関数の結果を返す。
     EXPECT_CALL(mock_winsock, closesocket(_, _, _, _))
@@ -104,16 +113,21 @@ TEST(tcpServerWindowsTest, worker_closes_connection_when_send_fails)
 
     // Act
     testing::internal::CaptureStderr();
-    std::thread worker(tcpserver_test_worker_loop, pipe_name.c_str(),
-                       2); // [手順] - 別スレッドで worker_loop() を同時接続数 2 で実行する。
-    BOOL connected = ConnectNamedPipe(server_pipe, NULL) ||
-                     GetLastError() == ERROR_PIPE_CONNECTED; // [手順] - ワーカーのパイプ接続を待つ。
-    BOOL wrote_info = WriteFile(server_pipe, &protocol_info, sizeof(protocol_info), &transferred,
-                                NULL); // [手順] - ソケットの複製情報をワーカーへ送る。
-    BOOL read_ack =
-        ReadFile(server_pipe, &ack_reply, sizeof(ack_reply), &transferred, NULL); // [手順] - ワーカーの受領通知を読む。
-    BOOL read_done = ReadFile(server_pipe, &done_reply, sizeof(done_reply), &transferred,
-                              NULL); // [手順] - ワーカーの完了通知を読む。
+
+    // [手順] - 別スレッドで worker_loop() を同時接続数 2 で実行する。
+    std::thread worker(tcpserver_test_worker_loop, pipe_name.c_str(), 2);
+
+    // [手順] - ワーカーのパイプ接続を待つ。
+    BOOL connected = ConnectNamedPipe(server_pipe, NULL) || GetLastError() == ERROR_PIPE_CONNECTED;
+
+    // [手順] - ソケットの複製情報をワーカーへ送る。
+    BOOL wrote_info = WriteFile(server_pipe, &protocol_info, sizeof(protocol_info), &transferred, NULL);
+
+    // [手順] - ワーカーの受領通知を読む。
+    BOOL read_ack = ReadFile(server_pipe, &ack_reply, sizeof(ack_reply), &transferred, NULL);
+
+    // [手順] - ワーカーの完了通知を読む。
+    BOOL read_done = ReadFile(server_pipe, &done_reply, sizeof(done_reply), &transferred, NULL);
     (void)DisconnectNamedPipe(server_pipe);
     (void)CloseHandle(server_pipe); // [手順] - パイプを閉じてワーカーのループを終える。
     worker.join();
@@ -127,10 +141,13 @@ TEST(tcpServerWindowsTest, worker_closes_connection_when_send_fails)
     EXPECT_EQ(1U, ack_reply.accepted); // [確認_正常系] - 受領通知の accepted が 1 であること。
     EXPECT_TRUE(read_done);            // [確認_異常系] - 完了通知を読めること。
     EXPECT_EQ(2U, done_reply.type);    // [確認_異常系] - 完了通知の type が 2 (WORKER_DONE) であること。
+
     // [確認_異常系] - recv() に渡されたソケットが INVALID_SOCKET 以外であること。
     EXPECT_NE(INVALID_SOCKET, received_socket);
+
     // [確認_異常系] - closesocket() に渡されたソケットが recv() に渡されたソケットと等しいこと。
     EXPECT_EQ(received_socket, closed_socket);
+
     // [確認_異常系] - 標準エラー出力が "send 失敗" を含む文字列であること。
     EXPECT_THAT(captured, HasSubstr("send 失敗"));
 
@@ -145,12 +162,14 @@ TEST(tcpServerWindowsTest, worker_returns_when_select_fails)
     // Arrange
     NiceMock<Mock_winsock> mock_winsock;
     WSADATA wsa_data;
+
     // [状態] - Winsock を初期化する。
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
     SOCKET original = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // [状態] - ワーカーへ渡す TCP ソケットを作成する。
     ASSERT_NE(INVALID_SOCKET, original); // [状態確認] - socket() の戻り値が INVALID_SOCKET 以外であること。
     WSAPROTOCOL_INFOW protocol_info;
+
     // [状態] - ソケットを自プロセス向けに複製する情報を作る。
     // [状態確認] - WSADuplicateSocketW() の戻り値が 0 であること。
     ASSERT_EQ(0, WSADuplicateSocketW(original, GetCurrentProcessId(), &protocol_info));
@@ -158,6 +177,7 @@ TEST(tcpServerWindowsTest, worker_returns_when_select_fails)
     HANDLE server_pipe = CreateNamedPipeA(pipe_name.c_str(), PIPE_ACCESS_DUPLEX,
                                           PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 4096, 4096, 0,
                                           NULL); // [状態] - 親プロセス側の名前付きパイプを作成する。
+
     // [状態確認] - CreateNamedPipeA() の戻り値が INVALID_HANDLE_VALUE 以外であること。
     ASSERT_NE(INVALID_HANDLE_VALUE, server_pipe);
     SOCKET selected_socket = INVALID_SOCKET;
@@ -176,8 +196,10 @@ TEST(tcpServerWindowsTest, worker_returns_when_select_fails)
                 selected_socket = read_fds->fd_array[0];
                 return SOCKET_ERROR;
             });
-    EXPECT_CALL(mock_winsock, recv(_, _, _, _, _, _, _))
-        .Times(0); // [Pre-Assert確認_異常系] - recv() が呼び出されないこと。
+
+    // [Pre-Assert確認_異常系] - recv() が呼び出されないこと。
+    EXPECT_CALL(mock_winsock, recv(_, _, _, _, _, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - closesocket() が 1 回呼び出されること。
     // [Pre-Assert手順] - closesocket() から、ソケットを記録して実関数の結果を返す。
     EXPECT_CALL(mock_winsock, closesocket(_, _, _, _))
@@ -190,14 +212,18 @@ TEST(tcpServerWindowsTest, worker_returns_when_select_fails)
 
     // Act
     testing::internal::CaptureStderr();
-    std::thread worker(tcpserver_test_worker_loop, pipe_name.c_str(),
-                       2); // [手順] - 別スレッドで worker_loop() を同時接続数 2 で実行する。
-    BOOL connected = ConnectNamedPipe(server_pipe, NULL) ||
-                     GetLastError() == ERROR_PIPE_CONNECTED; // [手順] - ワーカーのパイプ接続を待つ。
-    BOOL wrote_info = WriteFile(server_pipe, &protocol_info, sizeof(protocol_info), &transferred,
-                                NULL); // [手順] - ソケットの複製情報をワーカーへ送る。
-    BOOL read_ack =
-        ReadFile(server_pipe, &ack_reply, sizeof(ack_reply), &transferred, NULL); // [手順] - ワーカーの受領通知を読む。
+
+    // [手順] - 別スレッドで worker_loop() を同時接続数 2 で実行する。
+    std::thread worker(tcpserver_test_worker_loop, pipe_name.c_str(), 2);
+
+    // [手順] - ワーカーのパイプ接続を待つ。
+    BOOL connected = ConnectNamedPipe(server_pipe, NULL) || GetLastError() == ERROR_PIPE_CONNECTED;
+
+    // [手順] - ソケットの複製情報をワーカーへ送る。
+    BOOL wrote_info = WriteFile(server_pipe, &protocol_info, sizeof(protocol_info), &transferred, NULL);
+
+    // [手順] - ワーカーの受領通知を読む。
+    BOOL read_ack = ReadFile(server_pipe, &ack_reply, sizeof(ack_reply), &transferred, NULL);
     worker.join(); // [手順] - worker_loop() が自ら戻るまで待つ。
     std::string captured = testing::internal::GetCapturedStderr();
 
@@ -206,10 +232,13 @@ TEST(tcpServerWindowsTest, worker_returns_when_select_fails)
     EXPECT_TRUE(wrote_info);       // [確認_正常系] - 複製情報をワーカーへ送れること。
     EXPECT_TRUE(read_ack);         // [確認_正常系] - 受領通知を読めること。
     EXPECT_EQ(1U, ack_reply.type); // [確認_正常系] - 受領通知の type が 1 (WORKER_ACK) であること。
+
     // [確認_異常系] - select() の監視対象のソケットが INVALID_SOCKET 以外であること。
     EXPECT_NE(INVALID_SOCKET, selected_socket);
+
     // [確認_異常系] - closesocket() に渡されたソケットが監視対象のソケットと等しいこと。
     EXPECT_EQ(selected_socket, closed_socket);
+
     // [確認_異常系] - 標準エラー出力が "select 失敗" を含む文字列であること。
     EXPECT_THAT(captured, HasSubstr("select 失敗"));
 
@@ -232,16 +261,19 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
     testing::Mock::AllowLeak(&mock_windows);
     testing::Mock::AllowLeak(&mock_cplat);
     WSADATA wsa_data;
+
     // [状態] - Winsock を初期化する。
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
-    s_fork_client =
-        socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // [状態] - accept() が返すクライアントのソケットを作成する。
-    ASSERT_NE(INVALID_SOCKET, s_fork_client);      // [状態確認] - socket() の戻り値が INVALID_SOCKET 以外であること。
+
+    // [状態] - accept() が返すクライアントのソケットを作成する。
+    s_fork_client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ASSERT_NE(INVALID_SOCKET, s_fork_client); // [状態確認] - socket() の戻り値が INVALID_SOCKET 以外であること。
     s_fork_accept_count = 0;
     s_fork_client_close_count = 0;
     s_fork_create_process_called = 0; // [状態] - 呼び出しの記録を初期化する。
     s_fork_expect_process_failure = 0;
+
     // [状態] - accept() から、1 回目はクライアントのソケットを返し、2 回目は接続を 1 回だけ閉じ、期待する起動結果を確認した場合に終了コード 3 (それ以外は 4) で終了するように既定動作を設定する。
     ON_CALL(mock_winsock, accept(_, _, _, _, _, _))
         .WillByDefault(
@@ -257,6 +289,8 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
             });
     ON_CALL(mock_windows, SetHandleInformation(_, _, _, _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
         .WillByDefault(Return(FALSE)); // [状態] - SetHandleInformation() から FALSE を返すように既定動作を設定する。
+
+    // [状態] - closesocket() から、クライアントのソケットを閉じたことを記録して実関数の結果を返すように既定動作を設定する。
     ON_CALL(mock_winsock, closesocket(_, _, _, _))
         .WillByDefault(
             [](const char *file, const int line, const char *func, SOCKET s) -> int
@@ -266,7 +300,7 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
                     ++s_fork_client_close_count;
                 }
                 return delegate_real_closesocket(file, line, func, s);
-            }); // [状態] - closesocket() から、クライアントのソケットを閉じたことを記録して実関数の結果を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, CreateProcessU(_, _, _, _, _, _, _, _, _, _))
         .WillByDefault(
             [](const char *, const char *, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID,
@@ -298,6 +332,7 @@ TEST(tcpServerWindowsTest, fork_server_exits_when_module_path_fails)
     NiceMock<Mock_cplat> mock_cplat;
     testing::Mock::AllowLeak(&mock_cplat);
     WSADATA wsa_data;
+
     // [状態] - Winsock を初期化する。
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
@@ -329,6 +364,7 @@ TEST(tcpServerWindowsTest, prefork_server_exits_when_module_path_fails)
     NiceMock<Mock_cplat> mock_cplat;
     testing::Mock::AllowLeak(&mock_cplat);
     WSADATA wsa_data;
+
     // [状態] - Winsock を初期化する。
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
@@ -359,8 +395,9 @@ TEST(tcpServerWindowsTest, find_worker_exits_when_reset_event_fails)
     // EXPECT_EXIT の子プロセスは exit で mock を破棄しないため、子プロセス側の mock 登録を解放対象外にする。
     NiceMock<Mock_windows> mock_windows;
     testing::Mock::AllowLeak(&mock_windows);
-    ON_CALL(mock_windows, ResetEvent(_, _, _, _))
-        .WillByDefault(Return(FALSE)); // [状態] - ResetEvent() から FALSE を返すように既定動作を設定する。
+
+    // [状態] - ResetEvent() から FALSE を返すように既定動作を設定する。
+    ON_CALL(mock_windows, ResetEvent(_, _, _, _)).WillByDefault(Return(FALSE));
 
     // Pre-Assert
 
@@ -378,8 +415,9 @@ TEST(tcpServerWindowsTest, monitor_exits_when_set_event_fails)
     // EXPECT_EXIT の子プロセスは exit で mock を破棄しないため、子プロセス側の mock 登録を解放対象外にする。
     NiceMock<Mock_windows> mock_windows;
     testing::Mock::AllowLeak(&mock_windows);
-    ON_CALL(mock_windows, SetEvent(_, _, _, _))
-        .WillByDefault(Return(FALSE)); // [状態] - SetEvent() から FALSE を返すように既定動作を設定する。
+
+    // [状態] - SetEvent() から FALSE を返すように既定動作を設定する。
+    ON_CALL(mock_windows, SetEvent(_, _, _, _)).WillByDefault(Return(FALSE));
     std::string pipe_name = make_test_pipe_name("monitor");
 
     // Pre-Assert
@@ -404,6 +442,7 @@ TEST(tcpServerWindowsTest, module_path_uses_extended_capacity_and_preserves_path
     // [Pre-Assert確認_正常系] - cplat_malloc() が拡張パス容量を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から実関数へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity)).WillOnce(delegate_real_cplat_malloc);
+
     // [Pre-Assert確認_正常系] - GetModuleFileNameU() が拡張パス容量を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - GetModuleFileNameU() から用意した UTF-8 パスの文字数を返す。
     EXPECT_CALL(mock_cplat, GetModuleFileNameU(nullptr, NotNull(), expected_capacity))
@@ -422,6 +461,7 @@ TEST(tcpServerWindowsTest, module_path_uses_extended_capacity_and_preserves_path
     // Assert
     EXPECT_EQ(ERROR_SUCCESS, actual_result); // [確認_正常系] - 結果が ERROR_SUCCESS であること。
     ASSERT_NE(nullptr, actual_path);         // [確認_正常系] - 成功したパスの所有権が返されること。
+
     // [確認_正常系] - 接頭辞、区切り、大小文字、空白、非 ASCII 文字が保たれること。
     EXPECT_STREQ(expected_path.c_str(), actual_path);
 
@@ -442,6 +482,7 @@ TEST(tcpServerWindowsTest, module_path_returns_out_of_memory_when_allocation_fai
     // [Pre-Assert確認_異常系] - cplat_malloc() が拡張パス容量で 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity)).WillOnce(Return(nullptr));
+
     // [Pre-Assert確認_異常系] - 確保失敗後に GetModuleFileNameU() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, GetModuleFileNameU(_, _, _)).Times(0);
 
@@ -468,15 +509,18 @@ TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
     // [Pre-Assert確認_異常系] - cplat_malloc() が expected_capacity を指定して 3 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity)).Times(3).WillRepeatedly(delegate_real_cplat_malloc);
+
     // [Pre-Assert確認_異常系] - GetModuleFileNameU() が nullptr、nullptr 以外、expected_capacity を指定して 3 回呼び出されること。
     // [Pre-Assert手順] - GetModuleFileNameU() から 1 回目は 0、2 回目は expected_capacity、3 回目は expected_capacity + 1 を返す。
     EXPECT_CALL(mock_cplat, GetModuleFileNameU(nullptr, NotNull(), expected_capacity))
         .WillOnce(Return(0U))
         .WillOnce(Return(expected_capacity))
         .WillOnce(Return(expected_capacity + 1U));
+
     // [Pre-Assert確認_異常系] - GetLastError() が 1 回呼び出されること。
     // [Pre-Assert手順] - GetLastError() から ERROR_ACCESS_DENIED を返す。
     EXPECT_CALL(mock_windows, GetLastError(_, _, _)).WillOnce(Return(ERROR_ACCESS_DENIED));
+
     // [Pre-Assert確認_異常系] - cplat_free() が nullptr 以外を指定して 3 回呼び出されること。
     // [Pre-Assert手順] - cplat_free() から製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_free(NotNull())).Times(3).WillRepeatedly(delegate_real_cplat_free);
@@ -490,6 +534,7 @@ TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
     // Assert
     EXPECT_EQ(ERROR_ACCESS_DENIED, failed_result);      // [確認_異常系] - 0 の直後に取得した OS エラーが返ること。
     EXPECT_EQ(ERROR_INSUFFICIENT_BUFFER, equal_result); // [確認_異常系] - 容量と同じ戻り値を切り詰めとして扱うこと。
+
     // [確認_異常系] - 容量より大きい戻り値を切り詰めとして扱うこと。
     EXPECT_EQ(ERROR_INSUFFICIENT_BUFFER, larger_result);
     EXPECT_EQ(nullptr, actual_path); // [確認_異常系] - 失敗した各回の出力が NULL であること。
@@ -565,6 +610,7 @@ TEST(tcpServerWindowsTest, command_line_accepts_32767_units_and_rejects_32768)
     EXPECT_EQ(ERROR_SUCCESS, accepted_result); // [確認_正常系] - 32,767 code unit のコマンド ラインが受理されること。
     ASSERT_NE(nullptr, accepted_line);         // [確認_正常系] - 上限内の文字列が返ること。
     EXPECT_EQ(accepted_len, strlen(accepted_line)); // [確認_正常系] - 終端 NUL より前の長さが 32,766 であること。
+
     // [確認_異常系] - 32,768 code unit のコマンド ラインが拒否されること。
     EXPECT_EQ(ERROR_INSUFFICIENT_BUFFER, rejected_result);
     EXPECT_EQ(nullptr, rejected_line); // [確認_異常系] - 上限超過時に出力が NULL であること。
@@ -590,17 +636,21 @@ TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
         .WillOnce(Return(nullptr))
         .WillOnce(delegate_real_cplat_malloc)
         .WillOnce(delegate_real_cplat_malloc);
+
     // [Pre-Assert確認_異常系] - cplat_snprintf() が "\"C:\\a.exe\" --child 1" と等しい文字列を指定して 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_snprintf() から 1 回目は CPLAT_ERR_UNKNOWN を返し、2 回目は既定の動作へ委ねる。
     EXPECT_CALL(mock_cplat, cplat_snprintf(_, _, StrEq("\"C:\\a.exe\" --child 1")))
         .WillOnce(Return(CPLAT_ERR_UNKNOWN))
         .WillOnce(DoDefault());
+
     // [Pre-Assert確認_異常系] - cplat_utf8_to_wstr_alloc() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_utf8_to_wstr_alloc() から CPLAT_ERR_INVALID_ENCODING を返す。
     EXPECT_CALL(mock_cplat, cplat_utf8_to_wstr_alloc(_, _)).WillOnce(Return(CPLAT_ERR_INVALID_ENCODING));
+
     // [Pre-Assert確認_異常系] - cplat_free() が 3 回呼び出されること。
     // [Pre-Assert手順] - cplat_free() から製品 (prod) の処理へ委譲する。
     EXPECT_CALL(mock_cplat, cplat_free(_)).Times(3).WillRepeatedly(delegate_real_cplat_free);
+
     // [Pre-Assert確認_異常系] - CreateProcessU() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, CreateProcessU(_, _, _, _, _, _, _, _, _, _)).Times(0);
 
@@ -622,6 +672,7 @@ TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
     EXPECT_FALSE(format_result);                    // [確認_異常系] - 書式化失敗で起動しないこと。
     EXPECT_EQ(ERROR_INVALID_DATA, format_error);    // [確認_異常系] - 書式化失敗を ERROR_INVALID_DATA で返すこと。
     EXPECT_FALSE(conversion_result);                // [確認_異常系] - 文字コード変換失敗で起動しないこと。
+
     // [確認_異常系] - 変換失敗を対応する OS エラーで返すこと。
     EXPECT_EQ(ERROR_NO_UNICODE_TRANSLATION, conversion_error);
 }
@@ -640,9 +691,11 @@ TEST(tcpServerWindowsTest, child_process_preserves_create_error_after_free)
     // [Pre-Assert確認_異常系] - CreateProcessU() が 1 回呼び出されること。
     // [Pre-Assert手順] - CreateProcessU() から FALSE を返す。
     EXPECT_CALL(mock_cplat, CreateProcessU(_, _, _, _, _, _, _, _, _, _)).WillOnce(Return(FALSE));
+
     // [Pre-Assert確認_異常系] - GetLastError() が 1 回呼び出されること。
     // [Pre-Assert手順] - GetLastError() から ERROR_FILE_NOT_FOUND を返す。
     EXPECT_CALL(mock_windows, GetLastError(_, _, _)).WillOnce(Return(ERROR_FILE_NOT_FOUND));
+
     // [Pre-Assert確認_異常系] - cplat_free() が任意の回数呼び出されること。
     // [Pre-Assert手順] - cplat_free() から、製品 (prod) の処理へ委譲した後、最終エラーに ERROR_ACCESS_DENIED を設定して戻る。
     EXPECT_CALL(mock_cplat, cplat_free(_))
@@ -652,6 +705,7 @@ TEST(tcpServerWindowsTest, child_process_preserves_create_error_after_free)
                 delegate_real_cplat_free(pointer);
                 SetLastError(ERROR_ACCESS_DENIED);
             });
+
     // [Pre-Assert確認_異常系] - CloseHandle() が呼び出されないこと。
     EXPECT_CALL(mock_windows, CloseHandle(_, _, _, _)).Times(0);
 
@@ -676,12 +730,15 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
     testing::Mock::AllowLeak(&mock_windows);
     testing::Mock::AllowLeak(&mock_cplat);
     WSADATA wsa_data;
+
     // [状態] - Winsock を初期化する。
     // [状態確認] - WSAStartup() の戻り値が 0 であること。
     ASSERT_EQ(0, WSAStartup(MAKEWORD(2, 2), &wsa_data));
-    s_fork_client =
-        socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // [状態] - accept() が返すクライアントのソケットを作成する。
-    ASSERT_NE(INVALID_SOCKET, s_fork_client);      // [状態確認] - ソケットが INVALID_SOCKET 以外であること。
+
+    // [状態] - accept() が返すクライアントのソケットを作成する。
+    s_fork_client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ASSERT_NE(INVALID_SOCKET, s_fork_client); // [状態確認] - ソケットが INVALID_SOCKET 以外であること。
+
     // [状態] - 起動失敗後の接続回収と次の受け付けを判定する状態を初期化する。
     s_fork_accept_count = 0;
     s_fork_client_close_count = 0;
@@ -701,6 +758,7 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
             });
     ON_CALL(mock_windows, SetHandleInformation(_, _, _, _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
         .WillByDefault(Return(TRUE)); // [状態] - SetHandleInformation() から TRUE を返すように既定動作を設定する。
+
     // [状態] - accept() から 1 回目は s_fork_client を返し、2 回目は接続回収の結果を判定して終了コード 3 または 4 で終了するように既定動作を設定する。
     ON_CALL(mock_winsock, accept(_, _, _, _, _, _))
         .WillByDefault(
@@ -714,6 +772,7 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
                                               s_fork_process_close_count == 0;
                 exit((s_fork_client_close_count == 1 && process_failure_matches) ? 3 : 4);
             });
+
     // [状態] - closesocket() から、s_fork_client を閉じた回数を加算して製品 (prod) の処理へ委譲するように既定動作を設定する。
     ON_CALL(mock_winsock, closesocket(_, _, _, _))
         .WillByDefault(
@@ -733,9 +792,9 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
                 ++s_fork_create_process_called;
                 return FALSE;
             }); // [状態] - CreateProcessU() から、呼び出し回数を加算して FALSE を返すように既定動作を設定する。
-    ON_CALL(mock_windows, GetLastError(_, _, _))
-        .WillByDefault(Return(
-            ERROR_FILE_NOT_FOUND)); // [状態] - GetLastError() から ERROR_FILE_NOT_FOUND を返すように既定動作を設定する。
+
+    // [状態] - GetLastError() から ERROR_FILE_NOT_FOUND を返すように既定動作を設定する。
+    ON_CALL(mock_windows, GetLastError(_, _, _)).WillByDefault(Return(ERROR_FILE_NOT_FOUND));
     ON_CALL(mock_windows, CloseHandle(_, _, _, _))
         .WillByDefault(
             [](const char *, const int, const char *, HANDLE) -> BOOL
@@ -784,6 +843,7 @@ TEST(tcpServerWindowsTest, dispatch_internal_args_exits_when_child_socket_handle
     // [確認_異常系] - "12x" の子プロセスが終了コード 1 で終了し、標準エラー出力がハンドルの不正の診断を含むこと。
     EXPECT_EXIT(dispatch_internal_args(3, trailing_argv), ::testing::ExitedWithCode(1),
                 "--child のソケット ハンドルが不正です");
+
     // [確認_異常系] - 空文字列の子プロセスが終了コード 1 で終了し、標準エラー出力がハンドルの不正の診断を含むこと。
     EXPECT_EXIT(dispatch_internal_args(3, empty_argv), ::testing::ExitedWithCode(1),
                 "--child のソケット ハンドルが不正です");

@@ -49,6 +49,7 @@ class porter_test_tcp_relay
         cplat_ipv4_endpoint endpoint = {};
 
         endpoint.port = cplat_hton16(ports_[0]);
+
         if (cplat_ipv4_parse(front_address(path).c_str(), &endpoint.address) != CPLAT_OK ||
             cplat_socket_open(CPLAT_SOCKET_TCP, &listener, nullptr) != CPLAT_OK ||
             cplat_socket_set_reuse_address(listener, 1, nullptr) != CPLAT_OK ||
@@ -57,9 +58,11 @@ class porter_test_tcp_relay
         {
             return false;
         }
+
         target.stopping.store(0);
         target.hold_requested.store(0);
         target.worker = std::thread(&porter_test_tcp_relay::serve, this, path);
+
         return true;
     }
 
@@ -69,10 +72,12 @@ class porter_test_tcp_relay
         relay_path &target = paths_[path];
 
         target.stopping.store(1);
+
         if (target.worker.joinable())
         {
             target.worker.join();
         }
+
         close_socket(listeners_[path]);
     }
 
@@ -123,6 +128,7 @@ class porter_test_tcp_relay
     struct relay_path
     {
         std::thread worker;
+
         /* 構造体の詰め物の警告を避けるため、いずれも 8 バイトで持つ。 */
         std::atomic<int64_t> stopping{0};       /* 終了の要求 (1: あり)。 */
         std::atomic<int64_t> hold_requested{0}; /* 送信役から受信役への転送を止める要求 (1: あり)。 */
@@ -157,7 +163,9 @@ class porter_test_tcp_relay
             {
                 continue;
             }
+
             endpoint.port = cplat_hton16(ports_[1]);
+
             if (cplat_ipv4_parse(back_address(path).c_str(), &endpoint.address) == CPLAT_OK &&
                 cplat_socket_open(CPLAT_SOCKET_TCP, &back, nullptr) == CPLAT_OK &&
                 cplat_socket_connect(back, &endpoint, nullptr) == CPLAT_OK)
@@ -168,6 +176,7 @@ class porter_test_tcp_relay
                 forward_until_closed(target, front, back);
                 target.holding.store(0);
             }
+
             close_socket(front);
             close_socket(back);
         }
@@ -182,15 +191,18 @@ class porter_test_tcp_relay
         while (target.stopping.load() == 0)
         {
             unsigned char ready[2] = {0U, 0U};
+
             /* 止めている間は、送信役の側のソケット (先頭) を読まない。読まないデータは、送信役の送信を詰まらせる。 */
             const int first = target.hold_requested.load() != 0 ? 1 : 0;
 
             target.holding.store(first);
+
             if (cplat_socket_wait_readable_multi(&socks[first], static_cast<size_t>(2 - first),
                                                  cplat_timespan{0, 10000000}, &ready[first], nullptr) != CPLAT_OK)
             {
                 continue;
             }
+
             for (int from = first; from < 2; ++from)
             {
                 size_t received = 0U;
@@ -199,12 +211,14 @@ class porter_test_tcp_relay
                 {
                     continue;
                 }
+
                 if (cplat_socket_recv(socks[from], chunk.data(), chunk.size(), &received, nullptr) != CPLAT_OK ||
                     received == 0U ||
                     cplat_socket_send_all(socks[1 - from], chunk.data(), received, nullptr) != CPLAT_OK)
                 {
                     return;
                 }
+
                 if (from == 0)
                 {
                     target.forwarded.fetch_add(static_cast<int64_t>(received));

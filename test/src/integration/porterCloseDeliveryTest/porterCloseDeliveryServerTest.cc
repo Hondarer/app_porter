@@ -63,11 +63,13 @@ class porterCloseDeliveryServerTest : public porterCloseDeliveryFixture, public 
         {
             return false;
         }
+
         cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
         auto *peer = potr_internal_peer_find_by_id(ctx, id);
         const bool result = peer != nullptr && check(ctx, peer);
         cplat_local_lock_unlock(ctx->peers_mutex);
         potr_internal_handle_release(ctx);
+
         return result;
     }
 
@@ -75,14 +77,17 @@ class porterCloseDeliveryServerTest : public porterCloseDeliveryFixture, public 
     bool waitPeer(potr_peer_id id, const std::function<bool(potr_context *, potr_internal_peer_context *)> &check)
     {
         const auto started = Clock::now();
+
         do
         {
             if (inspectPeer(id, check))
             {
                 return true;
             }
+
             sleep_ms(1);
         } while (elapsed_since(started) < kSilenceMaxMs);
+
         return false;
     }
 
@@ -90,15 +95,19 @@ class porterCloseDeliveryServerTest : public porterCloseDeliveryFixture, public 
     bool confirmNewPeer(bool complete)
     {
         openStation(kServer, 4);
+
         if (HasFatalFailure() || !wait_for([] { return s_logs[kSender].connected == 4; }))
         {
             return false;
         }
+
         potr_peer_id id;
+
         {
             std::lock_guard<std::mutex> lock(s_mutex);
             id = s_logs[kSender].peer;
         }
+
         const uint32_t number = UINT32_MAX;
         if (id == peers[1] ||
             potr_service_send(handles.values[kSender], id, &number, sizeof(number), 0, nullptr) != POTR_OK ||
@@ -106,6 +115,7 @@ class porterCloseDeliveryServerTest : public porterCloseDeliveryFixture, public 
         {
             return false;
         }
+
         return waitPeer(id, [](potr_context *, auto *peer)
                         { return peer->delivery.is_notified != 0 && peer->delivery.confirmed_seq == 1U; }) &&
                inspectPeer(peers[1],
@@ -211,6 +221,7 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
                               : departure == Departure::kAuthFailure ? "authentication failures reached threshold"
                               : departure == Departure::kExhausted   ? "128-bit transmit counter exhausted"
                                                                      : "disconnecting slow peer=";
+
     // [状態] - 離脱の理由と、未達になった相手を記録する。
     ON_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .WillByDefault(
@@ -231,6 +242,7 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
     if (departure == Departure::kAuthFailure)
     {
         uses_certificate = 1;
+
         // [状態] - 指定した時点で、局 1 からの暗号化済みパケット 1 個だけ、認証タグの末尾を変えて送る。
         ON_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _))
             .WillByDefault(
@@ -250,15 +262,18 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
                     return send_datagram(watch, data, size, endpoint, sent, detail);
                 });
     }
+
     if (timed)
     {
         global.close_timeout = porter_test_time_setting_ms(300U); // [状態] - 閉じる期限を 300 ミリ秒とする。
     }
+
     // [状態] - 上限と新旧の相手の試験を除き、サーバーの監視期限を 1 秒とする。両端の window_size は 16 とする。
     if (!limit && !overlap)
     {
         global.udp_health_timeout = porter_test_time_setting_ms(static_cast<uint64_t>(kShortTimeoutMs));
     }
+
     global.window_size = 16U;
     receiver_global.window_size = 16U;
 
@@ -288,6 +303,7 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
     if (is_complete)
     {
         (void)waitReceived(1, 1); /* 届いたことは、下の全件の確認で確かめるため、戻り値は明示的に破棄する。 */
+
         if (GetParam().wait_before_close == 0)
         {
             sleep_ms(kConfirmedMs); // [手順] - 送ってすぐ閉じる条件では、最初の 10 件の確認を待つ。
@@ -299,12 +315,15 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
         departure == Departure::kSlow ||
         waitPeer(peers[1], [is_complete](potr_context *, auto *peer)
                  { return peer->send_window.next_seq == 11U && (peer->delivery.confirmed_seq == 11U) == is_complete; });
+
     // [手順] - 新旧の相手がいる場合は、局 4 への到着確認が局 1 の確認状態を変えないことを調べる。
     const bool distinct = !overlap || confirmNewPeer(is_complete);
+
     if (limit)
     {
         isolateStation(); // [手順] - 局 1 の再接続を防ぎ、認証の失敗か送出番号の使い切りを起こす。
     }
+
     const bool prepared = !limit || prepareLimit(departure);
     corrupt->store(departure == Departure::kAuthFailure);
     const int depart_ret = depart(departure); // [手順] - 局 1 を、param の理由でいなくならせる。
@@ -312,6 +331,7 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
     // [手順] - サーバーが、局 1 の切断を通知するまで待つ。
     const bool departed = wait_for([] { return s_logs[kSender].disconnected > 0; }, kSilenceMaxMs);
     isolateStation();
+
     // [手順] - 解放の処理が終わった時点で、局 1 の分だけが未達の原因かを調べる。
     const std::string peer_reason = " peer=" + std::to_string(peers[1]) + " reason=peer_gone ";
     const bool released =
@@ -329,19 +349,23 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
     const size_t departed_count = receivedBy(1, 1)[0].size();
     const uint32_t first_after = next_number;
     const int second_failures = sendNumbers(20); // [手順] - 残りの相手へ 20 件を送る。
+
     // [手順] - 到着を待つ場合は、閉じる前に局 2 と局 3 の全件を照合する。
     const bool before = GetParam().wait_before_close == 0 || (waitReceived(2, 3) && allReceived(2) == receivedBy(2, 3));
     bool acknowledged = !timed;
     bool last = true;
+
     if (timed)
     {
         // [手順] - 局 2 の確認が追い付くまで待つ。
         acknowledged = waitPeer(peers[2], [](potr_context *, auto *peer)
                                 { return peer->delivery.confirmed_seq == peer->send_window.next_seq; });
+
         // [手順] - 局 2 の確認を止め、最後の 1 件を残った全員に届ける。
         set_filter([](const Wire &wire) { return wire.station != 1 && (wire.station != 2 || !is_notice(wire)); });
         last = sendNumber() == POTR_OK && waitReceived(2, overlap ? 4 : 3);
     }
+
     // [手順] - 新しい局には、専用の 1 件と前の局の切断後の全件が届くまで待つ。
     auto expected = numbersFrom(first_after);
     expected.insert(expected.begin(), UINT32_MAX);
@@ -370,10 +394,13 @@ TEST_P(porterCloseDeliveryServerTest, departed_peer_is_undelivered_only_before_c
     EXPECT_TRUE(last);         // [確認_正常系 回数=PARAM] - 期限を過ぎる場合も最後の送信が成功し、全員に届くこと。
     EXPECT_TRUE(distinct);     // [確認_正常系 回数=PARAM] - 局 4 の確認で局 1 の判定が変わらないこと。
     EXPECT_TRUE(prepared);     // [確認_正常系 回数=PARAM] - 上限を使う場合は局 1 の設定に成功すること。
+
     // [確認_異常系 回数=PARAM] - 明示的に切断した場合を除き、指定の離脱理由が記録されること。
     EXPECT_TRUE(expected_cause);
+
     // [確認_正常系 回数=PARAM] - 期限超過を優先し、それ以外は離脱時の確認の有無で決まること。
     EXPECT_EQ(timed ? POTR_ERR_TIMEOUT : (is_complete ? POTR_OK : POTR_ERR_DISCONNECTED), closed.ret);
+
     // [確認_正常系 回数=PARAM] - 未達のときは、期限を過ぎた場合だけ局 2 の未確認分も残ること。
     EXPECT_EQ(!is_complete, closed.trace.find(timed ? "(unconfirmed=1 undelivered=1 result="
                                                     : "(unconfirmed=0 undelivered=1 result=") != std::string::npos);
@@ -384,6 +411,7 @@ namespace
 std::vector<DepartureParam> departures()
 {
     std::vector<DepartureParam> cases;
+
     for (const auto &item : std::vector<std::pair<std::string, Departure>>{{"expired", Departure::kExpired},
                                                                            {"finished", Departure::kFinished},
                                                                            {"disconnected", Departure::kDisconnected},
@@ -395,21 +423,26 @@ std::vector<DepartureParam> departures()
         const auto kind = item.second;
         const auto before = item.first + "_before_completion";
         const auto after = item.first + "_after_completion";
+
         if (kind != Departure::kOverlap && kind != Departure::kAuthFailure && kind != Departure::kExhausted)
         {
             cases.push_back({before, 0, 0, kind, 0});
+
             if (kind != Departure::kSlow)
             {
                 cases.push_back({after, 0, 0, kind, 1});
             }
         }
+
         cases.push_back({before + "_delivered", 1, 0, kind, 0});
         cases.push_back({before + "_timed_out", 1, 1, kind, 0});
+
         if (kind != Departure::kSlow)
         {
             cases.push_back({after + "_delivered", 1, 0, kind, 1});
         }
     }
+
     return cases;
 }
 } // namespace

@@ -54,6 +54,7 @@ void PrintTo(const rejection_parameter &parameter, std::ostream *stream)
     const rejection_case &rejection = parameter.rejection;
     *stream << "transport: " << parameter.transport << ", rejection: {identity: \"" << rejection.identity
             << "\", mode: " << rejection.mode << ", name: ";
+
     if (rejection.name == nullptr)
     {
         *stream << "nullptr";
@@ -62,6 +63,7 @@ void PrintTo(const rejection_parameter &parameter, std::ostream *stream)
     {
         *stream << '"' << rejection.name << '"';
     }
+
     *stream << ", use_crl: " << rejection.use_crl << ", reason: \"" << rejection.reason
             << "\"}, reject_client: " << parameter.reject_client;
 }
@@ -80,6 +82,7 @@ std::vector<rejection_parameter> rejection_parameters()
                                     {"client", 0, "PORTER.TEST", false, "name mismatch"},
                                     {"server", 0, "urn:porter", false, "name mismatch"}};
     std::vector<rejection_parameter> parameters;
+
     for (auto transport : {POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM, POTR_INTERNAL_AUTH_TRANSPORT_STREAM})
     {
         for (const auto &rejection : cases)
@@ -90,6 +93,7 @@ std::vector<rejection_parameter> rejection_parameters()
             }
         }
     }
+
     return parameters;
 }
 class potrAuthRejectionTest : public TestWithParam<rejection_parameter>
@@ -107,29 +111,37 @@ TEST_P(potrAuthRejectionTest, rejects_certificate_with_reason)
     const bool reject_client = parameter.reject_client;
     const char *client_identity = "client";
     const char *server_identity = rejection.identity;
+
     if (reject_client)
     {
         client_identity = rejection.identity;
         server_identity = "server";
     }
+
     auth_configuration client(client_identity, rejection.mode, "server");
     auth_configuration server(server_identity, rejection.mode, "client");
     potr_internal_auth_config *verifier = &client.config;
+
     if (reject_client)
     {
         verifier = &server.config;
     }
+
     const char *names[] = {rejection.name};
+
     if (rejection.name != nullptr)
     {
         verifier->peer_names = names;
         verifier->peer_name_count = 1;
     }
+
     std::string crl = data_path("crl.pem");
+
     if (rejection.use_crl)
     {
         verifier->crl_file = crl.c_str();
     }
+
     auth_pair pair;
     int open_ret = pair.open(client.config, server.config, transport); // [サブ手順参照 名前=auth_pair.open 回数=PARAM]
     ASSERT_EQ(POTR_OK, open_ret); // [状態確認] - pair.open() の戻り値が POTR_OK であること。
@@ -139,6 +151,7 @@ TEST_P(potrAuthRejectionTest, rejects_certificate_with_reason)
     pair.exchange(); // [サブ手順参照 名前=auth_pair.exchange 回数=PARAM]
     potr_internal_auth_state state = pair.report.client_state;
     potr_internal_auth_session *session = pair.client;
+
     if (reject_client)
     {
         state = pair.report.server_state;
@@ -148,8 +161,10 @@ TEST_P(potrAuthRejectionTest, rejects_certificate_with_reason)
     // Assert
     // [確認_異常系 回数=PARAM] - 認証の拒否時も pair.report.result が POTR_OK であること。
     EXPECT_EQ(POTR_OK, pair.report.result);
+
     // [確認_異常系 回数=PARAM] - 証明書を検証した側の状態が FAILED であること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_FAILED, state);
+
     // [確認_異常系 回数=PARAM] - 失敗理由が rejection.reason を含むこと。
     EXPECT_THAT(potr_internal_auth_session_failure_reason(session), HasSubstr(rejection.reason));
 }

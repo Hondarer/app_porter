@@ -26,8 +26,10 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     ctx.recv_payload_capacity = sizeof(plaintext);
     ctx.service.encrypt_enabled = 1;
     int actual[6] = {};
+
     // [状態] - DATA と制御パケットをそれぞれ 3 件用意する。
     potr_packet packets[6] = {};
+
     for (int i = 0; i < 6; ++i)
     {
         packets[i].flags = static_cast<uint16_t>(POTR_FLAG_ENCRYPTED | (i < 3 ? POTR_FLAG_DATA : POTR_FLAG_FIN));
@@ -49,22 +51,28 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     // Act
     for (int i = 0; i < 6; ++i)
     {
-        actual[i] = thread_recv_authenticate_packet(&ctx, &packets[i], header, "test",
-                                                    -1); // [手順] - 両形式のエラーを処理する。
+        // [手順] - 両形式のエラーを処理する。
+        actual[i] = thread_recv_authenticate_packet(&ctx, &packets[i], header, "test", -1);
     }
 
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual[0]); // [確認_異常系] - 認証失敗を通信エラーへ変換すること。
+
     // [確認_異常系] - メモリ不足を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual[1]);
+
     // [確認_異常系] - 内部失敗を受けた DATA パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual[2]);
+
     // [確認_異常系] - 認証失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_PROTOCOL であること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual[3]);
+
     // [確認_異常系] - メモリ不足を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual[4]);
+
     // [確認_異常系] - 内部失敗を受けた制御パケットへの thread_recv_authenticate_packet() の戻り値が POTR_ERR_UNKNOWN であること。
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual[5]);
+
     for (const auto &packet : packets)
     {
         EXPECT_EQ(ciphertext, packet.payload);              // [確認_異常系 回数=6] - 失敗した復号出力を公開しないこと。
@@ -83,6 +91,7 @@ TEST(threadRecvValidateTest, decrypts_with_receive_capacity)
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
     potr_packet packet = {};
     size_t actual_capacity = 0U;
+
     // [状態] - 受信容量が 32、送信用の領域の長さが 8 のサービスで、暗号化した DATA を 1 件用意する。
     ctx.recv_crypto_buf = plaintext;
     ctx.recv_payload_capacity = sizeof(plaintext);
@@ -126,6 +135,7 @@ TEST(threadRecvValidateTest, classifies_local_argument_capacity_and_range_errors
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
     ctx.recv_crypto_buf = plaintext;
     ctx.recv_payload_capacity = sizeof(plaintext);
+
     // [状態] - DATA と制御パケットに対して各エラーを試す。
     const int failures[] = {CPLAT_ERR_INVALID_ARGUMENT, CPLAT_ERR_BUFFER_TOO_SMALL, CPLAT_ERR_OUT_OF_RANGE};
     int actual[6] = {};
@@ -164,6 +174,7 @@ TEST(threadRecvValidateTest, rejects_malformed_payload_lengths_before_decryption
     // Arrange
     NiceMock<Mock_cplat> mock;
     potr_context ctx = {};
+
     // [状態] - 両形式のタグを 1 バイト不足させる。
     constexpr size_t kShortPayloadSize = POTR_CRYPTO_TAG_SIZE - 1U;
     uint8_t payload[kShortPayloadSize] = {};
@@ -181,8 +192,9 @@ TEST(threadRecvValidateTest, rejects_malformed_payload_lengths_before_decryption
 
     // Act
     int data_ret = thread_recv_authenticate_packet(&ctx, &data, header, "test", -1);
-    int control_ret =
-        thread_recv_authenticate_packet(&ctx, &control, header, "test", -1); // [手順] - 受信形式を検査する。
+
+    // [手順] - 受信形式を検査する。
+    int control_ret = thread_recv_authenticate_packet(&ctx, &control, header, "test", -1);
 
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, data_ret);    // [確認_異常系] - DATA の形式不正を通知すること。
@@ -203,6 +215,7 @@ TEST(threadRecvValidateTest, group_key_packet_is_noted_only_when_authentication_
     potr_packet packets[2] = {};
     ctx.recv_crypto_buf = plaintext;
     ctx.recv_payload_capacity = sizeof(plaintext);
+
     // [状態] - 証明書方式の multicast の受信者が、番号 3 の鍵で保護した DATA を 2 件受け取る条件を用意する。
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.auth = POTR_AUTH_CERT;

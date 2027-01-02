@@ -107,6 +107,7 @@ int64_t count_traces(const std::vector<TraceLine> &traces, int64_t level)
             count++;
         }
     }
+
     return count;
 }
 
@@ -119,24 +120,33 @@ void prepare_sockets(NiceMock<Mock_cplat> &mock_cplat, NiceMock<Mock_porter> &mo
     // [状態] - cplat_socket_open() から、ソケット 9 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(9)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_reuse_address() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_reuse_address(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_watch_attach() から、仮の登録を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(
             DoAll(SetArgPointee<1>(reinterpret_cast<cplat_socket_watch *>(&dummy_watch_token)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_set_multicast_ttl() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_multicast_ttl(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_multicast_interface(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_join_multicast_group() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_join_multicast_group(_, _, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_broadcast() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_broadcast(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - potr_internal_peer_table_init() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_peer_table_init(_)).WillByDefault(Return(POTR_OK));
     const auto resolve = [](const char *text, uint32_t *out)
@@ -144,10 +154,13 @@ void prepare_sockets(NiceMock<Mock_cplat> &mock_cplat, NiceMock<Mock_porter> &mo
         *out = (std::strncmp(text, "src", 3) == 0) ? kSourceAddress : kDestinationAddress;
         return POTR_OK;
     };
+
     // [状態] - api_paths_resolve_ipv4() から、"src" で始まるアドレスを kSourceAddress、ほかを kDestinationAddress として POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_resolve_ipv4(_, _)).WillByDefault(resolve);
+
     // [状態] - api_paths_parse_ipv4() から、api_paths_resolve_ipv4() と同じ結果を返すように既定動作を設定する。
     ON_CALL(mock_porter, api_paths_parse_ipv4(_, _)).WillByDefault(resolve);
+
     // [状態] - cplat_tracer_writef_at() から、診断出力を traces へ残して 0 を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
         .WillByDefault(
@@ -173,8 +186,10 @@ TEST_P(apiOpenPathsUdpMtuAddressTest, queries_local_address_of_each_path)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     std::vector<TraceLine> traces;
+
     // [サブ手順参照 名前=apiOpenPathsUdpMtuTest.PrepareSockets]
     prepare_sockets(mock_cplat, mock_porter, traces);
+
     // [状態] - 送信元が param.source、宛先が param.destination で、経路が 1 つの構成を用意する。
     potr_context ctx = {};
     ctx.service.dst_port = 5000U;
@@ -195,6 +210,7 @@ TEST_P(apiOpenPathsUdpMtuAddressTest, queries_local_address_of_each_path)
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 経路を開く関数の戻り値が POTR_OK であること。
     EXPECT_EQ(1, ctx.n_path);       // [確認_正常系] - 経路の数が 1 であること。
+
     // [確認_正常系] - 自局の上限が、1000 からヘッダーの 124 を引いた 876 であること。
     EXPECT_EQ(876U, potr_internal_payload_limit(&ctx));
 }
@@ -233,19 +249,23 @@ TEST_P(apiOpenPathsUdpMtuLimitTest, limit_is_minimum_of_paths_and_max_payload)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     std::vector<TraceLine> traces;
+
     // [サブ手順参照 名前=apiOpenPathsUdpMtuTest.PrepareSockets]
     prepare_sockets(mock_cplat, mock_porter, traces);
     potr_context ctx = {};
     ctx.service.dst_port = 5000U;
     ctx.service.auth = param.auth;
     ctx.global.max_payload = static_cast<uint16_t>(param.max_payload);
+
     for (size_t i = 0U; i < param.results.size(); i++)
     {
         std::memcpy(ctx.service.src_addr[i], "src", sizeof("src"));
         std::memcpy(ctx.service.dst_addr[i], "dst", sizeof("dst"));
     }
+
     // [状態] - param.results と同じ数の経路を持つ unicast の構成を用意する。
     size_t queried = 0U;
+
     // [状態] - cplat_net_local_ipv4_mtu() から、経路の順に param.results の結果と param.mtus の値を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_net_local_ipv4_mtu(_, _))
         .WillByDefault(
@@ -267,12 +287,16 @@ TEST_P(apiOpenPathsUdpMtuLimitTest, limit_is_minimum_of_paths_and_max_payload)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - api_open_paths_unicast() の戻り値が POTR_OK であること。
+
     // [確認_正常系] - MTU から求めた上限が param.expected_mtu_limit であること。
     EXPECT_EQ(param.expected_mtu_limit, cplat_atomic_load_u32(&ctx.mtu_payload_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
+
     // [確認_正常系] - 自局の上限が param.expected_payload_limit であること。
     EXPECT_EQ(param.expected_payload_limit, potr_internal_payload_limit(&ctx));
+
     // [確認_正常系] - MTU についての INFO の件数が param.expected_info であること。
     EXPECT_EQ(param.expected_info, count_traces(traces, CPLAT_TRACE_LEVEL_INFO));
+
     // [確認_正常系] - MTU についての WARNING の件数が param.expected_warning であること。
     EXPECT_EQ(param.expected_warning, count_traces(traces, CPLAT_TRACE_LEVEL_WARNING));
 }
@@ -312,9 +336,11 @@ TEST(apiOpenPathsUdpMtuTest, group_retry_lowers_limit_by_path_opened_later)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     std::vector<TraceLine> traces;
+
     // [サブ手順参照 名前=apiOpenPathsUdpMtuTest.PrepareSockets]
     prepare_sockets(mock_cplat, mock_porter, traces);
     const uint32_t local_address = cplat_hton32(0xC0000202U);
+
     // [状態] - cplat_net_local_ipv4_addresses() から、192.0.2.2 だけを返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
         .WillByDefault(
@@ -330,8 +356,10 @@ TEST(apiOpenPathsUdpMtuTest, group_retry_lowers_limit_by_path_opened_later)
     potr_internal_group_member self = {};
     self.member_id = 1U;
     self.path_present[1] = 1U;
+
     // [状態確認] - "192.0.2.2" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.2", &self.path_range[1]));
+
     // [状態] - MTU が 1500 の経路 0 だけを開いていて、経路 1 (192.0.2.2) は開けていないサービスを用意する。
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
@@ -363,6 +391,7 @@ TEST(apiOpenPathsUdpMtuTest, group_retry_lowers_limit_by_path_opened_later)
 
     // Assert
     EXPECT_EQ(1, bound_ret); // [確認_正常系] - api_group_retry_unbound_paths() の戻り値が 1 であること。
+
     // [確認_正常系] - 自局の上限が、1400 からヘッダーの 124 を引いた 1276 になること。
     EXPECT_EQ(1276U, potr_internal_payload_limit(&ctx));
 }

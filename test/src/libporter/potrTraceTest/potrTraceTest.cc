@@ -30,6 +30,7 @@ TEST(potrTraceTest, retries_after_failure_and_returns_the_same_handle)
         .Times(2)
         .WillOnce(Return(nullptr))
         .WillOnce(Return(expected_tracer));
+
     // [Pre-Assert確認_正常系] - cplat_tracer_set_name() が expected_tracer、"porter" と等しい文字列、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_set_name() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_set_name(expected_tracer, StrEq("porter"), 0))
@@ -38,8 +39,10 @@ TEST(potrTraceTest, retries_after_failure_and_returns_the_same_handle)
     // Act & Assert
     // [確認_異常系] - 生成失敗時の potr_tracer_get() の戻り値が nullptr であること。(生成失敗時に NULL を返すことの確認)
     EXPECT_EQ(nullptr, potr_tracer_get());
+
     // [確認_正常系] - 次の potr_tracer_get() の戻り値が expected_tracer と一致すること。(次の呼び出しで生成を再試行することの確認)
     EXPECT_EQ(expected_tracer, potr_tracer_get());
+
     // [確認_正常系] - 生成後の potr_tracer_get() の戻り値が expected_tracer と一致すること。(生成後は同じハンドルを返すことの確認)
     EXPECT_EQ(expected_tracer, potr_tracer_get());
 
@@ -79,6 +82,7 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
                 gate_cv.wait(lock, [&]() { return allow_create_to_finish; });
                 return expected_tracer;
             });
+
     // [Pre-Assert確認_正常系] - cplat_tracer_set_name() が expected_tracer、"porter" と等しい文字列、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_set_name() から、その時点で公開済みのポインターを published_during_set_name へ保存して CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_set_name(expected_tracer, StrEq("porter"), 0))
@@ -88,6 +92,7 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
                 published_during_set_name = potr_trace_test_get_published();
                 return CPLAT_OK;
             });
+
     // [Pre-Assert確認_正常系] - cplat_thread_yield() が caller_count - 1 回以上呼び出されること。
     // [Pre-Assert手順] - cplat_thread_yield() から、待機側の呼び出し回数を waiter_yield_count へ数えて戻る。
     EXPECT_CALL(mock_cplat, cplat_thread_yield())
@@ -104,6 +109,7 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
     callers.emplace_back(
         [&]() { results[0] = potr_tracer_get(); }); // [手順] - 1 つ目のスレッドで potr_tracer_get() を呼び出す。
     bool creator_entered = false;
+
     {
         std::unique_lock<std::mutex> lock(gate_mutex);
         creator_entered = gate_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return create_entered; });
@@ -119,6 +125,7 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
                     results[index] = potr_tracer_get();
                 }); // [手順] - 生成中に残りのスレッドで potr_tracer_get() を呼び出す。
         }
+
         std::unique_lock<std::mutex> lock(gate_mutex);
         all_waiters_yielded =
             gate_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return waiter_yield_count >= caller_count - 1U; });
@@ -141,8 +148,10 @@ TEST(potrTraceTest, concurrent_initial_calls_create_and_publish_once)
     EXPECT_TRUE(creator_entered);                     // [確認_異常系] - 生成開始を障壁で確認できること。
     EXPECT_TRUE(all_waiters_yielded);                 // [確認_正常系] - 生成完了前に全待機側が待機へ入ること。
     EXPECT_GE(waiter_yield_count, caller_count - 1U); // [確認_正常系] - 他の初回呼び出しが生成完了を待つこと。
+
     // [確認_正常系] - 識別名を設定するまで共有ポインターを公開しないこと。
     EXPECT_EQ(nullptr, published_during_set_name);
+
     for (cplat_tracer *actual_tracer : results)
     {
         // [確認_正常系 回数=5] - すべての呼び出しが公開済みの同一ハンドルを得ること。
@@ -186,9 +195,11 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
                 return static_cast<cplat_tracer *>(nullptr);
             })
         .WillOnce(Return(expected_tracer));
+
     // [Pre-Assert確認_正常系] - cplat_tracer_set_name() が expected_tracer、"porter" と等しい文字列、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_set_name() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_set_name(expected_tracer, StrEq("porter"), 0)).WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_正常系] - cplat_thread_yield() が 1 回以上呼び出されること。
     // [Pre-Assert手順] - cplat_thread_yield() から、待機側の呼び出し回数を waiter_yield_count へ数えて戻る。
     EXPECT_CALL(mock_cplat, cplat_thread_yield())
@@ -205,10 +216,12 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
     creator = std::thread(
         [&]() { creator_result = potr_tracer_get(); }); // [手順] - 生成を行うスレッドで potr_tracer_get() を呼び出す。
     bool creator_entered_ok = false;
+
     {
         std::unique_lock<std::mutex> lock(gate_mutex);
         creator_entered_ok = gate_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return create_entered; });
     }
+
     if (creator_entered_ok)
     {
         waiter = std::thread(
@@ -229,6 +242,7 @@ TEST(potrTraceTest, waiters_return_failure_and_a_later_call_retries)
     }
 
     creator.join();
+
     if (waiter.joinable())
     {
         waiter.join();
@@ -258,15 +272,15 @@ TEST(potrTraceTest, trace_write_continues_when_tracer_creation_fails)
     // [Pre-Assert確認_正常系] - cplat_tracer_create() が CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_create() から nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_create(CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED)).WillOnce(Return(nullptr));
+
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が nullptr、CPLAT_TRACE_LEVEL_ERROR、nullptr を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_writef_at() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(nullptr, CPLAT_TRACE_LEVEL_ERROR, nullptr, _))
         .WillOnce(Return(CPLAT_ERR_UNKNOWN));
 
     // Act
-    potr_internal_trace_socket_failure_at(
-        __FILE__, __LINE__, CPLAT_TRACE_LEVEL_ERROR, &detail,
-        "test failure"); // [手順] - トレーサーが生成できない状態で potr_internal_trace_socket_failure_at() を呼び出す。
+    // [手順] - トレーサーが生成できない状態で potr_internal_trace_socket_failure_at() を呼び出す。
+    potr_internal_trace_socket_failure_at(__FILE__, __LINE__, CPLAT_TRACE_LEVEL_ERROR, &detail, "test failure");
 
     // Assert
     // [確認_正常系] - トレーサーが NULL でも内部診断の呼び出しが処理を中断しないこと。
@@ -288,9 +302,11 @@ TEST(potrTraceTest, registers_shutdown_callback_once_after_successful_creation)
     // [Pre-Assert手順] - cplat_tracer_create() から expected_tracer を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_create(CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED))
         .WillOnce(Return(expected_tracer));
+
     // [Pre-Assert確認_正常系] - cplat_tracer_set_name() が expected_tracer、"porter" と等しい文字列、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_set_name() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_set_name(expected_tracer, StrEq("porter"), 0)).WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_正常系] - cplat_shutdown_register() が nullptr 以外、nullptr を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - 登録されたコールバックを registered_callback へ保存し、CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_shutdown_register(NotNull(), nullptr))
@@ -303,6 +319,7 @@ TEST(potrTraceTest, registers_shutdown_callback_once_after_successful_creation)
     // Assert
     // [確認_正常系] - 初回の potr_tracer_get() の戻り値が expected_tracer と一致すること。
     EXPECT_EQ(expected_tracer, actual_first);
+
     // [確認_正常系] - 2 回目の potr_tracer_get() の戻り値が expected_tracer と一致すること。(2 回目の取得では登録を繰り返さないことの確認)
     EXPECT_EQ(expected_tracer, actual_second);
     EXPECT_NE(nullptr, registered_callback); // [確認_正常系] - registered_callback が nullptr 以外であること。
@@ -319,14 +336,16 @@ TEST(potrTraceTest, returns_null_without_recreation_after_shutdown_callback)
     cplat_shutdown_fn registered_callback = nullptr;
     const cplat_shutdown_event event = {CPLAT_SHUTDOWN_REASON_NORMAL_EXIT, CPLAT_SHUTDOWN_CODE_KIND_NONE, 0};
     potr_trace_test_reset_state(); // [状態] - porter のトレーサーを未生成の状態にする。
-    ON_CALL(mock_cplat, cplat_tracer_set_name(_, _, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_tracer_set_name() は CPLAT_OK を返す。
+
+    // [状態] - cplat_tracer_set_name() は CPLAT_OK を返す。
+    ON_CALL(mock_cplat, cplat_tracer_set_name(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_tracer_create() が CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED を指定して 1 回呼び出されること。(終了コールバックの後に再生成しないことの確認)
     // [Pre-Assert手順] - cplat_tracer_create() から expected_tracer を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_create(CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED))
         .WillOnce(Return(expected_tracer));
+
     // [Pre-Assert確認_正常系] - cplat_shutdown_register() が nullptr 以外、nullptr を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - 登録されたコールバックを registered_callback へ保存し、CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_shutdown_register(NotNull(), nullptr))
@@ -335,19 +354,24 @@ TEST(potrTraceTest, returns_null_without_recreation_after_shutdown_callback)
     // Act
     cplat_tracer *actual_before = potr_tracer_get(); // [手順] - potr_tracer_get() でトレーサーを生成する。
     ASSERT_NE(nullptr, registered_callback);         // [確認_正常系] - registered_callback が nullptr 以外であること。
-    registered_callback(&event,
-                        nullptr); // [手順] - cplat の終了処理として、registered_callback を通常の終了のイベントで呼ぶ。
+
+    // [手順] - cplat の終了処理として、registered_callback を通常の終了のイベントで呼ぶ。
+    registered_callback(&event, nullptr);
     cplat_tracer *actual_public = potr_tracer_get(); // [手順] - 終了コールバックの後に potr_tracer_get() を呼ぶ。
-    cplat_tracer *actual_internal =
-        potr_internal_trace_get(); // [手順] - 終了コールバックの後に potr_internal_trace_get() を呼ぶ。
+
+    // [手順] - 終了コールバックの後に potr_internal_trace_get() を呼ぶ。
+    cplat_tracer *actual_internal = potr_internal_trace_get();
 
     // Assert
     // [確認_正常系] - 終了コールバックの前の potr_tracer_get() の戻り値が expected_tracer と一致すること。
     EXPECT_EQ(expected_tracer, actual_before);
+
     // [確認_正常系] - 終了コールバックの後の potr_tracer_get() の戻り値が nullptr であること。
     EXPECT_EQ(nullptr, actual_public);
+
     // [確認_正常系] - 終了コールバックの後の potr_internal_trace_get() の戻り値が nullptr であること。
     EXPECT_EQ(nullptr, actual_internal);
+
     // [確認_正常系] - potr_trace_test_get_published() の戻り値が nullptr であること。(共有ハンドルを取り下げたことの確認)
     EXPECT_EQ(nullptr, potr_trace_test_get_published());
 
@@ -363,20 +387,23 @@ TEST(potrTraceTest, trace_write_after_shutdown_callback_passes_null_handle)
     cplat_shutdown_fn registered_callback = nullptr;
     const cplat_shutdown_event event = {CPLAT_SHUTDOWN_REASON_NORMAL_EXIT, CPLAT_SHUTDOWN_CODE_KIND_NONE, 0};
     potr_trace_test_reset_state(); // [状態] - porter のトレーサーを未生成の状態にする。
-    ON_CALL(mock_cplat, cplat_tracer_create(_))
-        .WillByDefault(Return(expected_tracer)); // [状態] - cplat_tracer_create() は expected_tracer を返す。
-    ON_CALL(mock_cplat, cplat_tracer_set_name(_, _, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_tracer_set_name() は CPLAT_OK を返す。
+
+    // [状態] - cplat_tracer_create() は expected_tracer を返す。
+    ON_CALL(mock_cplat, cplat_tracer_create(_)).WillByDefault(Return(expected_tracer));
+
+    // [状態] - cplat_tracer_set_name() は CPLAT_OK を返す。
+    ON_CALL(mock_cplat, cplat_tracer_set_name(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_shutdown_register() は登録されたコールバックを registered_callback へ保存し、CPLAT_OK を返す。
     ON_CALL(mock_cplat, cplat_shutdown_register(_, _))
-        .WillByDefault(DoAll(
-            SaveArg<0>(&registered_callback),
-            Return(
-                CPLAT_OK))); // [状態] - cplat_shutdown_register() は登録されたコールバックを registered_callback へ保存し、CPLAT_OK を返す。
+        .WillByDefault(DoAll(SaveArg<0>(&registered_callback), Return(CPLAT_OK)));
+
     // [状態確認] - potr_tracer_get() の戻り値が expected_tracer と一致すること。
     ASSERT_EQ(expected_tracer, potr_tracer_get());
     ASSERT_NE(nullptr, registered_callback); // [状態確認] - registered_callback が nullptr 以外であること。
-    registered_callback(&event,
-                        nullptr); // [状態] - cplat の終了処理として、registered_callback を通常の終了のイベントで呼ぶ。
+
+    // [状態] - cplat の終了処理として、registered_callback を通常の終了のイベントで呼ぶ。
+    registered_callback(&event, nullptr);
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が nullptr、CPLAT_TRACE_LEVEL_ERROR、nullptr を指定して 1 回呼び出されること。(終了処理の後は解放されたトレーサーを渡さないことの確認)
@@ -385,11 +412,12 @@ TEST(potrTraceTest, trace_write_after_shutdown_callback_passes_null_handle)
         .WillOnce(Return(CPLAT_OK));
 
     // Act
-    POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "after shutdown: value=%d",
-               1); // [手順] - 終了コールバックの後に POTR_TRACE で出力する。
+    // [手順] - 終了コールバックの後に POTR_TRACE で出力する。
+    POTR_TRACE(CPLAT_TRACE_LEVEL_ERROR, "after shutdown: value=%d", 1);
 
     // Assert
-    SUCCEED(); // [確認_正常系] - SUCCEED() に到達すること。(終了コールバックの後の POTR_TRACE が異常終了しないことの確認)
+    // [確認_正常系] - SUCCEED() に到達すること。(終了コールバックの後の POTR_TRACE が異常終了しないことの確認)
+    SUCCEED();
 
     // Cleanup
     potr_trace_test_reset_state();
@@ -402,8 +430,9 @@ TEST(potrTraceTest, disposes_tracer_and_retries_when_shutdown_registration_fails
     cplat_tracer *const failed_tracer = reinterpret_cast<cplat_tracer *>(1);
     cplat_tracer *const expected_tracer = reinterpret_cast<cplat_tracer *>(2);
     potr_trace_test_reset_state(); // [状態] - porter のトレーサーを未生成の状態にする。
-    ON_CALL(mock_cplat, cplat_tracer_set_name(_, _, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_tracer_set_name() は CPLAT_OK を返す。
+
+    // [状態] - cplat_tracer_set_name() は CPLAT_OK を返す。
+    ON_CALL(mock_cplat, cplat_tracer_set_name(_, _, _)).WillByDefault(Return(CPLAT_OK));
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_tracer_create() が CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED を指定して 2 回呼び出されること。(次の呼び出しで再試行することの確認)
@@ -411,18 +440,20 @@ TEST(potrTraceTest, disposes_tracer_and_retries_when_shutdown_registration_fails
     EXPECT_CALL(mock_cplat, cplat_tracer_create(CPLAT_TRACER_CONCURRENCY_TRACER_MANAGED))
         .WillOnce(Return(failed_tracer))
         .WillOnce(Return(expected_tracer));
+
     // [Pre-Assert確認_正常系] - cplat_shutdown_register() が nullptr 以外、nullptr を指定して 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_shutdown_register() から 1 回目は CPLAT_ERR_OUT_OF_MEMORY、2 回目は CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_shutdown_register(NotNull(), nullptr))
         .WillOnce(Return(CPLAT_ERR_OUT_OF_MEMORY))
         .WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_異常系] - cplat_tracer_dispose() が指す先が failed_tracer であるポインターを指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_tracer_dispose() で *handle を nullptr にする。
     EXPECT_CALL(mock_cplat, cplat_tracer_dispose(Pointee(failed_tracer)))
         .WillOnce([](cplat_tracer **handle) { *handle = nullptr; });
-    EXPECT_CALL(mock_cplat, cplat_tracer_dispose(Pointee(expected_tracer)))
-        .Times(
-            0); // [Pre-Assert確認_正常系] - 指す先が expected_tracer であるポインターを指定した cplat_tracer_dispose() の呼び出しがないこと。
+
+    // [Pre-Assert確認_正常系] - 指す先が expected_tracer であるポインターを指定した cplat_tracer_dispose() の呼び出しがないこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_dispose(Pointee(expected_tracer))).Times(0);
 
     // Act
     cplat_tracer *actual_failed = potr_tracer_get(); // [手順] - 登録が失敗する状態で potr_tracer_get() を呼ぶ。
@@ -432,8 +463,10 @@ TEST(potrTraceTest, disposes_tracer_and_retries_when_shutdown_registration_fails
     // Assert
     // [確認_異常系] - 登録が失敗した potr_tracer_get() の戻り値が nullptr であること。
     EXPECT_EQ(nullptr, actual_failed);
+
     // [確認_異常系] - actual_published が nullptr であること。(解放したトレーサーを公開しないことの確認)
     EXPECT_EQ(nullptr, actual_published);
+
     // [確認_正常系] - 次の potr_tracer_get() の戻り値が expected_tracer と一致すること。
     EXPECT_EQ(expected_tracer, actual_retried);
 

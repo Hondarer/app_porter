@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_close_remaining, potr_context *ctx, int *has_d
                cplat_timespan *remaining_out)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_close_remaining(ctx, has_deadline_out, remaining_out);
     }
+
     return mock_ret;
 }

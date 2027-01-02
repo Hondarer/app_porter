@@ -28,6 +28,7 @@ int tcpserver_test_find_available_worker(void)
     DeleteCriticalSection(&worker.state_lock);
     (void)CloseHandle(events[0]);
     (void)CloseHandle(worker.ack_event);
+
     return worker_id;
 }
 
@@ -57,6 +58,7 @@ int tcpserver_test_worker_monitor_ack(const char *pipe_name)
     }
 
     connection.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+
     if (!ConnectNamedPipe(worker.pipe, &connection) && GetLastError() != ERROR_PIPE_CONNECTED)
     {
         (void)CloseHandle(connection.hEvent);
@@ -64,6 +66,7 @@ int tcpserver_test_worker_monitor_ack(const char *pipe_name)
         (void)CloseHandle(worker.pipe);
         return 0;
     }
+
     (void)CloseHandle(connection.hEvent);
 
     if (!WriteFile(client, &reply, sizeof(reply), &written, NULL) || written != sizeof(reply))
@@ -90,6 +93,7 @@ int tcpserver_test_worker_monitor_ack(const char *pipe_name)
     (void)CloseHandle(events[0]);
     (void)CloseHandle(worker.ack_event);
     (void)CloseHandle(worker.pipe);
+
     return 1;
 }
 

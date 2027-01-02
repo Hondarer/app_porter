@@ -39,16 +39,19 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
     ctx.recv_payload_capacity = 128;
     ctx.n_path = 2;
     ctx.recv_buf = received;
+
     // [状態確認] - グループ状態のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
     slot.ctx = &ctx;
     slot.dest_addr = ctx.dest_addr;
     potr_internal_packet_session_hdr identity = {};
     potr_packet ping = {};
+
     // [状態確認] - DATA の次の通番を持つ PING を作成できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 1, 256U, health, sizeof(health)));
     potr_packet reject = {};
     uint8_t reject_payload[POTR_REJECT_PAYLOAD_SIZE] = {};
+
     // [状態確認] - 通番 5 を再送できないことを伝える REJECT を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_reject(&reject, &identity, 5, reject_payload, &identity));
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
@@ -69,11 +72,13 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
                 return CPLAT_OK;
             }); // [状態] - 各送出の実時刻を進める。
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - 共有の送信セッションで通番 1 までを使用済みにする。
     ctx.tx_session.next_counter_hi = 0U;
     ctx.tx_session.next_counter_lo = 2U;
     monotonic += 400; // DATA の送出後から時計を再開する。
     seconds += 2;
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 各経路への送出に対応して暗号化を 8 回呼ぶこと。
     // [Pre-Assert手順] - nonce を収集し暗号化へ委譲する。
@@ -88,6 +93,7 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
                 nonces.insert(saved);
                 return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
             });
+
     // [Pre-Assert確認_正常系] - PING 4 回、REJECT 4 回の計 8 回送出すること。
     // [Pre-Assert手順] - ワイヤーを保存して送信成功を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
@@ -99,23 +105,28 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
                 emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             });
+
     // Act
     // [手順] - PING 2 回、同じ REJECT 2 回をそれぞれ 2 経路へ送出する。
     test_slot_send_packet(&slot, &ping);
     test_slot_send_packet(&slot, &ping);
     test_slot_send_packet(&slot, &reject);
     test_slot_send_packet(&slot, &reject);
+
     // Assert
     EXPECT_EQ(8U, nonces.size());  // [確認_正常系] - すべての nonce が異なること。
     ASSERT_EQ(8U, emitted.size()); // [確認_正常系] - 全経路への送出を捕捉できること。
     const std::array<int64_t, 8> expected_elapsed_nsec = {500, 600, 700, 800, 1000, 1100, 1300, 1400};
+
     for (size_t i = 0; i < emitted.size(); i++)
     {
         potr_packet packet = {};
+
         // [確認_正常系 回数=8] - 各送出ワイヤーが解析可能であること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         EXPECT_EQ(2U + i, packet.tx_counter); // [確認_正常系 回数=8] - 経路複製と繰り返しでも採番すること。
         EXPECT_EQ(12 + static_cast<int64_t>(i), packet.tx_tv_sec); // [確認_正常系 回数=8] - 実時刻を取得し直すこと。
+
         // [確認_正常系 回数=8] - packet.time_state が POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID と一致すること。
         EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, packet.time_state);
         EXPECT_EQ(0, packet.elapsed_sec); // [確認_正常系 回数=8] - packet.elapsed_sec が 0 であること。
@@ -123,9 +134,11 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
         const uint32_t expected_seq_num = (i < 4) ? 1U : 0U;
         const uint32_t expected_ack_num = (i < 4) ? 256U : 5U;
         EXPECT_EQ(expected_seq_num, packet.seq_num); // [確認_正常系 回数=8] - PING の next_seq を保持すること。
+
         // [確認_正常系 回数=8] - PING の window_size と、REJECT の通番を保持すること。
         EXPECT_EQ(expected_ack_num, packet.ack_num);
     }
+
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }
@@ -155,30 +168,37 @@ TEST(threadRecvWindowEmissionTest, selected_reject_and_all_control_paths)
     ctx.recv_buf = received;
     slot.ctx = &ctx;
     slot.dest_addr = ctx.dest_addr;
+
     // [状態確認] - グループ状態のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
+
+    // [状態] - cplat_monotonic_time_now() から、出力に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            }); // [状態] - cplat_monotonic_time_now() から、出力に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
     ctx.started_at = cplat_monotonic_time{1, 0};
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - 共有の送信セッションで通番 0 までを使用済みにする。
     ctx.tx_session.next_counter_hi = 0U;
     ctx.tx_session.next_counter_lo = 1U;
     potr_packet ping = {};
     potr_packet fin = {};
     potr_internal_packet_session_hdr identity = {};
+
     // [状態確認] - PING を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_ping(&ping, &identity, 0, 256U, nullptr, 0));
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin(&fin, &identity, 0U)); // [状態確認] - FIN を構築できること。
     potr_packet reject = {};
     uint8_t reject_payload[POTR_REJECT_PAYLOAD_SIZE] = {};
+
     // [状態確認] - REJECT を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_reject(&reject, &identity, 99, reject_payload, &identity));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - REJECT 1 経路、PING と FIN 各 2 経路の計 5 回送ること。
     // [Pre-Assert手順] - 種別ごとの送出経路を記録する。
@@ -203,18 +223,23 @@ TEST(threadRecvWindowEmissionTest, selected_reject_and_all_control_paths)
                 }
                 return POTR_OK;
             });
+
     // Act
     // [手順] - REJECT と、全経路対象の PING・FIN を送る。
     test_slot_send_packet(&slot, &reject);
     test_slot_send_packet(&slot, &ping);
     test_slot_send_packet(&slot, &fin);
+
     // Assert
     // [確認_正常系] - REJECT は最優先グループだけに送ること。
     EXPECT_EQ((std::vector<cplat_socket>{7}), reject_paths);
+
     // [確認_正常系] - PING と FIN は待機グループにも送ること。
     EXPECT_EQ((std::vector<cplat_socket>{7, 8, 7, 8}), control_paths);
+
     // [確認_正常系] - 共有の送信セッションの次の通番から順に採番すること。
     EXPECT_EQ((std::vector<uint64_t>{1, 2, 3, 4, 5}), counters);
+
     // Cleanup
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }

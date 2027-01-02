@@ -26,6 +26,7 @@ inline ::testing::AssertionResult waitForChildOutput(AsyncProcessHandle &handle,
     {
         return ::testing::AssertionSuccess();
     }
+
     return ::testing::AssertionFailure() << "子プロセスの出力に \"" << pattern << "\" が現れませんでした (期限 "
                                          << timeout_ms << " ms)\n"
                                          << "--- 標準出力 ---\n"
@@ -56,6 +57,7 @@ inline std::string restOfLine(const std::string &text, const std::string &marker
     {
         return text.substr(begin);
     }
+
     return text.substr(begin, end - begin);
 }
 

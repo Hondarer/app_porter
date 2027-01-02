@@ -375,6 +375,7 @@ TEST_F(unicastRawGroupBlockTest, blocked_peer_is_disconnected_and_its_packets_ar
     const std::vector<uint8_t> ping = buildPskPacket(s.encrypt_key, kServiceId, 1000, 0, 41U, 2U, 0U, POTR_FLAG_PING,
                                                      2U, 1U, 0U, 3U, path_states, sizeof(path_states));
     b.sendTo("127.0.11.1", port, ping.data(), ping.size());
+
     // [手順] - 届けたパケットを、メンバー 1 の受信スレッドが処理し終えるまで待つ。
     // [状態確認] - progress.waitProcessed() の戻り値が true であること。
     ASSERT_TRUE(progress.waitProcessed(4));
@@ -890,6 +891,7 @@ TEST_F(unicastRawGroupBlockTest, blocked_station_is_learned_from_its_session_on_
 
     // [手順] - 再起動した後のセッションの DATA を、経路 1 から届ける。
     sendData(second, "127.0.12.1", 52U, 0U, "restarted");
+
     // [手順] - 届けたパケットを、メンバー 1 の受信スレッドが処理し終えるまで待つ。
     // [状態確認] - progress.waitProcessed() の戻り値が true であること。
     ASSERT_TRUE(progress.waitProcessed(3));
@@ -962,6 +964,7 @@ TEST_F(unicastRawGroupBlockTest, records_of_one_station_are_merged_when_recogniz
 
     // [手順] - 同じセッションの DATA を経路 1 から届け、同じ端局だと分からせる。
     sendData(second, "127.0.12.1", 1U, "recognized");
+
     // [手順] - 届けたパケットを、メンバー 1 の受信スレッドが処理し終えるまで待つ。
     // [状態確認] - progress.waitProcessed() の戻り値が true であること。
     ASSERT_TRUE(progress.waitProcessed(2));
@@ -1219,6 +1222,7 @@ TEST_F(unicastRawGroupBlockTest, handshake_from_blocked_peer_is_recorded_and_not
     const int block_ret = potr_service_block(hb, &first, POTR_BLOCK_ALL_PATHS);
     a.sendTo("127.0.12.1", port, hello.data(), hello.size());
     a.sendTo("127.0.12.1", port, hello.data(), hello.size());
+
     // [手順] - 届けたパケットを、メンバー 2 の受信スレッドが処理し終えるまで待つ。
     // [状態確認] - progress.waitProcessed() の戻り値が true であること。
     ASSERT_TRUE(progress.waitProcessed(2));

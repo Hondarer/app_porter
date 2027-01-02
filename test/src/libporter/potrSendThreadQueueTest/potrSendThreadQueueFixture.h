@@ -94,11 +94,13 @@ class potrSendThreadQueueFixture : public testing::Test
         delegate_real_cplat_local_lock_create(&ctx_.send_window_mutex);
         delegate_real_cplat_local_lock_create(&ctx_.peers_mutex);
         delegate_real_cplat_local_lock_create(&ctx_.callback_mutex);
+
         // [状態確認] - potr_internal_send_queue_init() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&ctx_.send_queue, kDepth, kMaxPayload));
         use_type(POTR_TYPE_UNICAST_BIDIR); // [状態] - 通信種別は、テストが変えない限り unicast_bidir とする。
         use_window(8U);                    // [状態] - 送信ウィンドウの大きさは、テストが変えない限り 8 とする。
         prepare_clock();                   // [状態] - 条件変数の待ちで、仮の時刻を進める。
+
         // [状態] - UDP の送出を成功させ、渡したパケットを残す。DATA は、渡した時点で相手に届いたものとする。
         prepare_sends();
     }
@@ -109,14 +111,17 @@ class potrSendThreadQueueFixture : public testing::Test
         potr_internal_send_limiter_dispose(&ctx_.send_limiter);
         potr_internal_send_queue_dispose(&ctx_.send_queue);
         potr_internal_window_dispose(&ctx_.send_window);
+
         for (potr_internal_peer_context &peer : peers_)
         {
             potr_internal_window_dispose(&peer.send_window);
+
             if (peer.send_window_mutex != nullptr)
             {
                 delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
             }
         }
+
         for (int i = 0; i < kMaxTcpPaths; i++)
         {
             if (ctx_.tcp_send_mutex[i] != nullptr)
@@ -125,6 +130,7 @@ class potrSendThreadQueueFixture : public testing::Test
                 delegate_real_cplat_local_lock_dispose(ctx_.tcp_send_mutex[i]);
             }
         }
+
         delegate_real_cplat_local_lock_dispose(ctx_.callback_mutex);
         delegate_real_cplat_local_lock_dispose(ctx_.peers_mutex);
         delegate_real_cplat_local_lock_dispose(ctx_.send_window_mutex);
@@ -144,6 +150,7 @@ class potrSendThreadQueueFixture : public testing::Test
             potr_internal_tx_session_init(&peers_[i].tx_session);
             delegate_real_cplat_local_lock_create(&peers_[i].send_window_mutex);
         }
+
         for (int i = 0; type == POTR_TYPE_TCP && i < kMaxTcpPaths; i++)
         {
             ctx_.tcp_conn_fd[i] = kTcpFd + i;
@@ -151,6 +158,7 @@ class potrSendThreadQueueFixture : public testing::Test
             delegate_real_cplat_local_lock_create(&ctx_.tcp_send_mutex[i]);
             delegate_real_cplat_local_lock_create(&ctx_.tcp_lifecycle_mutex[i]);
         }
+
         cplat_atomic_store_i32(&ctx_.tcp_active_paths, (type == POTR_TYPE_TCP) ? kMaxTcpPaths : 0,
                                CPLAT_MEMORY_ORDER_RELAXED);
         use_window(8U);
@@ -178,6 +186,7 @@ class potrSendThreadQueueFixture : public testing::Test
     {
         potr_internal_window_dispose(&ctx_.send_window);
         EXPECT_EQ(POTR_OK, potr_internal_window_send_init(&ctx_.send_window, 0U, window_size, kMaxPayload, 1));
+
         for (potr_internal_peer_context &peer : peers_)
         {
             if (peer.active != 0)
@@ -245,6 +254,7 @@ class potrSendThreadQueueFixture : public testing::Test
     void runSendThread()
     {
         cplat_thread_fn entry = nullptr;
+
         // [状態] - cplat_thread_create() から、登録された関数を控え、スレッドを作成せずに CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat_, cplat_thread_create(_, _, _))
             .WillByDefault(
@@ -254,9 +264,11 @@ class potrSendThreadQueueFixture : public testing::Test
                     *thread = reinterpret_cast<cplat_thread *>(&thread_token_);
                     return CPLAT_OK;
                 });
+
         // [手順] - potr_internal_send_thread_start() を呼び出し、登録された関数を、このスレッドで実行する。
         // [状態確認] - potr_internal_send_thread_start() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_thread_start(&ctx_));
+
         // [状態確認] - entry が nullptr でないこと。(送信スレッドの関数が登録されたことの確認)
         ASSERT_NE(nullptr, entry);
         entry(&ctx_);
@@ -272,6 +284,7 @@ class potrSendThreadQueueFixture : public testing::Test
         {
             times.push_back(packet.at_ns / 1000);
         }
+
         return times;
     }
 
@@ -284,6 +297,7 @@ class potrSendThreadQueueFixture : public testing::Test
         {
             sizes.push_back(packet.size);
         }
+
         return sizes;
     }
 
@@ -299,6 +313,7 @@ class potrSendThreadQueueFixture : public testing::Test
                 seqs.push_back(packet.seq);
             }
         }
+
         return seqs;
     }
 
@@ -401,6 +416,7 @@ class potrSendThreadQueueFixture : public testing::Test
                     *sent = size;
                     return POTR_OK;
                 });
+
         /* 一括の送信では、すべてを渡した後にまとめて記録するため、通番で照合する。 */
         ON_CALL(mock_porter_, potr_internal_trace_point_record_send(testing::_, testing::_, testing::_, testing::_,
                                                                     testing::_, testing::_, testing::_, testing::_))
@@ -475,6 +491,7 @@ class potrSendThreadQueueFixture : public testing::Test
                 delivery = &peer.delivery;
             }
         }
+
         if (static_cast<int32_t>(seq + 1U - delivery->confirmed_seq) > 0)
         {
             delivery->confirmed_seq = seq + 1U;
@@ -490,6 +507,7 @@ class potrSendThreadQueueFixture : public testing::Test
                 return peer.peer_id;
             }
         }
+
         return POTR_PEER_NA;
     }
 

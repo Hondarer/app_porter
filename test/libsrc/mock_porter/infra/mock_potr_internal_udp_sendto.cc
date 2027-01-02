@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_udp_sendto, potr_context *ctx, int path_idx, c
                const cplat_ipv4_endpoint *endpoint, cplat_error *detail_out)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_udp_sendto(ctx, path_idx, buf, size, endpoint, detail_out);
     }
+
     return mock_ret;
 }

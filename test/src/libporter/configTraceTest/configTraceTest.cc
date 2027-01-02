@@ -76,6 +76,7 @@ class TempJsoncFile
             {
                 std::fwrite(content.data(), 1U, content.size(), fp);
             }
+
             std::fclose(fp);
         }
     }
@@ -98,6 +99,7 @@ int validate_text(const std::string &tag, const std::string &content, std::vecto
     TempJsoncFile f(tag, content);
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter_init(&reporter, f.path(), on_issue_rec, &issues, 0);
+
     return potr_internal_trace_config_validate(f.path(), &reporter);
 }
 
@@ -165,6 +167,7 @@ TEST_F(ConfigTraceDerivePath, JsonExtension_ReplacedWithTraceJsonc)
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - potr_internal_trace_config_derive_path() の戻り値が POTR_OK であること。
     ASSERT_NE(nullptr, trace_path); // [確認_正常系] - trace_path が nullptr 以外であること。
+
     // [確認_正常系] - trace_path が "porter-services.trace.jsonc" であること。
     EXPECT_STREQ("porter-services.trace.jsonc", trace_path);
 
@@ -187,6 +190,7 @@ TEST_F(ConfigTraceDerivePath, JsoncExtension_ReplacedWithTraceJsonc)
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - potr_internal_trace_config_derive_path() の戻り値が POTR_OK であること。
     ASSERT_NE(nullptr, trace_path); // [確認_正常系] - trace_path が nullptr 以外であること。
+
     // [確認_正常系] - trace_path が "porter-services.trace.jsonc" であること。
     EXPECT_STREQ("porter-services.trace.jsonc", trace_path);
 
@@ -209,6 +213,7 @@ TEST_F(ConfigTraceDerivePath, JsonExtensionUpperCase_ReplacedCaseInsensitive)
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - potr_internal_trace_config_derive_path() の戻り値が POTR_OK であること。
     ASSERT_NE(nullptr, trace_path); // [確認_正常系] - trace_path が nullptr 以外であること。
+
     // [確認_正常系] - trace_path が "porter-services.trace.jsonc" であること。
     EXPECT_STREQ("porter-services.trace.jsonc", trace_path);
 
@@ -273,6 +278,7 @@ TEST_F(ConfigTraceDerivePath, OtherExtension_AppendsTraceJsonc)
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - potr_internal_trace_config_derive_path() の戻り値が POTR_OK であること。
     ASSERT_NE(nullptr, trace_path); // [確認_正常系] - trace_path が nullptr 以外であること。
+
     // [確認_正常系] - trace_path が "config.txt.trace.jsonc" であること。
     EXPECT_STREQ("config.txt.trace.jsonc", trace_path);
 
@@ -295,6 +301,7 @@ TEST_F(ConfigTraceDerivePath, WithDirectoryPath_PreservesDirectory)
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - potr_internal_trace_config_derive_path() の戻り値が POTR_OK であること。
     ASSERT_NE(nullptr, trace_path); // [確認_正常系] - trace_path が nullptr 以外であること。
+
     // [確認_正常系] - trace_path が "/etc/porter/services.trace.jsonc" であること。
     EXPECT_STREQ("/etc/porter/services.trace.jsonc", trace_path);
 
@@ -347,6 +354,7 @@ TEST_F(ConfigTraceValidate, ValidServiceConfig_ReturnsOk)
 {
     // Arrange
     std::vector<recorded_issue> issues; // [状態] - 報告された誤りの記録先を用意する。
+
     // [状態] - enabled を true、verbosity を "metadata"、output_dir を kAbsoluteDir とした内容を用意する。
     std::string text = R"({ "1001": { "enabled": true, "verbosity": "metadata", "output_dir": ")" +
                        std::string(kAbsoluteDir) + R"(" } })";
@@ -377,6 +385,7 @@ TEST_F(ConfigTraceValidate, InvalidServiceId_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_SERVICE_ID であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, issues[0].kind);
 }
@@ -397,6 +406,7 @@ TEST_F(ConfigTraceValidate, LeadingZeroServiceId_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_SERVICE_ID であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, issues[0].kind);
 }
@@ -417,6 +427,7 @@ TEST_F(ConfigTraceValidate, NegativeZeroServiceId_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_SERVICE_ID であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_SERVICE_ID, issues[0].kind);
 }
@@ -438,6 +449,7 @@ TEST_F(ConfigTraceValidate, InvalidVerbosity_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
 }
@@ -479,6 +491,7 @@ TEST_F(ConfigTraceValidate, HeadBytesOutOfRange_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_OUT_OF_RANGE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_OUT_OF_RANGE, issues[0].kind);
 }
@@ -499,6 +512,7 @@ TEST_F(ConfigTraceValidate, HeadBytesTooLarge_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_OUT_OF_RANGE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_OUT_OF_RANGE, issues[0].kind);
 }
@@ -540,6 +554,7 @@ TEST_F(ConfigTraceValidate, AllowBodyTypesInvalid_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
 }
@@ -560,10 +575,12 @@ TEST_F(ConfigTraceValidate, OutputDirEmpty_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
-    EXPECT_EQ("/1001/output_dir",
-              issues[0].key_path); // [確認_異常系] - issues[0].key_path が "/1001/output_dir" であること。
+
+    // [確認_異常系] - issues[0].key_path が "/1001/output_dir" であること。
+    EXPECT_EQ("/1001/output_dir", issues[0].key_path);
 }
 
 // 相対パスの output_dir を誤りとすることを確認する。
@@ -582,10 +599,13 @@ TEST_F(ConfigTraceValidate, OutputDirRelative_ReportsInvalidValue)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
-    EXPECT_EQ("/1001/output_dir",
-              issues[0].key_path); // [確認_異常系] - issues[0].key_path が "/1001/output_dir" であること。
+
+    // [確認_異常系] - issues[0].key_path が "/1001/output_dir" であること。
+    EXPECT_EQ("/1001/output_dir", issues[0].key_path);
+
     // [確認_異常系] - issues[0].expected が "absolute path" であること。
     EXPECT_EQ("absolute path", issues[0].expected);
 }
@@ -623,6 +643,7 @@ TEST_F(ConfigTraceValidate, OutputDirForeignAbsolute_ReportsInvalidValue)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
 }
@@ -643,6 +664,7 @@ TEST_F(ConfigTraceValidate, UnknownKey_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_UNKNOWN_KEY であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_UNKNOWN_KEY, issues[0].kind);
 }
@@ -662,6 +684,7 @@ TEST_F(ConfigTraceValidate, RootNotObject_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_TYPE_MISMATCH であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_TYPE_MISMATCH, issues[0].kind);
 }
@@ -685,6 +708,7 @@ TEST_F(ConfigTraceValidate, DuplicateKey_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     bool found_dup = false;
+
     for (const auto &iss : issues)
     {
         if (iss.kind == POTR_CONFIG_ISSUE_DUPLICATE_KEY)
@@ -693,6 +717,7 @@ TEST_F(ConfigTraceValidate, DuplicateKey_ReportsError)
             break;
         }
     }
+
     // [確認_異常系] - found_dup が true であること。(POTR_CONFIG_ISSUE_DUPLICATE_KEY の報告があることの確認)
     EXPECT_TRUE(found_dup);
 }
@@ -733,10 +758,12 @@ TEST_F(ConfigTraceValidate, EnabledOmittedWithoutOutputDir_ReportsMissing)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_MISSING であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_MISSING, issues[0].kind);
-    EXPECT_EQ("/1001/output_dir",
-              issues[0].key_path); // [確認_異常系] - issues[0].key_path が "/1001/output_dir" であること。
+
+    // [確認_異常系] - issues[0].key_path が "/1001/output_dir" であること。
+    EXPECT_EQ("/1001/output_dir", issues[0].key_path);
 }
 
 // enabled が false なら output_dir を省略できることを確認する。
@@ -772,10 +799,12 @@ TEST_F(ConfigTraceValidate, HeadNWithoutHeadBytes_ReportsMissing)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_MISSING であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_MISSING, issues[0].kind);
-    EXPECT_EQ("/1001/head_bytes",
-              issues[0].key_path); // [確認_異常系] - issues[0].key_path が "/1001/head_bytes" であること。
+
+    // [確認_異常系] - issues[0].key_path が "/1001/head_bytes" であること。
+    EXPECT_EQ("/1001/head_bytes", issues[0].key_path);
 }
 
 // 詳細度の "disabled" を誤りとすることを確認する。
@@ -795,6 +824,7 @@ TEST_F(ConfigTraceValidate, VerbosityDisabled_ReportsInvalidValue)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(1U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 1 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
 }
@@ -838,16 +868,21 @@ TEST_F(ConfigTraceValidate, SizeLimitBoundaries_Checked)
     // Assert
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+
     // [確認_異常系] - issues.size() の戻り値が 2 であること。(下限ちょうどのサービス 1 を誤りとしないことの確認)
     ASSERT_EQ(2U, issues.size());
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_OUT_OF_RANGE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_OUT_OF_RANGE, issues[0].kind);
+
     // [確認_異常系] - issues[0].key_path が "/2/file_size_limit" であること。
     EXPECT_EQ("/2/file_size_limit", issues[0].key_path);
+
     // [確認_異常系] - issues[1].kind が POTR_CONFIG_ISSUE_OUT_OF_RANGE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_OUT_OF_RANGE, issues[1].kind);
-    EXPECT_EQ("/3/buffer_limit",
-              issues[1].key_path); // [確認_異常系] - issues[1].key_path が "/3/buffer_limit" であること。
+
+    // [確認_異常系] - issues[1].key_path が "/3/buffer_limit" であること。
+    EXPECT_EQ("/3/buffer_limit", issues[1].key_path);
 }
 
 // min_free_space が 0 から uint64 の最大値までを受け付け、範囲外の値と型の違いを誤りとすることを確認する。
@@ -873,12 +908,15 @@ TEST_F(ConfigTraceValidate, MinFreeSpaceBoundaries_Checked)
     // Assert
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+
     // [確認_異常系] - issues.size() の戻り値が 4 であること。(0 と最大値を誤りとしないことの確認)
     ASSERT_EQ(4U, issues.size());
+
     for (size_t i = 0U; i < issues.size(); i++)
     {
         // [確認_異常系] - 誤りの種類が POTR_CONFIG_ISSUE_OUT_OF_RANGE であること。(確認 4 回)
         EXPECT_EQ(POTR_CONFIG_ISSUE_OUT_OF_RANGE, issues[i].kind);
+
         // [確認_異常系] - 誤りのパスが、サービス 3 から 6 の min_free_space であること。(確認 4 回)
         EXPECT_EQ("/" + std::to_string(i + 3U) + "/min_free_space", issues[i].key_path);
     }
@@ -904,12 +942,15 @@ TEST_F(ConfigTraceValidate, GenerationsBoundaries_Checked)
     // Assert
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
+
     // [確認_異常系] - issues.size() の戻り値が 2 であること。(範囲内の 2 と 1000 を誤りとしないことの確認)
     ASSERT_EQ(2U, issues.size());
-    EXPECT_EQ("/3/generations",
-              issues[0].key_path); // [確認_異常系] - issues[0].key_path が "/3/generations" であること。
-    EXPECT_EQ("/4/generations",
-              issues[1].key_path); // [確認_異常系] - issues[1].key_path が "/4/generations" であること。
+
+    // [確認_異常系] - issues[0].key_path が "/3/generations" であること。
+    EXPECT_EQ("/3/generations", issues[0].key_path);
+
+    // [確認_異常系] - issues[1].key_path が "/4/generations" であること。
+    EXPECT_EQ("/4/generations", issues[1].key_path);
 }
 
 // DATA、KEY、小文字の名前、重複を誤りとすることを確認する。
@@ -933,12 +974,16 @@ TEST_F(ConfigTraceValidate, AllowBodyTypesRejected_ReportsError)
     // [確認_異常系] - validate_text() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
     ASSERT_EQ(4U, issues.size()); // [確認_異常系] - issues.size() の戻り値が 4 であること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[0].kind);
+
     // [確認_異常系] - issues[1].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[1].kind);
+
     // [確認_異常系] - issues[2].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[2].kind);
+
     // [確認_異常系] - issues[3].kind が POTR_CONFIG_ISSUE_INVALID_VALUE であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_INVALID_VALUE, issues[3].kind);
 }
@@ -959,8 +1004,8 @@ TEST_F(ConfigTraceInitDefaults, NullConfig_DoesNotCrash)
     // Pre-Assert
 
     // Act
-    potr_internal_trace_config_init_defaults(
-        nullptr); // [手順] - nullptr を指定して potr_internal_trace_config_init_defaults() を呼び出す。
+    // [手順] - nullptr を指定して potr_internal_trace_config_init_defaults() を呼び出す。
+    potr_internal_trace_config_init_defaults(nullptr);
 
     // Assert
     SUCCEED(); // [確認_異常系] - SUCCEED() に到達すること。(nullptr でも異常終了しないことの確認)
@@ -976,22 +1021,26 @@ TEST_F(ConfigTraceInitDefaults, SetsExpectedDefaults)
     // Pre-Assert
 
     // Act
-    potr_internal_trace_config_init_defaults(
-        &cfg); // [手順] - cfg を指定して potr_internal_trace_config_init_defaults() を呼び出す。
+    // [手順] - cfg を指定して potr_internal_trace_config_init_defaults() を呼び出す。
+    potr_internal_trace_config_init_defaults(&cfg);
 
     // Assert
     EXPECT_EQ(1, cfg.enabled); // [確認_正常系] - cfg.enabled が 1 であること。
+
     // [確認_正常系] - cfg.verbosity が POTR_TRACE_VERBOSITY_METADATA であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_METADATA, cfg.verbosity);
     EXPECT_EQ(0U, cfg.head_size);        // [確認_正常系] - cfg.head_size が 0 であること。
     EXPECT_EQ(0U, cfg.allow_body_types); // [確認_正常系] - cfg.allow_body_types が 0 であること。
     EXPECT_EQ(0, cfg.plaintext);         // [確認_正常系] - cfg.plaintext が 0 であること。
     EXPECT_EQ(nullptr, cfg.output_dir);  // [確認_正常系] - cfg.output_dir が nullptr であること。
+
     // [確認_正常系] - cfg.file_size_limit が 67108864 であること。(既定の 64 MiB であることの確認)
     EXPECT_EQ(67108864U, cfg.file_size_limit);
     EXPECT_EQ(10U, cfg.generations); // [確認_正常系] - cfg.generations が 10 であること。
+
     // [確認_正常系] - cfg.buffer_limit が 16777216 であること。(既定の 16 MiB であることの確認)
     EXPECT_EQ(16777216U, cfg.buffer_limit);
+
     // [確認_正常系] - cfg.min_free_space が 1073741824 であること。(既定の 1 GiB であることの確認)
     EXPECT_EQ(1073741824U, cfg.min_free_space);
 }
@@ -1012,8 +1061,8 @@ TEST_F(ConfigTraceOwnedDispose, NullOwned_DoesNotCrash)
     // Pre-Assert
 
     // Act
-    potr_internal_trace_config_owned_dispose(
-        nullptr); // [手順] - nullptr を指定して potr_internal_trace_config_owned_dispose() を呼び出す。
+    // [手順] - nullptr を指定して potr_internal_trace_config_owned_dispose() を呼び出す。
+    potr_internal_trace_config_owned_dispose(nullptr);
 
     // Assert
     SUCCEED(); // [確認_異常系] - SUCCEED() に到達すること。(nullptr でも異常終了しないことの確認)
@@ -1028,8 +1077,8 @@ TEST_F(ConfigTraceOwnedDispose, ZeroInitOwned_DoesNotCrash)
     // Pre-Assert
 
     // Act
-    potr_internal_trace_config_owned_dispose(
-        &owned); // [手順] - owned を指定して potr_internal_trace_config_owned_dispose() を呼び出す。
+    // [手順] - owned を指定して potr_internal_trace_config_owned_dispose() を呼び出す。
+    potr_internal_trace_config_owned_dispose(&owned);
 
     // Assert
     SUCCEED(); // [確認_正常系] - SUCCEED() に到達すること。(空の所有物を解放できることの確認)
@@ -1054,10 +1103,12 @@ class ConfigTraceDecodeService : public Test
     int decode(const std::string &text, int64_t service_id = 1001)
     {
         potr_internal_config_reporter_init(&reporter, "decode.trace.jsonc", on_issue_rec, &issues, 0);
+
         if (potr_internal_config_document_parse(text.c_str(), text.size(), &reporter, &root) != POTR_OK)
         {
             return -9999;
         }
+
         return potr_internal_trace_config_decode_service(root, service_id, &reporter, &config, &found);
     }
 
@@ -1084,18 +1135,22 @@ TEST_F(ConfigTraceDecodeService, NullArgument_ReturnsInvalidArgument)
     // Act
     // [手順] - root に nullptr を指定して potr_internal_trace_config_decode_service() を呼び出す。
     int ret_root = potr_internal_trace_config_decode_service(nullptr, 1001, &reporter, &config, &found);
+
     // [手順] - config_out に nullptr を指定して potr_internal_trace_config_decode_service() を呼び出す。
     int ret_config = potr_internal_trace_config_decode_service(root, 1001, &reporter, nullptr, &found);
+
     // [手順] - found_out に nullptr を指定して potr_internal_trace_config_decode_service() を呼び出す。
     int ret_found = potr_internal_trace_config_decode_service(root, 1001, &reporter, &config, nullptr);
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_root); // [確認_異常系] - root が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_config); // [確認_異常系] - config_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_found); // [確認_異常系] - found_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - root が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_root);
+
+    // [確認_異常系] - config_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_config);
+
+    // [確認_異常系] - found_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_found);
 }
 
 // 自分のサービスの項目を、全項目の値で取り出すことを確認する。
@@ -1113,16 +1168,18 @@ TEST_F(ConfigTraceDecodeService, OwnEntry_DecodesAllItems)
     // Pre-Assert
 
     // Act
-    int ret =
-        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret = decode(text);
 
     // Assert
     EXPECT_EQ(POTR_OK, ret);      // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ(1, found);          // [確認_正常系] - found が 1 であること。
     EXPECT_EQ(1, config.enabled); // [確認_正常系] - enabled が 1 であること。
-    EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N,
-              config.verbosity);       // [確認_正常系] - verbosity が POTR_TRACE_VERBOSITY_HEAD_N であること。
+
+    // [確認_正常系] - verbosity が POTR_TRACE_VERBOSITY_HEAD_N であること。
+    EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N, config.verbosity);
     EXPECT_EQ(128U, config.head_size); // [確認_正常系] - head_size が 128 であること。
+
     // [確認_正常系] - allow_body_types が PING と HANDSHAKE の OR であること。
     EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING) | static_cast<uint32_t>(POTR_TRACE_BODY_HANDSHAKE),
               config.allow_body_types);
@@ -1146,8 +1203,8 @@ TEST_F(ConfigTraceDecodeService, NoOwnEntry_ReturnsDefaultsAndNotFound)
     // Pre-Assert
 
     // Act
-    int ret =
-        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret = decode(text);
 
     // Assert
     EXPECT_EQ(POTR_OK, ret);                       // [確認_正常系] - 戻り値が POTR_OK であること。
@@ -1174,9 +1231,11 @@ TEST_F(ConfigTraceDecodeService, MinFreeSpace_OmittedZeroAndMaximum)
     // Act
     int ret_omitted = decode(text, 1); // [手順] - 省略したサービス 1 を取り出す。
     uint64_t omitted = config.min_free_space;
+
     // [手順] - 0 を指定したサービス 2 を取り出す。
     int ret_zero = potr_internal_trace_config_decode_service(root, 2, &reporter, &config, &found);
     uint64_t zero = config.min_free_space;
+
     // [手順] - 最大値を指定したサービス 3 を取り出す。
     int ret_maximum = potr_internal_trace_config_decode_service(root, 3, &reporter, &config, &found);
     uint64_t maximum = config.min_free_space;
@@ -1202,8 +1261,8 @@ TEST_F(ConfigTraceDecodeService, OtherServiceErrors_AreIgnored)
     // Pre-Assert
 
     // Act
-    int ret =
-        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret = decode(text);
 
     // Assert
     EXPECT_EQ(POTR_OK, ret);      // [確認_正常系] - 戻り値が POTR_OK であること。
@@ -1222,12 +1281,13 @@ TEST_F(ConfigTraceDecodeService, OwnEntryError_ReturnsInvalidConfig)
     // Pre-Assert
 
     // Act
-    int ret =
-        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret = decode(text);
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
     ASSERT_EQ(1U, issues.size());            // [確認_異常系] - 誤りの報告が 1 件であること。
+
     // [確認_異常系] - 報告した誤りが、サービス 1001 のものであること。
     EXPECT_EQ(1001, issues[0].service_id);
     EXPECT_EQ(nullptr, config.output_dir); // [確認_異常系] - 失敗時の output_dir が nullptr (既定値) であること。
@@ -1243,8 +1303,8 @@ TEST_F(ConfigTraceDecodeService, DuplicateOwnEntryAndNonObjectRoot_ReturnInvalid
     // Pre-Assert
 
     // Act
-    int ret_duplicate =
-        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret_duplicate = decode(text);
     size_t issues_duplicate = issues.size();
     potr_config_issue_kind kind_duplicate = issues.empty() ? POTR_CONFIG_ISSUE_SYNTAX : issues[0].kind;
     cjson_app_cJSON_Delete(root);
@@ -1252,13 +1312,15 @@ TEST_F(ConfigTraceDecodeService, DuplicateOwnEntryAndNonObjectRoot_ReturnInvalid
     int ret_array = decode("[]"); // [手順] - 最上位が配列の内容で、同じ関数を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-              ret_duplicate);        // [確認_異常系] - 重複の場合の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    // [確認_異常系] - 重複の場合の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_duplicate);
     EXPECT_EQ(1U, issues_duplicate); // [確認_異常系] - 重複の場合の誤りの報告が 1 件であること。
+
     // [確認_異常系] - 重複の場合の誤りの種類が POTR_CONFIG_ISSUE_DUPLICATE_KEY であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_DUPLICATE_KEY, kind_duplicate);
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-              ret_array); // [確認_異常系] - 最上位が配列の場合の戻り値が POTR_ERR_INVALID_CONFIG であること。
+
+    // [確認_異常系] - 最上位が配列の場合の戻り値が POTR_ERR_INVALID_CONFIG であること。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_array);
 }
 
 // サービス ID の正規の 10 進表記と一致するキーだけを、自分の項目として扱うことを確認する。
@@ -1271,8 +1333,8 @@ TEST_F(ConfigTraceDecodeService, NonCanonicalKey_IsNotOwnEntry)
     // Pre-Assert
 
     // Act
-    int ret =
-        decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
+    int ret = decode(text);
 
     // Assert
     EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - 戻り値が POTR_OK であること。

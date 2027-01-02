@@ -40,6 +40,7 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     // Arrange
     testing::NiceMock<Mock_openssl> mock_openssl;
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
@@ -49,8 +50,10 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     context.global = global_configuration();
     context.role = POTR_ROLE_RECEIVER;
     context.n_path = 1;
+
     // [状態確認] - 通信状態の保護用ロックを用意する。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&context.callback_mutex));
+
     // [状態確認] - 認証情報を読み込み、ハンドシェイクは開始しない。
     ASSERT_EQ(POTR_OK, potr_internal_certificate_initialize(&context, &configuration.definition));
     std::array<uint8_t, POTR_PACKET_HEADER_SIZE> wire{};
@@ -68,15 +71,19 @@ TEST(certificatePacketTest, preserves_state_before_authentication)
     for (size_t i = 0U; i < flags.size(); i++)
     {
         packet.flags = (uint16_t)(flags[i] | POTR_FLAG_ENCRYPTED);
+
         // [手順] - 相互認証の前に暗号化フラグ付きの通常パケットを入力する。(ループ 7 回)
         results[i] = thread_recv_authenticate_packet(&context, &packet, wire.data(), "test", 0);
     }
+
     packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
-    (void)potr_internal_certificate_receive(&context, &packet, wire.data(), &sender,
-                                            0); // [手順] - ハンドシェイク前に KEY を入力する。
+
+    // [手順] - ハンドシェイク前に KEY を入力する。
+    (void)potr_internal_certificate_receive(&context, &packet, wire.data(), &sender, 0);
     packet.flags = POTR_FLAG_DATA;
-    int plaintext_result =
-        thread_recv_authenticate_packet(&context, &packet, wire.data(), "test", 0); // [手順] - 平文の DATA を入力する。
+
+    // [手順] - 平文の DATA を入力する。
+    int plaintext_result = thread_recv_authenticate_packet(&context, &packet, wire.data(), "test", 0);
 
     // Assert
     for (int result : results)
@@ -110,11 +117,13 @@ TEST(certificatePacketTest, pre_shared_key_rejects_certificate_control_packets)
     // Pre-Assert
     // Act
     packet.flags = POTR_FLAG_HANDSHAKE;
-    int handshake_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender,
-                                                             0); // [手順] - 事前共有鍵方式へ HANDSHAKE を入力する。
+
+    // [手順] - 事前共有鍵方式へ HANDSHAKE を入力する。
+    int handshake_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender, 0);
     packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
-    int key_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender,
-                                                       0); // [手順] - 事前共有鍵方式へ KEY を入力する。
+
+    // [手順] - 事前共有鍵方式へ KEY を入力する。
+    int key_result = potr_internal_certificate_receive(&context, &packet, wire.data(), &sender, 0);
 
     // Assert
     EXPECT_EQ(POTR_OK, handshake_result);            // [確認_異常系] - HANDSHAKE を通常受信へ渡さず消費すること。
@@ -157,8 +166,10 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
     sender_receiver.certificate.established = 1;
     sender_ctx.receivers = &sender_receiver;
     potr_internal_tx_session_init(&sender_ctx.tx_session);
+
     // [状態確認] - 正しい送信者の証明書保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&sender_ctx.certificate_mutex));
+
     // [状態確認] - 正しい送信者の状態保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&sender_ctx.callback_mutex));
 
@@ -175,8 +186,10 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
     wrong_sender_receiver.certificate.established = 1;
     wrong_sender_ctx.receivers = &wrong_sender_receiver;
     potr_internal_tx_session_init(&wrong_sender_ctx.tx_session);
+
     // [状態確認] - 別鍵の送信者の証明書保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&wrong_sender_ctx.certificate_mutex));
+
     // [状態確認] - 別鍵の送信者の状態保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&wrong_sender_ctx.callback_mutex));
 
@@ -197,29 +210,36 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
     std::memcpy(receiver_ctx.group_keys.current.secret, group_key.data(), POTR_CRYPTO_KEY_SIZE);
     receiver_ctx.certificate.established = 1;
     receiver_ctx.certificate.peer_known = 1;
+
     {
         uint64_t sec_val = (uint64_t)kSenderSec;
         uint64_t nsec_val = (uint64_t)kSenderNsec;
         const size_t kSecLastIndex = POTR_IDENTITY_UTC_SEC_SIZE - 1U;
         const size_t kNsecLastIndex = POTR_IDENTITY_UTC_NSEC_SIZE - 1U;
+
         for (size_t i = 0U; i < POTR_IDENTITY_UTC_SEC_SIZE; i++)
         {
             receiver_ctx.certificate.peer_identity[POTR_IDENTITY_UTC_SEC_OFF + i] =
                 (uint8_t)(sec_val >> ((kSecLastIndex - i) * 8U));
         }
+
         for (size_t i = 0U; i < POTR_IDENTITY_UTC_NSEC_SIZE; i++)
         {
             receiver_ctx.certificate.peer_identity[POTR_IDENTITY_UTC_NSEC_OFF + i] =
                 (uint8_t)(nsec_val >> ((kNsecLastIndex - i) * 8U));
         }
+
         uint32_t sid_be = cplat_hton32(kSenderSessionId);
         std::memcpy(receiver_ctx.certificate.peer_identity + POTR_IDENTITY_ID_OFF, &sid_be, sizeof(sid_be));
     }
+
     receiver_ctx.recv_crypto_buf = recv_crypto_buf.data();
     receiver_ctx.recv_payload_capacity = static_cast<uint16_t>(recv_crypto_buf.size());
     receiver_ctx.global.max_payload = 100U;
+
     // [状態確認] - 受信者の証明書保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&receiver_ctx.certificate_mutex));
+
     // [状態確認] - 受信者の状態保護ロックを生成できること。
     ASSERT_EQ(CPLAT_OK, cplat_local_lock_create(&receiver_ctx.callback_mutex));
 
@@ -235,6 +255,7 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
     receiver_entry.session_id = kReceiverSessionId;
     std::array<uint8_t, POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX> payload_buf{};
     potr_packet query_pkt{};
+
     // [状態確認] - 受信者自身を載せた問い合わせのパケットを組み立てられること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_flow_control_query(&query_pkt, &sender_hdr, payload_buf.data(), 10U,
                                                                      256U, &receiver_entry, 1U));
@@ -243,6 +264,7 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
     std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE>
         valid_wire{};
     size_t wrong_wire_len = wrong_wire.size();
+
     // [状態] - 証明書方式 multicast で同じグループ鍵を持つ送信者・受信者と、別のグループ鍵を持つ送信者を用意する。
     size_t valid_wire_len = valid_wire.size();
     potr_packet parsed_wrong{};
@@ -252,16 +274,20 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
     // Act
     int actual_wrong_seal = potr_internal_packet_seal_for_context(&wrong_sender_ctx, &wrong_sender_ctx.tx_session,
                                                                   &query_pkt, wrong_wire.data(), &wrong_wire_len);
+
     // [状態確認] - 別のグループ鍵で封緘したパケットを解析できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed_wrong, wrong_wire.data(), wrong_wire_len));
+
     // [手順] - 別のグループ鍵で封緘した問い合わせを受信者で検証する。
     int actual_wrong_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_wrong, wrong_wire.data(), "test", 0);
 
     int actual_valid_seal = potr_internal_packet_seal_for_context(&sender_ctx, &sender_ctx.tx_session, &query_pkt,
                                                                   valid_wire.data(), &valid_wire_len);
+
     // [状態確認] - 正しいグループ鍵で封緘したパケットを解析できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed_valid, valid_wire.data(), valid_wire_len));
     int actual_valid_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_valid, valid_wire.data(), "test", 0);
+
     // [手順] - 正しいグループ鍵で封緘した問い合わせを受信者で検証し、自局へのものかを調べる。
     int actual_is_well_formed = flow_control_is_well_formed(POTR_TYPE_MULTICAST, &parsed_valid);
     int actual_is_addressed = potr_internal_flow_control_query_is_addressed(&receiver_ctx, &parsed_valid);
@@ -270,14 +296,17 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_wrong_seal); // [確認_正常系] - 別のグループ鍵でも封緘自体は成功すること。
+
     // [確認_異常系] - 別のグループ鍵で封緘した問い合わせは検証に失敗して破棄されること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_wrong_auth);
     EXPECT_EQ(POTR_OK, actual_valid_seal); // [確認_正常系] - 正しいグループ鍵で問い合わせを封緘できること。
     EXPECT_EQ(POTR_OK, actual_valid_auth); // [確認_正常系] - 正しいグループ鍵で問い合わせの検証に成功すること。
+
     // [確認_正常系] - 復号後に POTR_FLAG_ENCRYPTED が外れ、POTR_FLAG_FLOW_CONTROL が残ること。
     EXPECT_EQ((uint16_t)POTR_FLAG_FLOW_CONTROL, parsed_valid.flags);
     EXPECT_NE(0, actual_is_well_formed); // [確認_正常系] - 復号した問い合わせの形式が正しいこと。
     EXPECT_EQ(1, actual_is_addressed);   // [確認_正常系] - 自局を載せた問い合わせを、自局へのものと判定すること。
+
     // [確認_正常系] - 別のセッションの受信者は、自局へのものと判定しないこと。
     EXPECT_EQ(0, actual_is_addressed_to_other);
 

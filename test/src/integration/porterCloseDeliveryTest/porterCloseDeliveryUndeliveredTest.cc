@@ -69,11 +69,13 @@ std::string scene_name(const TestParamInfo<SceneParam> &param_info)
 std::vector<SceneParam> scenes(std::initializer_list<Route> routes, Scene extra, const char *suffix)
 {
     std::vector<SceneParam> cases;
+
     for (const auto &route : routes)
     {
         cases.push_back({route.name, route, Scene::kNormal, 0});
         cases.push_back({std::string(route.name) + suffix, route, extra, 0});
     }
+
     return cases;
 }
 
@@ -100,13 +102,16 @@ class SingleReceiver : public porterCloseDeliveryFixture
         {
             return state;
         }
+
         if (is_from_server(route))
         {
             potr_peer_id current;
+
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 current = s_logs[kSender].peer;
             }
+
             cplat_local_lock_lock(ctx->peers_mutex, cplat_timespan_infinity());
             const auto *peer = potr_internal_peer_find_by_id(ctx, current);
             if (peer != nullptr)
@@ -114,6 +119,7 @@ class SingleReceiver : public porterCloseDeliveryFixture
                 state = {peer->flow_send_limit, peer->delivery.confirmed_seq, peer->delivery.is_notified,
                          peer->send_window.next_seq, peer->delivery.received_first};
             }
+
             cplat_local_lock_unlock(ctx->peers_mutex);
         }
         else
@@ -133,25 +139,31 @@ class SingleReceiver : public porterCloseDeliveryFixture
                     {
                         state.active = receiver.active;
                         state.limit = receiver.flow_send_limit;
+
                         if (route.type != POTR_TYPE_UNICAST)
                         {
                             state.confirmed = receiver.delivery.confirmed_seq;
                             state.notified = receiver.delivery.is_notified;
                         }
+
                         break;
                     }
                 }
             }
+
             cplat_local_lock_unlock(ctx->callback_mutex);
         }
+
         state.undelivered = cplat_atomic_load_i32(&ctx->has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE);
         potr_internal_handle_release(ctx);
+
         return state;
     }
 
     bool confirmed(const Route &route)
     {
         const auto started = Clock::now();
+
         do
         {
             const Progress state = progress(route);
@@ -159,8 +171,10 @@ class SingleReceiver : public porterCloseDeliveryFixture
             {
                 return true;
             }
+
             sleep_ms(1);
         } while (elapsed_since(started) < kSilenceMaxMs);
+
         return false;
     }
 
@@ -171,11 +185,14 @@ class SingleReceiver : public porterCloseDeliveryFixture
         {
             return true;
         }
+
         if (waits_confirmation && !confirmed(route))
         {
             return false;
         }
+
         set_filter(drop_from_receivers());
+
         return sendNumber() == POTR_OK && waitReceived(1, 1);
     }
 
@@ -183,6 +200,7 @@ class SingleReceiver : public porterCloseDeliveryFixture
     std::shared_ptr<std::atomic<bool>> watchReason(const std::string &reason)
     {
         const auto seen = std::make_shared<std::atomic<bool>>(false);
+
         // [状態] - 指定の未達原因を含む警告が出たことを記録する。
         ON_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
             .WillByDefault(
@@ -195,6 +213,7 @@ class SingleReceiver : public porterCloseDeliveryFixture
                     }
                     return record_trace(tracer, level, at, text);
                 });
+
         return seen;
     }
     // [サブ手順終了]
@@ -252,12 +271,15 @@ TEST_P(porterCloseDeliverySkipTest, skipped_data_is_remembered_until_close)
     // Arrange
     const auto &route = GetParam().route;
     const bool timed = GetParam().scene == Scene::kTimeout;
+
     // [サブ手順参照 名前=SingleReceiver.watchReason 回数=PARAM]
     const auto cause = watchReason(" reason=skipped ");
+
     if (timed)
     {
         global.close_timeout = porter_test_time_setting_ms(kDeadlineMs); // [状態] - 閉じる期限を 300 ミリ秒とする。
     }
+
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     setHealth(100, kShortTimeoutMs); // [状態] - 監視の期限を 1 秒とする。
 
@@ -276,6 +298,7 @@ TEST_P(porterCloseDeliverySkipTest, skipped_data_is_remembered_until_close)
     const bool expired = wait_for([] { return s_logs[1].disconnected > 0; });
     set_filter(nullptr); // [手順] - 通信を戻し、新しい番号が届くまで送る。
     const bool recovered = sendUntilReceived(1);
+
     // [手順] - 期限を過ぎる場合は、復旧分の到着を確認してから返信を止め、最後の 1 件を届ける。
     const bool last = sendLast(GetParam().route, timed);
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
@@ -289,6 +312,7 @@ TEST_P(porterCloseDeliverySkipTest, skipped_data_is_remembered_until_close)
 
     // [確認_異常系 回数=PARAM] - 途切れた間のデータが、通信を戻した後にも届いていないこと。
     EXPECT_THAT(receivedBy(1, 1)[0], Not(Contains(first_lost)));
+
     // [確認_異常系 回数=PARAM] - 期限を過ぎた場合だけ POTR_ERR_TIMEOUT、それ以外は POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(timed ? POTR_ERR_TIMEOUT : POTR_ERR_DISCONNECTED, closed.ret);
 
@@ -307,6 +331,7 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
     const bool silence = scene == Scene::kSilence;
     const bool block = scene == Scene::kBlock;
     const bool keep_peer = pending && is_from_server(route);
+
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     if (silence)
     {
@@ -317,6 +342,7 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
     else
     {
         setHealth(100, kShortTimeoutMs); // [状態] - 監視期限を 1 秒とする。
+
         if (keep_peer)
         {
             global.udp_health_timeout = porter_test_time_setting_ms(10000U); // [状態] - 未確認の局を解放しない。
@@ -327,9 +353,11 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(route));
     const bool observe_expiry = route.type == POTR_TYPE_UNICAST && scene == Scene::kPending;
+
     if (pending)
     {
         ASSERT_TRUE(confirmed(route)); // [状態確認] - 最初の 1 件の到着が確認済みであること。
+
         if (observe_expiry)
         {
             const auto started = Clock::now();
@@ -337,14 +365,18 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
             {
                 sleep_ms(1); // [状態] - 受信報告が届くまで待つ。
             }
+
             ASSERT_NE(0, progress(route).active); // [状態確認] - 送る局で受信報告が有効であること。
         }
+
         set_filter(drop_from_receivers()); // [状態] - 局 1 からの返信を止める。
     }
+
     const auto stopped = Clock::now();
     const uint64_t limit = silence ? progress(route).limit : 0U;
     ASSERT_EQ(0, sendNumbers(10));   // [状態確認] - 10 件の送信をすべて受け付けること。
     ASSERT_TRUE(waitReceived(1, 1)); // [状態確認] - 局 1 に、最後の番号が届くこと。
+
     if (!pending)
     {
         sleep_ms(kConfirmedMs); // [状態] - 送る局が、届いたことを確かめ終えるまで待つ。
@@ -360,6 +392,7 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
     bool expired = true;
     bool resumed = true;
     bool reconnected = true;
+
     if (silence)
     {
         // [手順] - 通知済みの上限を超えて送り、返信を止めたまま最後の番号が届くまで待つ。
@@ -396,6 +429,7 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
                 return false;
             });
         expired = wait_for([] { return s_logs[1].disconnected > 0; }) && (keep_peer || waitSenderDisconnected(route));
+
         if (observe_expiry)
         {
             // [手順] - 返信を止めたまま次の送信で報告の期限を判定させる。
@@ -405,13 +439,17 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
                 expired && elapsed && sendNumber() == POTR_OK && waitReceived(1, 1) && progress(route).active == 0;
         }
     }
+
     set_filter(nullptr); // [手順] - 通信を戻し、双方向の種別では、つながり直すまで待つ。
+
     if (!silence)
     {
         reconnected = keep_peer ? wait_for([] { return s_logs[1].connected > 1 && s_logs[kSender].disconnected == 0; })
                                 : waitReconnected(route, 1);
     }
+
     const bool recovered = sendUntilReceived(1); // [手順] - 新しい番号が届くまで送る。
+
     // [手順] - 無応答の後は、送る局に復帰が伝わるまで待つ。1 秒より長く何も届いていない相手は、閉じるときに待たないため。
     const bool returned = !silence || confirmed(route);
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
@@ -419,6 +457,7 @@ TEST_P(porterCloseDeliveryInterruptionTest, interruption_without_data_is_not_und
     // Assert
     EXPECT_TRUE(returned); // [確認_正常系 回数=PARAM] - 無応答の後に、全件の到着を送る局が確認すること。
     EXPECT_TRUE(expired);  // [確認_異常系 回数=PARAM] - 監視期限切れと閉塞で局 1 が切断を通知すること。
+
     // [確認_正常系 回数=PARAM] - 閉塞と解除が成功し、無応答の場合は 1 秒以上 3 秒未満で上限を破棄して送信を再開すること。
     EXPECT_TRUE(resumed);
     EXPECT_TRUE(reconnected);       // [確認_正常系 回数=PARAM] - 双方向の種別で、つながり直すこと。
@@ -436,10 +475,12 @@ std::vector<SceneParam> interruptions()
     auto cases =
         scenes({kUnicast, kSingleMulticast, kSingleBroadcast, kBidir, kSingleServer}, Scene::kPending, "_pending");
     cases.push_back({"unicast_block", kUnicast, Scene::kBlock, 0});
+
     for (const auto &route : {kUnicast, kBidir, kSingleServer})
     {
         cases.push_back({std::string(route.name) + "_silence", route, Scene::kSilence, 0});
     }
+
     return cases;
 }
 } // namespace
@@ -478,6 +519,7 @@ TEST_P(porterCloseDeliveryUndeliveredTest, message_too_large_for_receiver_is_und
     // [確認_正常系 回数=PARAM] - 大きいメッセージのほかの 11 件が届くこと。
     EXPECT_EQ(static_cast<size_t>(next_number) - 1U, receivedBy(1, 1)[0].size());
     EXPECT_EQ(0, disconnected); // [確認_正常系 回数=PARAM] - 送る局を閉じる前に、局 1 が切断を通知していないこと。
+
     // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
 
@@ -534,6 +576,7 @@ TEST_P(porterCloseDeliveryUndeliveredTest, message_failed_to_decompress_is_undel
     // [確認_正常系 回数=PARAM] - 展開できないメッセージのほかの 11 件が届くこと。
     EXPECT_EQ(static_cast<size_t>(next_number) - 1U, receivedBy(1, 1)[0].size());
     EXPECT_EQ(0, disconnected); // [確認_正常系 回数=PARAM] - 送る局を閉じる前に、局 1 が切断を通知していないこと。
+
     // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
 
@@ -596,6 +639,7 @@ TEST_P(porterCloseDeliveryUndeliveredTest, fragmented_message_across_expiration_
 
     // [確認_異常系 回数=PARAM] - 分割したメッセージが、局 1 に届いていないこと。
     EXPECT_THAT(receivedBy(1, 1)[0], Not(Contains(split_number)));
+
     // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
 }
@@ -624,12 +668,15 @@ TEST_P(porterCloseDeliveryRestartTest, receiver_restarted_while_sending_is_undel
     // Arrange
     const auto &route = GetParam().route;
     const bool timed = GetParam().scene == Scene::kTimeout;
+
     // [サブ手順参照 名前=SingleReceiver.watchReason 回数=PARAM]
     const auto cause = watchReason(" reason=peer_gone ");
+
     if (timed)
     {
         global.close_timeout = porter_test_time_setting_ms(kDeadlineMs); // [状態] - 閉じる期限を 300 ミリ秒とする。
     }
+
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     setHealth(100, kShortTimeoutMs); // [状態] - 監視の期限を 1 秒とする。
 
@@ -653,6 +700,7 @@ TEST_P(porterCloseDeliveryRestartTest, receiver_restarted_while_sending_is_undel
     ASSERT_NO_FATAL_FAILURE(openStation(route, 1));
     const bool reconnected = waitReconnected(route, 1); // [手順] - 双方向の種別では、つながり直すまで待つ。
     const bool recovered = sendUntilReceived(1);        // [手順] - 新しい番号が届くまで送る。
+
     // [手順] - 期限を過ぎる場合は、復旧分の到着を確認してから返信を止め、最後の 1 件を届ける。
     const bool last = sendLast(GetParam().route, timed);
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
@@ -665,6 +713,7 @@ TEST_P(porterCloseDeliveryRestartTest, receiver_restarted_while_sending_is_undel
     EXPECT_EQ(0, failures);     // [確認_正常系 回数=PARAM] - 5 件の送信をすべて受け付けたこと。
     EXPECT_TRUE(reconnected);   // [確認_正常系 回数=PARAM] - 双方向の種別で、つながり直すこと。
     EXPECT_TRUE(recovered);     // [確認_正常系 回数=PARAM] - 起動し直した後のデータが届くこと。
+
     // [確認_異常系 回数=PARAM] - 期限を過ぎた場合だけ POTR_ERR_TIMEOUT、それ以外は POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(timed ? POTR_ERR_TIMEOUT : POTR_ERR_DISCONNECTED, closed.ret);
 
@@ -679,6 +728,7 @@ TEST_P(porterCloseDeliveryGoneTest, receiver_restarted_after_confirmation_is_not
     // Arrange
     const auto &route = GetParam().route;
     const bool restart = GetParam().scene != Scene::kGone;
+
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     setHealth(100, kShortTimeoutMs); // [状態] - 監視の期限を 1 秒とする。
 
@@ -701,10 +751,12 @@ TEST_P(porterCloseDeliveryGoneTest, receiver_restarted_after_confirmation_is_not
     {
         std::this_thread::sleep_until(stopped_at + std::chrono::milliseconds(kShortTimeoutMs));
     }
+
     killReceiver();
     bool reconnected = true;
     int failures = 0;
     bool received = true;
+
     if (restart)
     {
         set_filter(nullptr);
@@ -716,6 +768,7 @@ TEST_P(porterCloseDeliveryGoneTest, receiver_restarted_after_confirmation_is_not
         failures = sendNumbers(10);              // [手順] - 続く 10 件を送り、最後の番号が届くまで待つ。
         received = waitReceived(1, 1);
     }
+
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
 
     // Assert
@@ -746,6 +799,7 @@ TEST_F(porterCloseDeliveryFixture, message_split_between_two_receivers_is_undeli
     // Arrange
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp]
     global.window_size = 2U;
+
     // [状態] - window_size を 2 とする。(DATA を 1 個受け取るたびに範囲を知らせるため)
     receiver_global.window_size = 2U;
 
@@ -798,6 +852,7 @@ TEST_F(porterCloseDeliveryFixture, message_split_between_two_receivers_is_undeli
     const int split_ret = sendNumber(kFragmentedSize); // [手順] - 3 個の DATA に分かれるメッセージを 1 件送る。
     const bool notified = wait_for([&] { return is_head_notified != 0; });
     sleep_ms(kReportedMs); // [手順] - 局 1 が先頭を受け取ったことを、送る局が確かめるまで待つ。
+
     // [手順] - 局 1 を閉じ、別のセッションで開き直す。データを送っていないため、戻り値は明示的に破棄する。
     (void)handles.close(1);
 
@@ -864,6 +919,7 @@ TEST_P(porterCloseDeliveryRejectTest, data_that_cannot_be_resent_is_undelivered)
     // [サブ手順参照 名前=SingleReceiver.watchReason 回数=PARAM]
     const auto missing = watchReason("NACK seq=1 not in window -> REJECT");
     disableExclusion(); // [状態] - 遅い相手を切断しない設定にする。
+
     // [状態] - 両端の window_size を 16 とする。
     global.window_size = 16U;
     receiver_global.window_size = 16U;
@@ -884,6 +940,7 @@ TEST_P(porterCloseDeliveryRejectTest, data_that_cannot_be_resent_is_undelivered)
     bool rejected = false;
     int64_t lost_seq = -1;
     std::array<uint8_t, POTR_IDENTITY_SIZE> identity{};
+
     // [状態] - 最初の欠落番号を控え、控えがなくなってから再送の要求だけを通す。
     set_filter(
         [&](const Wire &wire)
@@ -929,10 +986,12 @@ TEST_P(porterCloseDeliveryRejectTest, data_that_cannot_be_resent_is_undelivered)
     const int failures = sendNumbers(100);
     const int64_t newest = static_cast<int64_t>(next_number) - 1;
     const bool sent = wait_for([newest] { return s_logs[1].newest == newest; });
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         allow_request = true; // [手順] - 失った番号の再送を求め、同じ局と番号への拒否を待つ。
     }
+
     const bool refused = wait_for([&] { return rejected; }, kSilenceMaxMs);
     const bool marked = progress(GetParam().route).undelivered != 0;
     set_filter(nullptr); // [手順] - 通信を戻し、新しい番号が届くまで送る。
@@ -952,6 +1011,7 @@ TEST_P(porterCloseDeliveryRejectTest, data_that_cannot_be_resent_is_undelivered)
 
     // Assert
     EXPECT_TRUE(acknowledged && arrived); // [確認_正常系 回数=PARAM] - 確認後の追加分も届くこと。
+
     // [確認_異常系 回数=PARAM] - 控えがない番号 1 を求めた局に、その番号の REJECT が返ること。
     EXPECT_TRUE(refused && marked && lost_seq == 1 && missing->load());
     EXPECT_EQ(0, failures);       // [確認_正常系 回数=PARAM] - 100 件の送信をすべて受け付けたこと。
@@ -1016,6 +1076,7 @@ TEST_P(porterCloseDeliveryAbortTest, partially_sent_message_is_undelivered_only_
     {
         global.close_timeout = porter_test_time_setting_ms(kDeadlineMs); // [状態] - 閉じる期限を 300 ミリ秒とする。
     }
+
     // [状態] - 両端の window_size を 16 とする。
     global.window_size = 16U;
     receiver_global.window_size = 16U;
@@ -1023,10 +1084,12 @@ TEST_P(porterCloseDeliveryAbortTest, partially_sent_message_is_undelivered_only_
     // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(GetParam().route));
+
     if (!timed && GetParam().route.type == POTR_TYPE_UNICAST)
     {
         sleep_ms(kReportedMs); // [状態] - 受け取る局のすべての通知が、送る局へ届くまで待つ。
     }
+
     ASSERT_TRUE(confirmed(GetParam().route)); // [状態確認] - 初回の到着が確認済みであること。
 
     // [状態] - 局 1 が送るパケットをすべて失わせ、送ってよい範囲が進まないようにする。
@@ -1049,6 +1112,7 @@ TEST_P(porterCloseDeliveryAbortTest, partially_sent_message_is_undelivered_only_
     const int unblock_ret = potr_service_unblock(handles.values[kSender], POTR_BLOCK_ALL_PEERS, POTR_BLOCK_ALL_PATHS);
     set_filter(nullptr); // [手順] - 通信を戻し、新しい番号が届くまで送る。
     const bool recovered = sendUntilReceived(1);
+
     /* 破棄は送る局が自分で記録するため、確認を待たない。共有の宛先へは、送信が止まると、閉じるまで問い合わせない。 */
     // [手順] - 期限を過ぎる場合は、返信を止め、最後の 1 件を届ける。
     const bool last = sendLast(GetParam().route, timed, false);
@@ -1060,9 +1124,11 @@ TEST_P(porterCloseDeliveryAbortTest, partially_sent_message_is_undelivered_only_
     // Assert
     EXPECT_TRUE(last);                        // [確認_正常系 回数=PARAM] - 追加送信が成功し、最後の番号が届くこと。
     EXPECT_EQ(expected, receivedBy(1, 1)[0]); // [確認_正常系 回数=PARAM] - 破棄した番号以外の全件が届くこと。
+
     // [確認_異常系 回数=PARAM] - 待ち合わせなしの場合は未達が残り、期限を過ぎた場合だけ未確認分が残ること。
     EXPECT_TRUE(GetParam().flags != 0 ||
                 closed.trace.find(timed ? kTimedUndelivered : kOnlyUndelivered) != std::string::npos);
+
     // [確認_異常系 回数=PARAM] - 待ち合わせなしの場合だけ、送信側で破棄したことが未達の理由に挙がること。
     EXPECT_EQ(GetParam().flags == 0, dropped->load());
     EXPECT_TRUE(started);            // [確認_正常系 回数=PARAM] - 分割したメッセージの一部が渡されたこと。
@@ -1107,13 +1173,16 @@ TEST_P(porterCloseDeliverySealTest, accepted_message_dropped_before_transmission
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     const bool timed = GetParam().scene == Scene::kTimeout;
     uses_certificate = 1; // [状態] - 証明書方式を使う。
+
     if (timed)
     {
         global.close_timeout = porter_test_time_setting_ms(kDeadlineMs); // [状態] - 閉じる期限を 300 ミリ秒とする。
     }
+
     // [サブ手順参照 名前=SingleReceiver.watchReason 回数=PARAM]
     const auto dropped = watchReason(" reason=dropped ");
     const auto failed = std::make_shared<std::atomic<int>>(0);
+
     // [状態] - メッセージ番号 1 の DATA だけ、暗号化を失敗させて送出前に破棄させる。
     ON_CALL(mock_cplat, cplat_crypto_encrypt(_, _, _, _, _, _, _, _))
         .WillByDefault(
@@ -1134,6 +1203,7 @@ TEST_P(porterCloseDeliverySealTest, accepted_message_dropped_before_transmission
                 }
                 return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
             });
+
     // [サブ手順参照 名前=porterCloseDeliveryFixture.openAll 回数=PARAM]
     // [状態確認] - openAll() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(openAll(GetParam().route));
@@ -1150,7 +1220,9 @@ TEST_P(porterCloseDeliverySealTest, accepted_message_dropped_before_transmission
     {
         sleep_ms(1); // [手順] - 送信側の破棄の記録を待つ。
     }
+
     const bool recovered = sendNumber() == POTR_OK && waitReceived(1, 1); // [手順] - 番号 2 を届ける。
+
     // [手順] - 期限を過ぎる場合は、復旧分の到着を確認してから返信を止め、最後の 1 件を届ける。
     const bool last = sendLast(GetParam().route, timed);
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
@@ -1166,8 +1238,10 @@ TEST_P(porterCloseDeliverySealTest, accepted_message_dropped_before_transmission
     EXPECT_TRUE(dropped->load());             // [確認_異常系 回数=PARAM] - 送信側で破棄が記録されること。
     EXPECT_TRUE(recovered && last);           // [確認_正常系 回数=PARAM] - 後続の送信が成功し、最後まで届くこと。
     EXPECT_EQ(expected, receivedBy(1, 1)[0]); // [確認_正常系 回数=PARAM] - 番号 1 以外の全件が届くこと。
+
     // [確認_異常系 回数=PARAM] - 未達が記録され、期限を過ぎた場合だけ未確認分が残ること。
     EXPECT_THAT(closed.trace, HasSubstr(timed ? kTimedUndelivered : kOnlyUndelivered));
+
     // [確認_異常系 回数=PARAM] - 期限を過ぎた場合は POTR_ERR_TIMEOUT、ほかは POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(timed ? POTR_ERR_TIMEOUT : POTR_ERR_DISCONNECTED, closed.ret);
 }
@@ -1308,6 +1382,7 @@ TEST_P(porterCloseDeliveryFinTest, skipped_data_is_known_from_end_notice)
     // [手順] - 局 1 へ届く通信を戻し、局 1 が送る範囲の通知だけを失わせる。
     set_filter([](const Wire &wire)
                { return wire.is_to_receiver != 0 || (wire.flags & POTR_FLAG_FLOW_CONTROL) == 0U; });
+
     // [手順] - 局 1 がつながり直すのを待ってから、新しい番号が届くまで送る。(つながる前に届いたデータは捨てられ、範囲も増えないため)
     const bool reconnected = wait_for([] { return s_logs[1].connected > 1; });
     const bool recovered = sendUntilReceived(1);
@@ -1325,6 +1400,7 @@ TEST_P(porterCloseDeliveryFinTest, skipped_data_is_known_from_end_notice)
     EXPECT_TRUE(recovered);           // [確認_正常系 回数=PARAM] - 通信を戻した後のデータが届くこと。
     EXPECT_EQ(POTR_OK, receiver_ret); // [確認_正常系 回数=PARAM] - 局 1 を閉じる戻り値が POTR_OK であること。
     EXPECT_TRUE(finished);            // [確認_正常系 回数=PARAM] - 送る局が、局 1 の終了による切断を通知すること。
+
     // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
 }
@@ -1379,9 +1455,11 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
     {
         global.close_timeout = porter_test_time_setting_ms(kDeadlineMs); // [状態] - 閉じる期限を 300 ミリ秒とする。
     }
+
     // [サブ手順参照 名前=SingleReceiver.watchReason 回数=PARAM]
     const auto gone = watchReason(" reason=peer_gone ");
     const auto query = std::make_shared<std::atomic<bool>>(false);
+
     if (during)
     {
         // [状態] - 送る局を閉じるスレッドが、確認の問い合わせを送った時点を記録する。
@@ -1407,8 +1485,10 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
                     return result;
                 });
     }
+
     const auto held = std::make_shared<std::vector<uint8_t>>();
     const auto release = std::make_shared<std::atomic<bool>>(false);
+
     if (replay)
     {
         // [状態] - 次の局 1 の最初の受信で、保留した DATA を後続の PING より先に渡す。
@@ -1427,21 +1507,26 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
                     return result;
                 });
     }
+
     // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
     ASSERT_NO_FATAL_FAILURE(connect(route));
+
     if (!during && !restart)
     {
         sleep_ms(kReportedMs); // [状態] - 相手を先に閉じる場合は、周期の通知を待つ。
     }
+
     if (unicast)
     {
         ASSERT_EQ(0, sendNumbers(4));    // [状態確認] - FIN がない場合は先に 4 件送れること。
         ASSERT_TRUE(waitReceived(1, 1)); // [状態確認] - 4 件目まで届くこと。
     }
+
     ASSERT_TRUE(confirmed(route)); // [状態確認] - 先に送った分は確認済みであること。
     int64_t fin = -1;
     Clock::time_point fin_at{};
+
     // [状態] - 範囲の通知を止め、未確認を残す場合は最後の DATA を保留する。FIN の番号と時刻を控える。
     set_filter(
         [&](const Wire &wire)
@@ -1478,6 +1563,7 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
     Clock::time_point returned{};
     std::thread closing;
     bool queried = true;
+
     if (during)
     {
         // [手順] - 別スレッドで送る局を閉じ、そのスレッドの問い合わせが出るまで待つ。
@@ -1490,15 +1576,18 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
             });
         queried = wait_for([&] { return query->load(); }, kSilenceMaxMs);
     }
+
     const int receiver_ret = handles.close(1); // [手順] - 局 1 を閉じ、双方向の場合は切断を待つ。
     const bool finished = unicast || wait_for([] { return s_logs[kSender].disconnected > 0; }, kSilenceMaxMs);
     set_filter(nullptr);
     bool continued = true;
     bool first = true;
+
     if (restart)
     {
         // [手順] - 局 1 を開き直し、保留した番号 5 か次の番号 6 から受け取らせる。
         release->store(replay);
+
         // [サブ手順参照 名前=porterCloseDeliveryFixture.openStation 回数=PARAM]
         // [状態確認] - openStation() で致命的な失敗が発生しないこと。
         ASSERT_NO_FATAL_FAILURE(openStation(route, 1));
@@ -1509,6 +1598,7 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
         first = !release->load() && adopted.first == (replay ? 5U : 6U) && (adopted.undelivered != 0) == skips;
         continued = continued && sendLast(GetParam().route, timed);
     }
+
     if (during)
     {
         closing.join(); // [手順] - 送る局を閉じた時刻を調べる。
@@ -1517,24 +1607,30 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
     {
         closed = closeSender(); // [手順] - 送る局を閉じる。
     }
+
     auto expected = numbersFrom(0U);
     if (!is_complete && !replay && expected.size() > 5U)
     {
         expected.erase(expected.begin() + 5);
     }
+
     const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(returned - fin_at).count();
 
     // Assert
     EXPECT_TRUE(pending); // [確認_正常系 回数=PARAM] - 局 1 を閉じる前に未確認分が残っていること。
     EXPECT_TRUE(queried); // [確認_正常系 回数=PARAM] - 確認中の終了では閉じるスレッドが先に問い合わせたこと。
+
     // [確認_正常系 回数=PARAM] - FIN の有無と番号が合うこと。
     EXPECT_EQ(unicast ? -1 : static_cast<int64_t>(expected_newest) + 1, fin);
+
     // [確認_正常系 回数=PARAM] - 確認中の FIN から 1 秒の無応答を待たずに戻ること。
     EXPECT_TRUE(!during || (returned >= fin_at && delay < kSilenceMinMs));
     EXPECT_TRUE(continued); // [確認_正常系 回数=PARAM] - 起動し直した相手に後続の最後まで届くこと。
+
     // [確認_正常系 回数=PARAM] - 新しい相手の開始番号が合い、番号 5 を飛ばした場合だけ交代による未達が残ること。
     EXPECT_TRUE(first && (!restart || gone->load() == skips));
     EXPECT_EQ(expected, receivedBy(1, 1)[0]); // [確認_正常系 回数=PARAM] - 予定した全件が順番どおり届くこと。
+
     // [確認_異常系 回数=PARAM] - 引継ぎで飛ばした分が未達に残り、期限を過ぎた場合だけ未確認分も残ること。
     EXPECT_TRUE(!skips || closed.trace.find(timed ? kTimedUndelivered : kOnlyUndelivered) != std::string::npos);
     EXPECT_EQ(0, failures);           // [確認_正常系 回数=PARAM] - 5 件の送信をすべて受け付けたこと。
@@ -1544,6 +1640,7 @@ TEST_P(porterCloseDeliveryEarlyCloseTest, end_notice_decides_result_without_wait
 
     // [確認_正常系 回数=PARAM] - 閉じる関数の戻り値が GetParam().expected_ret であること。
     EXPECT_EQ(GetParam().expected_ret, closed.ret);
+
     // [確認_正常系 回数=PARAM] - 先に FIN が届いた場合は約 1 秒の確認を待たずに戻ること。
     EXPECT_TRUE(during || restart || closed.elapsed_ms < kSilenceMinMs);
 }
@@ -1585,6 +1682,7 @@ TEST_P(porterCloseDeliveryFirstNoticeTest, skipped_data_is_known_without_first_n
     const bool expired = wait_for([] { return s_logs[1].disconnected > 0; });
     set_filter([](const Wire &wire) { return !is_notice(wire); });
     const bool recovered = sendUntilReceived(1); // [手順] - 局 1 へ届く通信だけを戻し、新しい番号が届くまで送る。
+
     // [手順] - すべての通信を戻し、局 1 の通知が届くまで待つ。
     set_filter(nullptr);
     sleep_ms(kReportedMs);
@@ -1594,6 +1692,7 @@ TEST_P(porterCloseDeliveryFirstNoticeTest, skipped_data_is_known_without_first_n
     EXPECT_EQ(0, failures); // [確認_正常系 回数=PARAM] - 5 件の送信をすべて受け付けたこと。
     EXPECT_TRUE(expired);   // [確認_異常系 回数=PARAM] - 局 1 が、期限切れによる切断を通知すること。
     EXPECT_TRUE(recovered); // [確認_正常系 回数=PARAM] - 通信を戻した後のデータが届くこと。
+
     // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
 

@@ -9,6 +9,7 @@ namespace
 
 /* 毎秒 8 Mbit。1 マイクロ秒に 1 バイトである。 */
 constexpr uint64_t kRate = 8000000U;
+
 /* 200 バイトのペイロードを満たすメッセージの大きさと、そのパケットの長さ。 */
 constexpr size_t kFullMessage = 194U;
 constexpr uint32_t kFullPacket = 296U;
@@ -29,6 +30,7 @@ class potrSendThreadTcpRateTest : public potrSendThreadQueueFixture
         hold_sent(4U);
         push_message(kFullMessage); // [状態] - 296 バイトのパケットになる、新しいメッセージを 1 件登録する。
         ctx_.path_group_state.resend_group = 2U;
+
         // [状態] - 切り替え先のグループ 2 への送り直しが終わるまで、送り直しを求める経路の選択とする。
         ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
             .WillByDefault(
@@ -61,10 +63,12 @@ TEST_F(potrSendThreadTcpRateTest, retained_data_is_resent_within_limit)
     // Assert
     // [確認_正常系] - sent_seqs() の戻り値が、保持していた 0 から 3 と、新しい 4 の順であること。
     EXPECT_EQ((std::vector<uint32_t>{0U, 1U, 2U, 3U, 4U}), sent_seqs());
+
     // [確認_正常系] - それぞれ、必要な残量がたまった 0、0、13、116、412 マイクロ秒の時点で送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 0, 13, 116, 412}), sent_times_us());
     EXPECT_EQ(1, sent_[3].retransmit); // [確認_正常系] - sent_[3].retransmit が 1 であること。
     EXPECT_EQ(0, sent_[4].retransmit); // [確認_正常系] - sent_[4].retransmit が 0 であること。
+
     // [確認_正常系] - ctx_.path_group_state.resend_group が 0 であること。(送り直しを終えた記録)
     EXPECT_EQ(0, ctx_.path_group_state.resend_group);
 }
@@ -97,6 +101,7 @@ TEST_F(potrSendThreadTcpRateTest, suppress_during_resend_stops_only_new_data)
     // [サブ手順参照 名前=potrSendThreadTcpRateTest.SetUp]
     int suppressed = 0;
     cplat_atomic_store_u64(&ctx_.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - potr_internal_flow_control_suppressed() から、待ち時間に 1 秒を設定して suppressed を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_flow_control_suppressed(_, _, _, _))
         .WillByDefault(
@@ -132,11 +137,12 @@ TEST_F(potrSendThreadTcpRateTest, suppress_is_rechecked_even_when_budget_remains
     // [サブ手順参照 名前=potrSendThreadTcpRateTest.SetUp]
     int suppressed = 0;
     potr_internal_send_limiter_dispose(&ctx_.send_limiter);
-    use_rate(
-        kRate,
-        410U); // [状態] - 集中許容量を、4 個目の送り直しで待ち、その後に新しい DATA も続けて送れる 410 バイトとする。
+
+    // [状態] - 集中許容量を、4 個目の送り直しで待ち、その後に新しい DATA も続けて送れる 410 バイトとする。
+    use_rate(kRate, 410U);
     oversleep_ns_ = 1000 * kUs; // [状態] - 待ちが、期限を 1,000 マイクロ秒過ぎて戻るものとする。
     cplat_atomic_store_u64(&ctx_.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - potr_internal_flow_control_suppressed() から、待ち時間に 1 秒を設定して suppressed を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_flow_control_suppressed(_, _, _, _))
         .WillByDefault(
@@ -170,6 +176,7 @@ TEST_F(potrSendThreadTcpRateTest, close_deadline_ends_wait)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadTcpRateTest.SetUp]
     push_message(kFullMessage);
+
     // [状態] - 100 マイクロ秒の時点で、送信キューを POTR_ERR_TIMEOUT で中断する。
     at(100 * kUs, [this]() { potr_internal_send_queue_abort(&ctx_.send_queue, POTR_ERR_TIMEOUT); });
 

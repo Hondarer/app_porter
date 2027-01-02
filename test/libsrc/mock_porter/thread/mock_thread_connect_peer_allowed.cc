@@ -9,9 +9,11 @@ MOCK_WEAK_IMPL(int, thread_connect_peer_allowed, const potr_context *ctx, int pa
                const cplat_ipv4_endpoint *peer_addr)
 {
     int mock_ret = 1;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->thread_connect_peer_allowed(ctx, path_idx, peer_addr);
     }
+
     return mock_ret;
 }

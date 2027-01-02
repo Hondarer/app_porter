@@ -22,10 +22,12 @@ inline bool porter_test_start_error_trace()
     {
         return false;
     }
+
     if (cplat_tracer_set_stderr_level(tracer, CPLAT_TRACE_LEVEL_ERROR) != CPLAT_OK)
     {
         return false;
     }
+
     return cplat_tracer_start(tracer) == CPLAT_OK;
 }
 

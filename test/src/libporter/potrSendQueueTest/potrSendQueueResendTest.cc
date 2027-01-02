@@ -85,9 +85,11 @@ TEST_F(potrSendQueueResendTest, pop_yields_to_resend_request)
     // [サブ手順参照 名前=potrSendQueueResendTest.SetUp]
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
     potr_internal_payload_elem elem = {};
+
     // [状態] - エントリを 2 件登録しておく。
     // [状態確認] - 1 件目の potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q_, 0, 0, payload, sizeof(payload)));
+
     // [状態確認] - 2 件目の potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q_, 0, 0, payload, sizeof(payload)));
 
@@ -105,10 +107,11 @@ TEST_F(potrSendQueueResendTest, pop_yields_to_resend_request)
     const int pop_finished = potr_internal_send_queue_pop(&q_, &elem, &running_); // [手順] - もう一度、取り出す。
 
     // Assert
-    EXPECT_EQ(
-        0, taken_before); // [確認_正常系] - 要求の前の potr_internal_send_queue_take_resend() の戻り値が 0 であること。
-    EXPECT_EQ(POTR_ERR_TIMEOUT,
-              pop_requested);       // [確認_正常系] - 要求中の取り出しの戻り値が POTR_ERR_TIMEOUT であること。
+    // [確認_正常系] - 要求の前の potr_internal_send_queue_take_resend() の戻り値が 0 であること。
+    EXPECT_EQ(0, taken_before);
+
+    // [確認_正常系] - 要求中の取り出しの戻り値が POTR_ERR_TIMEOUT であること。
+    EXPECT_EQ(POTR_ERR_TIMEOUT, pop_requested);
     EXPECT_EQ(2U, count_requested); // [確認_正常系] - count_requested が 2 であること。(取り出していないことの確認)
     EXPECT_EQ(1, taken_first);      // [確認_正常系] - 1 回目の受け取りの戻り値が 1 であること。
     EXPECT_EQ(0, taken_second); // [確認_正常系] - 2 回目の受け取りの戻り値が 0 であること。(件数を持たないことの確認)
@@ -151,6 +154,7 @@ TEST_P(potrSendQueueResendWakeTest, request_wakes_waiting_thread)
     // Arrange
     // [サブ手順参照 名前=potrSendQueueResendTest.SetUp 回数=PARAM]
     const WakeParam &param = GetParam();
+
     // [状態] - 別のスレッドで、空のキューに対して param.kind の待ち方で 60 秒まで待つ。
     std::future<int> waiting = std::async(std::launch::async,
                                           [this, &param]()
@@ -183,12 +187,14 @@ TEST_P(potrSendQueueResendWakeTest, request_wakes_waiting_thread)
         cplat_atomic_store_i32(&running_, 0, CPLAT_MEMORY_ORDER_RELEASE);
         StopWaiting();
     }
+
     const int wait_ret = waiting.get();
 
     // Assert
-    EXPECT_EQ(std::future_status::timeout,
-              before); // [確認_正常系] - before が timeout であること。(要求の前は待っていることの確認)
+    // [確認_正常系] - before が timeout であること。(要求の前は待っていることの確認)
+    EXPECT_EQ(std::future_status::timeout, before);
     EXPECT_EQ(std::future_status::ready, after); // [確認_正常系] - after が ready であること。
+
     // [確認_正常系] - wait_ret が POTR_ERR_TIMEOUT であること。(エントリを取り出さずに戻ったことの確認)
     EXPECT_EQ(POTR_ERR_TIMEOUT, wait_ret);
 }
@@ -246,17 +252,21 @@ TEST_F(potrSendQueueResendTest, resend_request_blocks_drained)
     {
         StopWaiting();
     }
+
     waiting.get();
 
     // Assert
     EXPECT_EQ(POTR_OK, empty_ret); // [確認_正常系] - 何もない場合の戻り値が POTR_OK であること。
-    EXPECT_EQ(POTR_ERR_TIMEOUT,
-              requested_ret);                // [確認_正常系] - 要求がある場合の戻り値が POTR_ERR_TIMEOUT であること。
+
+    // [確認_正常系] - 要求がある場合の戻り値が POTR_ERR_TIMEOUT であること。
+    EXPECT_EQ(POTR_ERR_TIMEOUT, requested_ret);
     EXPECT_EQ(1, taken);                     // [確認_正常系] - 1 回目の受け取りの戻り値が 1 であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, active_ret); // [確認_正常系] - 処理している間の戻り値が POTR_ERR_TIMEOUT であること。
+
     // [確認_正常系] - 次の要求が残る場合の戻り値が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, next_ret);
     EXPECT_EQ(1, taken_next); // [確認_正常系] - 次の要求の受け取りの戻り値が 1 であること。
+
     // [確認_正常系] - before が timeout であること。(2 回目の処理を終えるまで待つことの確認)
     EXPECT_EQ(std::future_status::timeout, before);
     EXPECT_EQ(std::future_status::ready, after); // [確認_正常系] - after が ready であること。
@@ -275,6 +285,7 @@ TEST_F(potrSendQueueResendTest, failure_is_readable)
     // [手順] - failure を設定する前に potr_internal_send_queue_get_failure() を呼び出す。
     const int before = potr_internal_send_queue_get_failure(&q_);
     q_.failure = POTR_ERR_TIMEOUT; // [手順] - 待機中断理由 failure に POTR_ERR_TIMEOUT を設定する。
+
     // [手順] - failure を設定した後に potr_internal_send_queue_get_failure() を呼び出す。
     const int after = potr_internal_send_queue_get_failure(&q_);
 
@@ -335,15 +346,18 @@ TEST_P(potrSendQueueMeasureTest, measures_packed_length)
     const uint8_t payload[16] = {};
     potr_internal_payload_elem elem = {};
     potr_internal_payload_elem first = {};
+
     for (int i = 0; i < 7; i++)
     {
         // [状態] - 7 件を登録して取り出し、後続のエントリが領域の末尾をまたぐようにする。
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q_, 0, 0, payload, 1U));
+
         // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q_, &elem));
         potr_internal_send_queue_complete(&q_);
     }
+
     for (const QueuedEntry &entry : param.queued)
     {
         // [状態] - param.queued のエントリを登録する。
@@ -351,6 +365,7 @@ TEST_P(potrSendQueueMeasureTest, measures_packed_length)
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait_epoch(&q_, entry.peer_id, entry.epoch, entry.flags,
                                                                     payload, entry.size, &running_));
     }
+
     first.peer_id = param.first.peer_id;
     first.peer_drop_epoch = param.first.epoch;
     first.flags = param.first.flags;

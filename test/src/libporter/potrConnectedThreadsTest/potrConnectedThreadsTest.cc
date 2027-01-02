@@ -63,10 +63,12 @@ static int fake_send_start(potr_context *ctx)
 {
     s_calls.send_start_calls++;
     s_order.push_back("send_start");
+
     if (s_calls.send_start_result == POTR_OK)
     {
         ctx->send_thread = fake_send_thread();
     }
+
     return s_calls.send_start_result;
 }
 
@@ -76,10 +78,12 @@ static int fake_recv_start(potr_context *ctx, int path_idx)
     s_order.push_back("recv_start");
     s_calls.ping_state_at_recv_start =
         (int)cplat_atomic_load_u8(&ctx->path_ping_state[path_idx], CPLAT_MEMORY_ORDER_RELAXED);
+
     if (s_calls.recv_start_result == POTR_OK)
     {
         cplat_atomic_store_i32(&ctx->running[path_idx], 1, CPLAT_MEMORY_ORDER_RELAXED);
     }
+
     return s_calls.recv_start_result;
 }
 
@@ -90,6 +94,7 @@ int potr_internal_tcp_send_ping_now(potr_context *ctx, int path_idx)
     std::lock_guard<std::mutex> lock(s_ping_mutex);
     s_calls.tcp_send_ping_calls++;
     s_order.push_back("tcp_send_ping");
+
     return s_calls.tcp_send_ping_result;
 }
 
@@ -99,6 +104,7 @@ static int fake_health_start(potr_context *ctx, int path_idx)
     (void)path_idx;
     s_calls.health_start_calls++;
     s_order.push_back("health_start");
+
     return s_calls.health_start_result;
 }
 
@@ -211,6 +217,7 @@ TEST_F(potrConnectedThreadsTest, send_failure_releases_conn_without_stopping_uns
     EXPECT_EQ(1, s_calls.release_conn_calls);       // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
     EXPECT_EQ(11U, s_calls.last_request_close_gen); // [確認_異常系] - s_calls.last_request_close_gen が 11 であること。
     EXPECT_EQ(11U, s_calls.last_release_conn_gen);  // [確認_異常系] - s_calls.last_release_conn_gen が 11 であること。
+
     // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
 }
@@ -229,12 +236,14 @@ TEST_F(potrConnectedThreadsTest, recv_failure_keeps_send_thread_started_by_this_
     EXPECT_EQ(POTR_ERR_IO, actual_ret);
     EXPECT_EQ(1, s_calls.send_start_calls); // [確認_異常系] - s_calls.send_start_calls が 1 であること。
     EXPECT_EQ(1, s_calls.recv_start_calls); // [確認_異常系] - s_calls.recv_start_calls が 1 であること。
-    EXPECT_EQ(fake_send_thread(),
-              ctx.send_thread);                // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
+
+    // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
+    EXPECT_EQ(fake_send_thread(), ctx.send_thread);
     EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
     EXPECT_EQ(0, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 0 であること。
     EXPECT_EQ(0, s_calls.stop_health_calls);   // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
     EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+
     // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
 }
@@ -274,14 +283,18 @@ TEST_F(potrConnectedThreadsTest, bootstrap_ping_failure_rolls_back_in_order)
     EXPECT_EQ(1, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 1 であること。
     EXPECT_EQ(0, s_calls.stop_health_calls);   // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
     EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+
     // [確認_異常系] - 起動と巻き戻しの呼び出しの順序が、起動の 3 件、request_close、join_recv、release_conn であること。
     EXPECT_EQ((std::vector<std::string>{"send_start", "recv_start", "tcp_send_ping", "request_close", "join_recv",
                                         "release_conn"}),
               s_order);
-    EXPECT_EQ(fake_send_thread(),
-              ctx.send_thread); // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
+
+    // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
+    EXPECT_EQ(fake_send_thread(), ctx.send_thread);
+
     // [確認_異常系] - cplat_atomic_load_i32() の戻り値が 0 であること。(ctx.running[0] が停止状態になったことの確認)
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.running[0], CPLAT_MEMORY_ORDER_RELAXED));
+
     // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
 }
@@ -305,9 +318,11 @@ TEST_F(potrConnectedThreadsTest, health_failure_rolls_back_recv_and_keeps_new_se
     EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
     EXPECT_EQ(1, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 1 であること。
     EXPECT_EQ(0, s_calls.stop_health_calls);   // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
-    EXPECT_EQ(fake_send_thread(),
-              ctx.send_thread);               // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
+
+    // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
+    EXPECT_EQ(fake_send_thread(), ctx.send_thread);
     EXPECT_EQ(1, s_calls.release_conn_calls); // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+
     // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
 }
@@ -349,6 +364,7 @@ TEST_F(potrConnectedThreadsTest, success_sets_ping_state_without_rollback)
     EXPECT_EQ(0, s_calls.request_close_calls); // [確認_正常系] - s_calls.request_close_calls が 0 であること。
     EXPECT_EQ(0, s_calls.join_recv_calls);     // [確認_正常系] - s_calls.join_recv_calls が 0 であること。
     EXPECT_EQ(0, s_calls.release_conn_calls);  // [確認_正常系] - s_calls.release_conn_calls が 0 であること。
+
     // [確認_正常系] - s_calls.last_set_ping_state が POTR_PING_STATE_UNDEFINED であること。
     EXPECT_EQ((int)POTR_PING_STATE_UNDEFINED, s_calls.last_set_ping_state);
 }
@@ -367,6 +383,7 @@ TEST_F(potrConnectedThreadsTest, ping_state_is_reset_before_recv_start)
     // [確認_正常系] - potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_ret);
     EXPECT_EQ(1, s_calls.set_ping_state_calls); // [確認_正常系] - s_calls.set_ping_state_calls が 1 であること。
+
     // [確認_正常系] - s_calls.ping_state_at_recv_start が POTR_PING_STATE_UNDEFINED であること。
     EXPECT_EQ((int)POTR_PING_STATE_UNDEFINED, s_calls.ping_state_at_recv_start);
 }
@@ -379,14 +396,15 @@ TEST_F(potrConnectedThreadsTest, terminated_send_thread_is_not_restarted)
     // Arrange
     potr_internal_connected_threads_ops ops = make_ops();
     ctx.send_thread = fake_send_thread(); // [状態] - 終了待ちの済んでいない send スレッドのハンドルを設定する。
-    cplat_atomic_store_i32(&ctx.send_thread_running, 0,
-                           CPLAT_MEMORY_ORDER_RELAXED); // [状態] - send スレッドの実行フラグを停止にする。
+
+    // [状態] - send スレッドの実行フラグを停止にする。
+    cplat_atomic_store_i32(&ctx.send_thread_running, 0, CPLAT_MEMORY_ORDER_RELAXED);
 
     // Pre-Assert
 
     // Act
-    int actual_ret =
-        potr_internal_start_connected_threads(&ctx, 0, 20U, &ops); // [手順] - 経路 0 のスレッドを起動する。
+    // [手順] - 経路 0 のスレッドを起動する。
+    int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 20U, &ops);
 
     // Assert
     // [確認_正常系] - potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
@@ -408,8 +426,8 @@ TEST_F(potrConnectedThreadsTest, tcp_receiver_does_not_start_send_thread)
     // Pre-Assert
 
     // Act
-    int actual_ret =
-        potr_internal_start_connected_threads(&ctx, 0, 21U, &ops); // [手順] - 経路 0 のスレッドを起動する。
+    // [手順] - 経路 0 のスレッドを起動する。
+    int actual_ret = potr_internal_start_connected_threads(&ctx, 0, 21U, &ops);
 
     // Assert
     // [確認_正常系] - potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
@@ -452,21 +470,25 @@ TEST_P(potrConnectedThreadsOrderTest, only_first_path_starts_send_thread)
     // Pre-Assert
 
     // Act
-    int actual_first = potr_internal_start_connected_threads(&ctx, param.first_path, 31U,
-                                                             &ops); // [手順] - 最初の経路のスレッドを起動する。
+    // [手順] - 最初の経路のスレッドを起動する。
+    int actual_first = potr_internal_start_connected_threads(&ctx, param.first_path, 31U, &ops);
     int actual_calls_after_first = s_calls.send_start_calls;
-    int actual_second = potr_internal_start_connected_threads(&ctx, param.second_path, 32U,
-                                                              &ops); // [手順] - 次の経路のスレッドを起動する。
+
+    // [手順] - 次の経路のスレッドを起動する。
+    int actual_second = potr_internal_start_connected_threads(&ctx, param.second_path, 32U, &ops);
 
     // Assert
     // [確認_正常系 回数=PARAM] - 最初の経路の potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_first);
+
     // [確認_正常系 回数=PARAM] - 最初の経路の起動の後に、send スレッドの起動の回数が 1 であること。
     EXPECT_EQ(1, actual_calls_after_first);
+
     // [確認_正常系 回数=PARAM] - 次の経路の potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_second);
-    EXPECT_EQ(1,
-              s_calls.send_start_calls); // [確認_正常系 回数=PARAM] - s_calls.send_start_calls が 1 のままであること。
+
+    // [確認_正常系 回数=PARAM] - s_calls.send_start_calls が 1 のままであること。
+    EXPECT_EQ(1, s_calls.send_start_calls);
     EXPECT_EQ(2, s_calls.recv_start_calls); // [確認_正常系 回数=PARAM] - s_calls.recv_start_calls が 2 であること。
 }
 // [サブ手順参照 名前=potrConnectedThreadsTest.TearDown 回数=PARAM]
@@ -500,15 +522,19 @@ static int overlapping_send_start(potr_context *ctx)
     const int64_t order = ++s_overlap.entered;
 
     s_overlap.changed.notify_all();
+
     if (order == 1)
     {
         (void)s_overlap.changed.wait_for(lock, std::chrono::milliseconds(300), [] { return s_overlap.entered > 1; });
+
         if (s_overlap.first_result != POTR_OK)
         {
             return static_cast<int>(s_overlap.first_result);
         }
     }
+
     ctx->send_thread = fake_send_thread();
+
     return POTR_OK;
 }
 
@@ -551,6 +577,7 @@ TEST_P(potrConnectedThreadsOverlapTest, send_thread_start_is_serialized)
         overlapping_thread_stop, overlapping_thread_stop, overlapping_conn_close, overlapping_set_path_ping_state};
     int actual_first = POTR_ERR_UNKNOWN;
     int actual_second = POTR_ERR_UNKNOWN;
+
     {
         std::lock_guard<std::mutex> lock(s_overlap.mutex);
         s_overlap.entered = 0;
@@ -561,19 +588,23 @@ TEST_P(potrConnectedThreadsOverlapTest, send_thread_start_is_serialized)
 
     // Act
     std::thread first([&] { actual_first = potr_internal_start_connected_threads(&ctx, 1, 41U, &ops); });
+
     {
         std::unique_lock<std::mutex> lock(s_overlap.mutex);
         (void)s_overlap.changed.wait_for(lock, std::chrono::seconds(10), [] { return s_overlap.entered > 0; });
     } // [手順] - 別のスレッドで経路 1 のスレッドを起動し、send スレッドの起動の処理に入るまで待つ。
-    actual_second = potr_internal_start_connected_threads(&ctx, 0, 42U,
-                                                          &ops); // [手順] - その間に、経路 0 のスレッドを起動する。
+
+    // [手順] - その間に、経路 0 のスレッドを起動する。
+    actual_second = potr_internal_start_connected_threads(&ctx, 0, 42U, &ops);
     first.join();
 
     // Assert
     // [確認_正常系 回数=PARAM] - send スレッドの起動の回数が param.expected_starts であること。
     EXPECT_EQ(param.expected_starts, static_cast<int>(s_overlap.entered));
+
     // [確認_正常系 回数=PARAM] - 経路 1 の potr_internal_start_connected_threads() の戻り値が param.first_result であること。
     EXPECT_EQ(param.first_result, actual_first);
+
     // [確認_正常系 回数=PARAM] - 経路 0 の potr_internal_start_connected_threads() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_second);
     EXPECT_EQ(fake_send_thread(), ctx.send_thread); // [確認_正常系 回数=PARAM] - send スレッドが残っていること。

@@ -70,25 +70,30 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
     const potr_global_config global = global_configuration();
     constexpr unsigned message_count = 20U;
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
     certificate_configuration sender(type, 0, "server", "client", ports[0], ports[1]);
     certificate_configuration receiver(type, 0, "client", "server", ports[0], ports[1]);
+
     // [状態] - 両端を、127.0.0.1 と 127.0.0.2 の 2 経路にする。
     for (potr_service_def *definition : {&sender.definition, &receiver.definition})
     {
         definition->dst_addr[0][0] = '\0';
         cplat_strcpy(definition->src_addr[1], sizeof(definition->src_addr[1]), "127.0.0.2");
+
         if (type == POTR_TYPE_BROADCAST || type == POTR_TYPE_BROADCAST_RAW)
         {
             definition->multicast_group[0] = '\0';
             cplat_strcpy(definition->broadcast_addr, sizeof(definition->broadcast_addr), "127.255.255.255");
         }
     }
+
     service_handle receiving;
     service_handle sending;
     delivered.store(0U);
@@ -97,6 +102,7 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
         std::lock_guard<std::mutex> lock(s_mutex);
         s_numbered.clear();
     }
+
     // [状態] - 受信者を開く。
     // [状態確認] - 受信者の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
@@ -109,6 +115,7 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
     const int open_ret = potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                            nullptr, &sending.value, nullptr);
     ASSERT_EQ(POTR_OK, open_ret); // [確認_正常系 回数=PARAM] - open_ret が POTR_OK であること。
+
     // [手順] - 鍵の確立を待つため、最初の 1 件が届くまで送る。
     const bool is_established = send_until_delivered(sending.value, 1U, std::chrono::seconds(10));
     unsigned sent = 0U;

@@ -94,6 +94,7 @@ template <size_t Index> void record_event(int64_t, potr_peer_id peer, potr_event
     {
         log.disconnected++;
     }
+
     s_changed.notify_all();
 }
 
@@ -121,6 +122,7 @@ uint64_t read_be(const uint8_t *bytes, size_t size)
     {
         value = (value << 8U) | bytes[i];
     }
+
     return value;
 }
 
@@ -164,6 +166,7 @@ class boundary_filter
         {
             return true;
         }
+
         const uint64_t flags = read_be(wire + POTR_PKT_OFF_FLAGS, POTR_PKT_SIZE_FLAGS);
         const uint64_t seq = read_be(wire + POTR_PKT_OFF_SEQ_NUM, POTR_PKT_SIZE_SEQ_NUM);
         const counter_value counter = {read_be(wire + POTR_PKT_OFF_TX_COUNTER_HIGH, POTR_PKT_SIZE_TX_COUNTER_HIGH),
@@ -176,10 +179,12 @@ class boundary_filter
         {
             return true;
         }
+
         current.counters.insert(counter);
         current.packets++;
         current.before += is_before ? 1U : 0U;
         current.after += is_before ? 0U : 1U;
+
         if ((flags & POTR_FLAG_DATA) != 0U)
         {
             if (current.has_lost == 0)
@@ -188,16 +193,20 @@ class boundary_filter
                 current.lost_seq = seq;
                 return false;
             }
+
             current.resent += (seq == current.lost_seq) ? 1U : 0U;
         }
+
         if ((flags & POTR_FLAG_NACK) != 0U)
         {
             if (is_before)
             {
                 return false;
             }
+
             current.nack_passed++;
         }
+
         return true;
     }
 
@@ -230,6 +239,7 @@ potr_internal_tx_session &tx_session_of(potr_context &context)
             return context.peers[i].tx_session;
         }
     }
+
     return context.tx_session;
 }
 
@@ -285,6 +295,7 @@ counter_value highest_received(potr_context *handle)
                          cplat_local_lock_unlock(context.peers_mutex);
                      }
                  });
+
     return highest;
 }
 
@@ -293,6 +304,7 @@ uint64_t connection_generation(potr_context *handle)
     uint64_t generation = 0U;
 
     with_context(handle, [&](potr_context &context) { generation = context.tcp_conn_generation[0]; });
+
     return generation;
 }
 
@@ -313,12 +325,14 @@ void apply_mode(potr_service_def &definition, generation_mode mode)
     {
         return;
     }
+
     definition.auth = POTR_AUTH_PSK;
     definition.cert_file = nullptr;
     definition.key_file = nullptr;
     definition.ca_file = nullptr;
     definition.peer_names = nullptr;
     definition.peer_name_count = 0U;
+
     if (mode == generation_mode::psk)
     {
         definition.encrypt_enabled = 1;
@@ -349,15 +363,19 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
     global.udp_health_interval = porter_test_time_setting_ms(100U);
     global.udp_health_timeout = porter_test_time_setting_ms(20000U);
     global.tcp_health_timeout = porter_test_time_setting_ms(20000U);
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_logs[0] = station_log{};
         s_logs[1] = station_log{};
     }
+
     std::vector<uint16_t> ports;
+
     // [状態] - 2 局と中継役が使うポートを allocateTestPorts() で 4 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(4U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -365,14 +383,17 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
     certificate_configuration sender(param.type, 0, "server", "client", ports[1], ports[0]);
     certificate_configuration receiver(param.type, 0, "client", "server", ports[receiver_port],
                                        ports[uses_relay ? 2U : 0U]);
+
     if (param.type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
         sender.definition.type = POTR_TYPE_UNICAST_BIDIR;
     }
+
     apply_mode(sender.definition, param.mode);
     apply_mode(receiver.definition, param.mode);
     boundary_filter filter;
     porter_test_udp_relay relay(ports);
+
     if (uses_relay)
     {
         // [状態] - UDP のユニキャストでは、2 局の間に、パケットを観測して一部を捨てる中継役を置く。
@@ -380,11 +401,14 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
         ASSERT_TRUE(relay.start([&](porter_test_udp_relay::direction direction, const uint8_t *wire, size_t size)
                                 { return filter.pass(static_cast<size_t>(direction), wire, size); }));
     }
+
     service_handle stations[2];
+
     // [状態] - param の種別と保護の方式で、受信側と送信側のサービスを開く。
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                          0U, kRecorders[1], &stations[1].value, nullptr));
+
     // [状態確認] - 送信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          two_way ? kRecorders[0] : nullptr, &stations[0].value, nullptr));
@@ -392,6 +416,7 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
     { return (param.type == POTR_TYPE_UNICAST_BIDIR_N1 && from == 1U) ? POTR_PEER_ALL : POTR_PEER_NA; };
     const auto has_last = [&](size_t to, const std::string &text)
     { return !s_logs[to].data.empty() && s_logs[to].data.back() == text; };
+
     // [状態] - from の局から、接続と鍵の確立を待つために、相手に届くまで繰り返して送るラムダ send_until_arrival() を用意する。
     const auto send_until_arrival = [&](size_t from, const std::string &text)
     {
@@ -403,8 +428,10 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
                                     nullptr);
             arrived = wait_for([&] { return has_last(1U - from, text); }, 50);
         }
+
         return arrived;
     };
+
     // [状態] - from の局から 1 回だけ送り、相手に届くまで待つラムダ send_once() を用意する。
     const auto send_once = [&](size_t from, const std::string &text)
     {
@@ -417,23 +444,28 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
     {
         // [状態確認] - 接続と鍵の確立を待って送った "warm" が届くこと。
         ASSERT_TRUE(send_until_arrival(from, "warm"));
+
         // [状態確認] - 送り直した "warm" がすべて届いた後に、"sync" が届くこと。
         ASSERT_TRUE(send_once(from, "sync"));
     }
+
     // 受信側は、最大の番号に最も近い値へ復元するため、境界をまたぐ前に、境界の近くの番号を受け入れさせておく。
     // [状態] - 双方の送出番号を境界の 1,000 個手前に進め、その番号のパケットを相手が受け入れた状態にする。
     for (service_handle &station : stations)
     {
         set_next_counter(station.value, near_boundary);
     }
+
     for (size_t from = 0U; from < direction_count; from++)
     {
         ASSERT_TRUE(send_once(from, "near")); // [状態確認] - 境界の近くの番号で送った "near" が届くこと。
     }
+
     // [状態] - 双方が、指定した番号以上のパケット (片方向の UDP の送信側では受信報告) を受け入れるまで待つラムダ wait_for_highest() を用意する。
     const auto wait_for_highest = [&](const counter_value &expected_counter)
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+
         // 片方向の TCP は、受信側からの受信報告がないため、受信側だけを確かめる。暗号化しない場合は、番号を記録しない。
         const bool checks_sender = !is_tcp(param.type) || two_way;
         bool is_reached = param.mode == generation_mode::plain;
@@ -443,6 +475,7 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
                          (!checks_sender || highest_received(stations[0].value) >= expected_counter);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+
         return is_reached;
     };
     ASSERT_TRUE(wait_for_highest(near_boundary)); // [状態確認] - wait_for_highest() の戻り値が true であること。
@@ -456,10 +489,12 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
 
     // Act
     filter.arm({start.first & UINT32_MAX, start.second});
+
     for (service_handle &station : stations)
     {
         set_next_counter(station.value, start); // [手順] - 双方の送出番号を、境界の直前に進める。
     }
+
     for (size_t n = 0U; n < kMessageCount; n++)
     {
         for (size_t from = 0U; from < direction_count; from++)
@@ -467,14 +502,17 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
             const std::string text = "m" + std::to_string(n);
             const potr_peer_id peer =
                 (param.type == POTR_TYPE_UNICAST_BIDIR_N1 && from == 1U) ? before[1].last_peer : POTR_PEER_NA;
+
             // [手順] - 送れる向きのそれぞれで、10 件ずつ交互に potr_service_send() を呼び出す。中継役は、向きごとに 1 個目の DATA を捨てる。
             send_rets.push_back(
                 potr_service_send(stations[from].value, peer, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr));
             expected[1U - from].push_back(text);
         }
     }
+
     const bool arrived = wait_for(
         [&] { return s_logs[0].data.size() >= expected[0].size() && s_logs[1].data.size() >= expected[1].size(); });
+
     // [手順] - 双方が、境界以後の番号のパケットを受け入れるまで待機する。
     const bool all_crossed = wait_for_highest(boundary);
     const station_log after[2] = {snapshot(0U), snapshot(1U)};
@@ -484,33 +522,42 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
     EXPECT_EQ(std::vector<int>(kMessageCount * direction_count, POTR_OK), send_rets);
     EXPECT_TRUE(arrived);     // [確認_正常系 回数=PARAM] - arrived が true であること。
     EXPECT_TRUE(all_crossed); // [確認_正常系 回数=PARAM] - all_crossed が true であること。
+
     for (size_t i = 0U; i < 2U; i++)
     {
         // [確認_正常系 回数=PARAM*2] - 通知されたデータの列が、相手が送った順と一致すること。
         EXPECT_EQ(expected[i], after[i].data);
+
         // [確認_正常系 回数=PARAM*2] - 接続の通知の件数が、境界の前から変わらないこと。
         EXPECT_EQ(before[i].connected, after[i].connected);
+
         // [確認_正常系 回数=PARAM*2] - 切断の通知の件数が、境界の前から変わらないこと。
         EXPECT_EQ(before[i].disconnected, after[i].disconnected);
+
         // [確認_正常系 回数=PARAM*2] - データとともに通知された peer_id が、境界の前から変わらないこと。
         EXPECT_EQ(before[i].last_peer, after[i].last_peer);
+
         // [確認_正常系 回数=PARAM*2] - TCP の接続の世代の番号が、境界の前から変わらないこと。(UDP では 0 のままであることの確認)
         EXPECT_EQ(generations_before[i], connection_generation(stations[i].value));
     }
+
     if (uses_relay)
     {
         for (size_t i = 0U; i < 2U; i++)
         {
             const boundary_filter::side side = filter.get(i);
+
             // [確認_正常系 回数=15*2] - 送出番号の種類の数が、送出したパケットの数と一致すること。(再送と制御パケットも別の番号で送ることの確認)
             EXPECT_EQ(side.packets, side.counters.size());
             EXPECT_EQ(1U, side.before); // [確認_正常系 回数=15*2] - 境界の直前の番号のパケットが 1 個であること。
             EXPECT_LE(1U, side.after);  // [確認_正常系 回数=15*2] - 境界以後の番号のパケットが 1 個以上であること。
         }
+
         for (size_t from = 0U; from < direction_count; from++)
         {
             // [確認_正常系 回数=25] - 失われた DATA を、境界以後の番号で再送したこと。
             EXPECT_LE(1U, filter.get(from).resent);
+
             // [確認_正常系 回数=25] - 再送の要求を、境界以後の番号で送ったこと。
             EXPECT_LE(1U, filter.get(1U - from).nack_passed);
         }
@@ -522,6 +569,7 @@ TEST_P(certificateGenerationTest, crossing_boundary_is_not_visible_to_applicatio
         (void)potr_service_close(station.value);
         station.value = nullptr;
     }
+
     relay.stop();
 }
 

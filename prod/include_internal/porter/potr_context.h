@@ -1097,6 +1097,7 @@ struct potr_context
     cplat_local_lock *delivery_mutex; /**< delivery_cv と delivery_event_count を保護する末端のロック。 */
     cplat_condvar *delivery_cv;       /**< 閉じる処理へ、相手からパケットが届いたことを知らせる条件変数。 */
     uint64_t delivery_event_count;    /**< 閉じる処理へ知らせた回数。delivery_mutex で保護。 */
+
     /*
      * 閉じる処理の結果は、送ったデータの全体について 1 つだけ返す。相手ごと、理由ごとに持っても結果に使わないため、1 個だけ持つ。
      * 送信、受信、閉じる処理のスレッドが、それぞれ別のロックの下で記録するため、アトミックにする。

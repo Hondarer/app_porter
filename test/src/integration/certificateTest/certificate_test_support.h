@@ -61,6 +61,7 @@ struct certificate_configuration
         {
             source_directory = std::filesystem::current_path();
         }
+
         auto directory = source_directory.parent_path().parent_path() / "libporter" / "potrAuthTest" / "data";
         certificate = (directory / (std::string(identity) + ".pem")).string();
         key = (directory / (std::string(identity) + "-key.pem")).string();
@@ -81,12 +82,14 @@ struct certificate_configuration
         cplat_strcpy(definition.multicast_group, sizeof(definition.multicast_group), "239.255.86.72");
         definition.cert_file = certificate.c_str();
         definition.key_file = key.c_str();
+
         if (mode != 1)
         {
             definition.ca_file = authority.c_str();
             definition.peer_names = names.data();
             definition.peer_name_count = names.size();
         }
+
         if (mode != 0)
         {
             pins[0] = pin.c_str();

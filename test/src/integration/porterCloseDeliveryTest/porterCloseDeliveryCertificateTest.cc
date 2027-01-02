@@ -116,6 +116,7 @@ TEST_P(porterCloseDeliveryCertificateTest, message_too_large_for_receiver_is_und
 
     // [確認_異常系 回数=PARAM] - 大きいメッセージが、局 1 に届いていないこと。
     EXPECT_THAT(receivedBy(1, 1)[0], Not(Contains(large_number)));
+
     // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, closed.ret);
 

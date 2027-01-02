@@ -39,6 +39,7 @@ static void capture_callback(int64_t service_id, potr_peer_id peer_id, potr_even
     entry->event = event;
     entry->size = size;
     memset(entry->path_states, 0, sizeof(entry->path_states));
+
     if ((event == POTR_EVENT_PATH_CONNECTED || event == POTR_EVENT_PATH_DISCONNECTED) && data != nullptr)
     {
         memcpy(entry->path_states, data, sizeof(entry->path_states));
@@ -85,13 +86,17 @@ TEST_F(potrPathEventTest, service_connect_emits_paths_before_connected)
     // Assert
     EXPECT_EQ(2, prepared.changed_count);    // [確認_正常系] - prepared.changed_count が 2 であること。
     EXPECT_EQ(0, prepared.changed_paths[0]); // [確認_正常系] - prepared.changed_paths[0] が 0 であること。
+
     // [確認_正常系] - prepared.changed_events[0] が POTR_EVENT_PATH_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_CONNECTED, prepared.changed_events[0]);
     EXPECT_EQ(2, prepared.changed_paths[1]); // [確認_正常系] - prepared.changed_paths[1] が 2 であること。
+
     // [確認_正常系] - prepared.changed_events[1] が POTR_EVENT_PATH_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_CONNECTED, prepared.changed_events[1]);
+
     // [確認_正常系] - prepared.session_event が POTR_EVENT_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_CONNECTED, prepared.session_event);
+
     // [確認_正常系] - ctx.health_alive を読み取った cplat_atomic_load_i32() の戻り値が 1 であること。
     EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_RELAXED));
     EXPECT_EQ(1, ctx.path_logical_alive[0]); // [確認_正常系] - ctx.path_logical_alive[0] が 1 であること。
@@ -104,16 +109,19 @@ TEST_F(potrPathEventTest, service_connect_emits_paths_before_connected)
     // Assert_2
     EXPECT_EQ(3, s_event_count);                  // [確認_正常系] - s_event_count が 3 であること。
     EXPECT_EQ(POTR_PEER_NA, s_events[0].peer_id); // [確認_正常系] - s_events[0].peer_id が POTR_PEER_NA であること。
+
     // [確認_正常系] - s_events[0].event が POTR_EVENT_PATH_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_CONNECTED, s_events[0].event);
     EXPECT_EQ(0U, s_events[0].size);          // [確認_正常系] - s_events[0].size が 0U であること。
     EXPECT_EQ(1, s_events[0].path_states[0]); // [確認_正常系] - s_events[0].path_states[0] が 1 であること。
     EXPECT_EQ(1, s_events[0].path_states[2]); // [確認_正常系] - s_events[0].path_states[2] が 1 であること。
+
     // [確認_正常系] - s_events[1].event が POTR_EVENT_PATH_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_CONNECTED, s_events[1].event);
     EXPECT_EQ(2U, s_events[1].size);          // [確認_正常系] - s_events[1].size が 2U であること。
     EXPECT_EQ(1, s_events[1].path_states[0]); // [確認_正常系] - s_events[1].path_states[0] が 1 であること。
     EXPECT_EQ(1, s_events[1].path_states[2]); // [確認_正常系] - s_events[1].path_states[2] が 1 であること。
+
     // [確認_正常系] - s_events[2].event が POTR_EVENT_CONNECTED であること。
     EXPECT_EQ(POTR_EVENT_CONNECTED, s_events[2].event);
 }
@@ -131,8 +139,10 @@ static void probe_callback(int64_t service_id, potr_peer_id peer_id, potr_event 
     (void)data;
     (void)size;
     s_probe_same_thread = potr_internal_in_own_callback(s_probe_ctx);
+
     // [手順] - コールバックを実行中のスレッドで potr_internal_in_own_callback() を呼び出す。
     std::thread other([] { s_probe_other_thread = potr_internal_in_own_callback(s_probe_ctx); });
+
     // [手順] - 別のスレッドで potr_internal_in_own_callback() を呼び出す。
     other.join();
 }
@@ -162,6 +172,7 @@ TEST_F(potrPathEventTest, in_own_callback_is_true_only_on_callback_thread)
     EXPECT_EQ(1, s_probe_same_thread);  // [確認_正常系] - コールバック実行中のスレッドでは 1 であること。
     EXPECT_EQ(0, s_probe_other_thread); // [確認_正常系] - 別のスレッドでは 0 であること。
     EXPECT_EQ(0, potr_internal_in_own_callback(&ctx)); // [確認_正常系] - コールバック復帰後は 0 であること。
+
     // [確認_正常系] - コールバックを発火していないコンテキストでは 0 であること。
     EXPECT_EQ(0, potr_internal_in_own_callback(&other_ctx));
     EXPECT_EQ(0, potr_internal_in_own_callback(nullptr)); // [確認_異常系] - NULL では 0 であること。
@@ -189,13 +200,17 @@ TEST_F(potrPathEventTest, peer_disconnect_emits_all_paths_before_disconnected)
     // Assert
     EXPECT_EQ(2, prepared.changed_count);    // [確認_正常系] - prepared.changed_count が 2 であること。
     EXPECT_EQ(1, prepared.changed_paths[0]); // [確認_正常系] - prepared.changed_paths[0] が 1 であること。
+
     // [確認_正常系] - prepared.changed_events[0] が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, prepared.changed_events[0]);
     EXPECT_EQ(3, prepared.changed_paths[1]); // [確認_正常系] - prepared.changed_paths[1] が 3 であること。
+
     // [確認_正常系] - prepared.changed_events[1] が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, prepared.changed_events[1]);
+
     // [確認_正常系] - prepared.session_event が POTR_EVENT_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, prepared.session_event);
+
     // [確認_正常系] - peer.health_alive を読み取った cplat_atomic_load_i32() の戻り値が 0 であること。
     EXPECT_EQ(0, cplat_atomic_load_i32(&peer.health_alive, CPLAT_MEMORY_ORDER_RELAXED));
     EXPECT_EQ(0, peer.path_logical_alive[1]); // [確認_正常系] - peer.path_logical_alive[1] が 0 であること。
@@ -209,12 +224,15 @@ TEST_F(potrPathEventTest, peer_disconnect_emits_all_paths_before_disconnected)
     // Assert_2
     EXPECT_EQ(3, s_event_count);                     // [確認_正常系] - s_event_count が 3 であること。
     EXPECT_EQ((potr_peer_id)7, s_events[0].peer_id); // [確認_正常系] - s_events[0].peer_id が 7 であること。
+
     // [確認_正常系] - s_events[0].event が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_events[0].event);
     EXPECT_EQ(1U, s_events[0].size); // [確認_正常系] - s_events[0].size が 1U であること。
+
     // [確認_正常系] - s_events[1].event が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_events[1].event);
     EXPECT_EQ(3U, s_events[1].size); // [確認_正常系] - s_events[1].size が 3U であること。
+
     // [確認_正常系] - s_events[2].event が POTR_EVENT_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, s_events[2].event);
     EXPECT_EQ((potr_peer_id)7, s_events[2].peer_id); // [確認_正常系] - s_events[2].peer_id が 7 であること。
@@ -237,6 +255,7 @@ TEST_F(potrPathEventTest, service_disconnect_repeated_zero_sync_does_not_emit_du
     // Act
     // [サブ手順参照 名前=potrPathEventTest.capture_callback 回数=2]
     potr_internal_sync_service_path_state_locked(&ctx, next_states, &first_prepared);
+
     // [手順] - 経路同期での全経路切断に続けて、全経路切断の同期をもう一度実行する。
     potr_internal_emit_service_path_events_locked(&ctx, &first_prepared);
     potr_internal_sync_service_path_state_locked(&ctx, next_states, &second_prepared);
@@ -244,14 +263,18 @@ TEST_F(potrPathEventTest, service_disconnect_repeated_zero_sync_does_not_emit_du
 
     // Assert
     EXPECT_EQ(1, first_prepared.changed_count); // [確認_正常系] - 1 回目の同期で経路変化が 1 件記録されること。
+
     // [確認_正常系] - 1 回目の同期でセッション切断イベントが記録されること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, first_prepared.session_event);
     EXPECT_EQ(0, second_prepared.changed_count); // [確認_正常系] - 2 回目の同期で経路変化が 0 件であること。
     EXPECT_EQ(0, second_prepared.session_event); // [確認_正常系] - 2 回目の同期でセッション イベントが 0 であること。
+
     // [確認_正常系] - 発行された通知の総数が PATH_DISCONNECTED と DISCONNECTED の 2 件だけであること。
     EXPECT_EQ(2, s_event_count);
+
     // [確認_正常系] - 1 件目の通知が POTR_EVENT_PATH_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_PATH_DISCONNECTED, s_events[0].event);
+
     // [確認_正常系] - 2 件目の通知が POTR_EVENT_DISCONNECTED であること。
     EXPECT_EQ(POTR_EVENT_DISCONNECTED, s_events[1].event);
 }
@@ -266,6 +289,7 @@ TEST_F(potrPathEventTest, service_disconnect_wakes_send_thread)
     potr_internal_prepared_path_events prepared = {};
     int woken = 0;
     int next_states[POTR_MAX_PATH] = {1, 1}; // [状態] - 2 経路を接続した状態から始める。
+
     // [状態] - potr_internal_send_queue_wake_flow() の呼び出しの回数を woken に数えるように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue))
         .WillByDefault([&woken](potr_internal_send_queue *) { woken++; });

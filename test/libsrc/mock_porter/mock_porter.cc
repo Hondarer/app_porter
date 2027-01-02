@@ -323,6 +323,7 @@ Mock_porter::Mock_porter()
     ON_CALL(*this, potr_internal_tcp_send_all_locked(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     ON_CALL(*this, potr_internal_send_limiter_init(_, _, _)).WillByDefault(Return(0));
     ON_CALL(*this, potr_internal_send_limiter_dispose(_)).WillByDefault(Return());
+
     // 送信の速さの制限: 既定では、待たずに送ってよいものとする。
     ON_CALL(*this, potr_internal_send_limiter_check(_, _, _, _))
         .WillByDefault(

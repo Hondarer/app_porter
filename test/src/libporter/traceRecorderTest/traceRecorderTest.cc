@@ -102,6 +102,7 @@ void *create_fake_resource(void)
     }
 
     resource_created++;
+
     return new int64_t(0);
 }
 
@@ -286,11 +287,13 @@ class TraceRecorderTest : public Test
     void TearDown() override
     {
         open_gate();
+
         if (recorder != nullptr)
         {
             frozen.store(0);
             potr_internal_trace_recorder_close(recorder);
         }
+
         std::filesystem::remove_all(root);
     }
 
@@ -303,10 +306,12 @@ class TraceRecorderTest : public Test
     {
         std::string text = R"({ "1031": { "enabled": )" + std::string(enabled ? "true" : "false") +
                            R"(, "output_dir": ")" + dir + "\"";
+
         if (!items.empty())
         {
             text += ", " + items;
         }
+
         text += " } }";
 
         ASSERT_LT(text.size(), config_size);
@@ -347,14 +352,17 @@ class TraceRecorderTest : public Test
     bool wait_until(const std::function<bool()> &predicate, int timeout_ms = 10000)
     {
         auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+
         while (!predicate())
         {
             if (std::chrono::steady_clock::now() >= deadline)
             {
                 return false;
             }
+
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
+
         return true;
     }
 
@@ -386,11 +394,13 @@ class TraceRecorderTest : public Test
         {
             const int64_t before = calls.load();
             advance(1000);
+
             if (!wait_until([&] { return calls.load() > before; }))
             {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -412,6 +422,7 @@ class TraceRecorderTest : public Test
             std::lock_guard<std::mutex> guard{state_mutex};
             gate_closed = 0;
         }
+
         gate_cv.notify_all();
     }
 
@@ -422,6 +433,7 @@ class TraceRecorderTest : public Test
             std::lock_guard<std::mutex> guard{state_mutex};
             gate_passes++;
         }
+
         gate_cv.notify_all();
     }
 
@@ -430,22 +442,28 @@ class TraceRecorderTest : public Test
     {
         frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
         frozen.store(1);
+
         // [状態] - メモリの上限を 1 MiB とする専用ファイルを作成する。
         write_config(out_dir, R"("verbosity": "full", "buffer_limit": 1048576)");
         ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
         close_gate();                 // [状態] - パケットの記録の書き込みを止める。
         record(1U, 4U);               // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
         // [状態確認] - 書き込みが止まること。
         ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
+
         for (uint32_t i = 2U; i <= 15U; i++)
         {
             record(i, 60000U); // [状態] - 本文 60000 バイトの記録を 14 件渡す (使用率 80.3%。抑制が始まる)。
         }
+
         // [状態] - 単調時計を 1000 [ms] 進め、停滞を検出させて受付を止める。
         frozen_ns.fetch_add(1000 * kNanosecondsPerMillisecond);
         potr_internal_trace_recorder_poll(recorder);
+
         // [状態確認] - 記録の受付が止まっていること。
         ASSERT_EQ(0, potr_internal_trace_recorder_is_recording(recorder));
+
         // [状態確認] - 停滞を WARNING で診断出力に残していること。
         ASSERT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "no progress"));
     }
@@ -500,6 +518,7 @@ class TraceRecorderTest : public Test
     {
         potr_internal_trace_capture value;
         potr_internal_trace_recorder_get_capture(recorder, &value);
+
         return value;
     }
 
@@ -527,11 +546,14 @@ class TraceRecorderTest : public Test
     std::vector<std::string> files_in(const std::string &dir)
     {
         std::vector<std::string> names;
+
         for (const auto &item : std::filesystem::directory_iterator(dir))
         {
             names.push_back(item.path().filename().string());
         }
+
         std::sort(names.begin(), names.end());
+
         return names;
     }
 
@@ -551,6 +573,7 @@ class TraceRecorderTest : public Test
                 ok = false;
                 break;
             }
+
             const uint8_t *block = data.data() + position;
             uint32_t block_size = le32(block + 4);
             if (le32(block) != 6U || block_size < 32U || block_size > data.size() - position ||
@@ -559,6 +582,7 @@ class TraceRecorderTest : public Test
                 ok = false;
                 break;
             }
+
             const uint8_t *header = block + 28;
             entry e = {};
             e.kind = header[1];
@@ -574,13 +598,16 @@ class TraceRecorderTest : public Test
                 e.dropped = le64(header + 48);
                 e.discarded = le64(header + 56);
             }
+
             entries.push_back(e);
             position += block_size;
         }
+
         if (valid != nullptr)
         {
             *valid = ok;
         }
+
         return entries;
     }
 
@@ -592,12 +619,14 @@ class TraceRecorderTest : public Test
         bool valid = false;
         std::vector<entry> entries = names.empty() ? std::vector<entry>() : read_file(dir, names[0], &valid);
         EXPECT_TRUE(valid);
+
         return entries;
     }
 
     static std::vector<uint32_t> packet_seqs(const std::vector<entry> &entries)
     {
         std::vector<uint32_t> seqs;
+
         for (const entry &e : entries)
         {
             if (e.kind == POTR_TRACE_FORMAT_KIND_PACKET)
@@ -605,12 +634,14 @@ class TraceRecorderTest : public Test
                 seqs.push_back(e.seq_num);
             }
         }
+
         return seqs;
     }
 
     static std::vector<entry> summaries(const std::vector<entry> &entries)
     {
         std::vector<entry> result;
+
         for (const entry &e : entries)
         {
             if (e.kind == POTR_TRACE_FORMAT_KIND_SUMMARY)
@@ -618,6 +649,7 @@ class TraceRecorderTest : public Test
                 result.push_back(e);
             }
         }
+
         return result;
     }
 
@@ -637,6 +669,7 @@ class TraceRecorderTest : public Test
     std::vector<logged> logs;
     std::string space_path;                                /* 最後に空き容量を調べたパス */
     std::atomic<uint64_t> available_space{1099511627776U}; /* 使える空き容量 (既定は 1 TiB) */
+
     /* 以下は、-Wpadded の詰め物を避けるため、すべて 8 バイトの値で持つ。0 以外を真とする。 */
     std::atomic<int64_t> frozen{0};
     std::atomic<int64_t> frozen_ns{0};
@@ -677,11 +710,14 @@ TEST_F(TraceRecorderTest, InvalidArgumentAndNullRecorder)
     // [手順] - trace_path に nullptr を指定して potr_internal_trace_recorder_create() を呼び出す。
     int ret_null = potr_internal_trace_recorder_create(nullptr, kServiceId, POTR_TYPE_UNICAST, nullptr, &out);
     potr_internal_trace_recorder *out_after_null = out;
+
     // [手順] - trace_path に空文字列を指定して potr_internal_trace_recorder_create() を呼び出す。
     int ret_empty = potr_internal_trace_recorder_create("", kServiceId, POTR_TYPE_UNICAST, nullptr, &out);
+
     // [手順] - recorder_out に nullptr を指定して potr_internal_trace_recorder_create() を呼び出す。
     int ret_null_out =
         potr_internal_trace_recorder_create(trace_path.c_str(), kServiceId, POTR_TYPE_UNICAST, nullptr, nullptr);
+
     // [手順] - recorder に nullptr を指定して、記録、取得、確認、起床、閉じる操作の開始、閉じる操作の各関数を呼び出す。
     potr_internal_trace_recorder_record(nullptr, &rec);
     int capture_ret = potr_internal_trace_recorder_get_capture(nullptr, &value);
@@ -694,13 +730,15 @@ TEST_F(TraceRecorderTest, InvalidArgumentAndNullRecorder)
     potr_internal_trace_recorder_close(nullptr);
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_null); // [確認_異常系] - trace_path が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - trace_path が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null);
     EXPECT_EQ(nullptr, out_after_null); // [確認_異常系] - 失敗時に *recorder_out が nullptr になること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_empty); // [確認_異常系] - trace_path が空文字列の場合に POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_null_out); // [確認_異常系] - recorder_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+
+    // [確認_異常系] - trace_path が空文字列の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_empty);
+
+    // [確認_異常系] - recorder_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null_out);
     EXPECT_EQ(0, capture_ret);     // [確認_正常系] - recorder が nullptr の場合に、設定の取得が 0 を返すこと。
     EXPECT_EQ(0, value.recording); // [確認_正常系] - recorder が nullptr の場合に、recording が 0 であること。
     EXPECT_EQ(0, suppressing);     // [確認_正常系] - recorder が nullptr の場合に、抑制の状態が 0 であること。
@@ -740,6 +778,7 @@ TEST_F(TraceRecorderTest, RecordToFile_EndToEndAndCloseJoins)
 {
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にし、詳細度を全文とする専用ファイルを作成する。
+
     // [状態] - 単調時計を 500 秒で止め、close() の期限が過ぎないようにする。
     frozen_ns.store(500 * kNanosecondsPerSecond);
     frozen.store(1);
@@ -759,24 +798,29 @@ TEST_F(TraceRecorderTest, RecordToFile_EndToEndAndCloseJoins)
     EXPECT_EQ(POTR_OK, ret);             // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_TRUE(recording_after_create); // [確認_正常系] - 作成の直後から、記録を受け付けていること。
     EXPECT_EQ(1U, files_after_create);   // [確認_正常系] - 作成の時点で、記録ファイルを 1 個作成していること。
+
     // [確認_正常系] - 記録ファイルを、新規作成のみ、所有者だけの権限、書き込みの指定で作成していること。
     EXPECT_EQ(CPLAT_FILE_OPEN_CREATE | CPLAT_FILE_OPEN_CREATE_NEW | CPLAT_FILE_OPEN_OWNER_ONLY | CPLAT_FILE_OPEN_WRITE,
               create_flags.load());
     std::vector<entry> entries = read_only_file(out_dir);
     ASSERT_EQ(4U, entries.size()); // [確認_正常系] - 記録ファイルに、パケットの記録 3 件と集計 1 件があること。
+
     // [確認_正常系] - パケットの記録が、渡した順 (通番 1、2、3) で並んでいること。
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U, 3U}), packet_seqs(entries));
     EXPECT_EQ(10U, entries[0].saved);   // [確認_正常系] - 1 件目の保存した本文の長さが 10 であること。
     EXPECT_EQ(0U, entries[1].saved);    // [確認_正常系] - 2 件目の保存した本文の長さが 0 であること。
     EXPECT_EQ(1000U, entries[2].saved); // [確認_正常系] - 3 件目の保存した本文の長さが 1000 であること。
+
     // [確認_正常系] - 末尾の集計の理由が、受付済みの記録を書き終えたこと (CLOSED) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSED, entries[3].reason);
     EXPECT_EQ(0U, entries[3].dropped);   // [確認_正常系] - 集計の欠落した件数が 0 であること。
     EXPECT_EQ(0U, entries[3].discarded); // [確認_正常系] - 集計の捨てた件数が 0 であること。
+
     // [確認_正常系] - close() がスレッドの終了を待っていること (cplat_thread_join() が 1 回)。
     EXPECT_EQ(1, joins_done.load());
     EXPECT_EQ(0, holding_creates.load()); // [確認_正常系] - ライブラリへの参照を保持するスレッドを作成していないこと。
     EXPECT_EQ(0, detaches.load());        // [確認_正常系] - スレッドを切り離していないこと。
+
     // [確認_正常系] - 記録の開始を INFO で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_INFO, "recording started"));
     EXPECT_EQ(0, count_logs(CPLAT_TRACE_LEVEL_ERROR)); // [確認_正常系] - ERROR の診断出力がないこと。
@@ -801,6 +845,7 @@ TEST_F(TraceRecorderTest, HeadN_SavesUpToLimitAtBoundaries)
         std::string dir = (root / ("head_" + std::to_string(head))).generic_string();
         std::filesystem::create_directories(dir);
         write_config(dir, R"("verbosity": "head_n", "head_bytes": )" + std::to_string(head));
+
         // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。(確認 3 回)
         ASSERT_EQ(POTR_OK, create());
         record(1U, head - 1U);
@@ -815,11 +860,13 @@ TEST_F(TraceRecorderTest, HeadN_SavesUpToLimitAtBoundaries)
     {
         SCOPED_TRACE(heads[i]);
         ASSERT_EQ(4U, files[i].size()); // [確認_正常系] - パケットの記録 3 件と集計 1 件があること。(確認 3 回)
+
         // [確認_正常系] - N − 1 バイトの本文は、すべて保存すること。(確認 3 回)
         EXPECT_EQ(heads[i] - 1U, files[i][0].saved);
         EXPECT_EQ(heads[i] - 1U, files[i][0].original); // [確認_正常系] - 元の長さが N − 1 であること。(確認 3 回)
         EXPECT_EQ(heads[i], files[i][1].saved);    // [確認_正常系] - N バイトの本文は、すべて保存すること。(確認 3 回)
         EXPECT_EQ(heads[i], files[i][1].original); // [確認_正常系] - 元の長さが N であること。(確認 3 回)
+
         // [確認_正常系] - N + 1 バイトの本文は、先頭の N バイトだけを保存すること。(確認 3 回)
         EXPECT_EQ(heads[i], files[i][2].saved);
         EXPECT_EQ(heads[i] + 1U, files[i][2].original); // [確認_正常系] - 元の長さが N + 1 であること。(確認 3 回)
@@ -834,6 +881,7 @@ TEST_F(TraceRecorderTest, Record_AppliesVerbosityAndAllowedBodyTypes)
     // [状態] - 詳細度を先頭 16 バイト、本文の保存を許可する種別を PING だけとする専用ファイルを作成する。
     write_config(out_dir,
                  R"("verbosity": "head_n", "head_bytes": 16, "allow_body_types": ["PING"], "plaintext": true)");
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
@@ -853,9 +901,10 @@ TEST_F(TraceRecorderTest, Record_AppliesVerbosityAndAllowedBodyTypes)
     EXPECT_EQ(1, value.recording);                           // [確認_正常系] - recording が 1 であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N, value.verbosity); // [確認_正常系] - 詳細度が先頭 N バイトであること。
     EXPECT_EQ(16U, value.head_size); // [確認_正常系] - 先頭から保存するバイト数が 16 であること。
-    EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING),
-              value.allow_body_types); // [確認_正常系] - 許可する種別が PING だけであること。
-    EXPECT_EQ(1, value.plaintext);     // [確認_正常系] - 平文で記録する指定が 1 であること。
+
+    // [確認_正常系] - 許可する種別が PING だけであること。
+    EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING), value.allow_body_types);
+    EXPECT_EQ(1, value.plaintext); // [確認_正常系] - 平文で記録する指定が 1 であること。
     std::vector<entry> entries = read_only_file(out_dir);
     ASSERT_EQ(6U, entries.size());        // [確認_正常系] - パケットの記録 5 件と集計 1 件があること。
     EXPECT_EQ(16U, entries[0].saved);     // [確認_正常系] - DATA 100 バイトは、先頭 16 バイトを保存していること。
@@ -884,9 +933,11 @@ TEST_F(TraceRecorderTest, InvalidConfigAtOpen_SucceedsWithoutRecording)
     bool recording_now = recording();
     int errors_after_create = count_logs(CPLAT_TRACE_LEVEL_ERROR);
     advance(1000); // [手順] - 単調時計を 1 秒ずつ 2 回進め、専用ファイルを 2 回確かめさせる。
+
     // [状態確認] - 専用ファイルを 2 回目に開くこと。
     ASSERT_TRUE(wait_until([this] { return config_opens.load() >= 2; }));
     advance(1000);
+
     // [状態確認] - 専用ファイルを 3 回目に開くこと。
     ASSERT_TRUE(wait_until([this] { return config_opens.load() >= 3; }));
     close();
@@ -895,9 +946,9 @@ TEST_F(TraceRecorderTest, InvalidConfigAtOpen_SucceedsWithoutRecording)
     EXPECT_EQ(POTR_OK, ret);           // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_FALSE(recording_now);       // [確認_異常系] - 記録を受け付けていないこと。
     EXPECT_EQ(1, errors_after_create); // [確認_異常系] - 作成の時点で、ERROR の診断出力が 1 件であること。
-    EXPECT_EQ(
-        1, count_logs(
-               CPLAT_TRACE_LEVEL_ERROR)); // [確認_異常系] - 同じ内容の間は、ERROR の診断出力が 1 件のままであること。
+
+    // [確認_異常系] - 同じ内容の間は、ERROR の診断出力が 1 件のままであること。
+    EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR));
     EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_異常系] - 記録ファイルを作成していないこと。
 }
 
@@ -907,8 +958,9 @@ TEST_F(TraceRecorderTest, FileCreationFailure_DoesNotStartRecording)
 {
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
-    fail_create.store(
-        1); // [状態] - 記録ファイルの作成 (cplat_file_open()) が、ファイルを作成せずに CPLAT_ERR_UNSUPPORTED を返すようにする。
+
+    // [状態] - 記録ファイルの作成 (cplat_file_open()) が、ファイルを作成せずに CPLAT_ERR_UNSUPPORTED を返すようにする。
+    fail_create.store(1);
 
     // Pre-Assert
 
@@ -922,6 +974,7 @@ TEST_F(TraceRecorderTest, FileCreationFailure_DoesNotStartRecording)
     EXPECT_EQ(POTR_OK, ret);     // [確認_正常系] - 戻り値が POTR_OK であること (サービスを開くことは成功させる)。
     EXPECT_FALSE(recording_now); // [確認_異常系] - 記録を受け付けていないこと。
     EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_異常系] - 保存先に記録ファイルがないこと。
+
     // [確認_異常系] - 記録を始めない理由を ERROR で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR, "recording is not started; cannot create a trace file"));
 }
@@ -951,6 +1004,7 @@ TEST_F(TraceRecorderTest, RequestResource_AllocationFailureDoesNotStartRecording
     EXPECT_EQ(0, accepting);      // [確認_異常系] - 受付の状態が 0 であること。
     EXPECT_EQ(nullptr, resource); // [確認_異常系] - 受け取る資源がないこと。
     EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_異常系] - 保存先に記録ファイルがないこと。
+
     // [確認_異常系] - 記録を始めない理由を ERROR で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR, "recording is not started; cannot allocate the resource"));
 }
@@ -962,6 +1016,7 @@ TEST_F(TraceRecorderTest, RequestResource_OfferedPerRecordingAndReleasedWhenUnta
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
     resource_ops = &kFakeResourceOps;
+
     // [状態] - 資源を用意する構成で recorder を作成し、記録を始める。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
@@ -1004,6 +1059,7 @@ TEST_F(TraceRecorderTest, RequestResource_OfferedPerRecordingAndReleasedWhenUnta
     EXPECT_TRUE(started_last);             // [確認_正常系] - 3 回目の記録が始まること。
     EXPECT_EQ(3, resource_created.load()); // [確認_正常系] - 3 回目の記録でも資源を用意すること。
     EXPECT_EQ(2, resource_destroyed.load()); // [確認_正常系] - 受け取られなかった資源を、閉じるときに解放すること。
+
     // Cleanup
     destroy_fake_resource(first);
 }
@@ -1016,6 +1072,7 @@ TEST_F(TraceRecorderTest, ConfigFile_CheckedEverySecond)
     frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
     frozen.store(1);
     write_config(out_dir, "", false); // [状態] - 記録を無効とする専用ファイルを作成する。
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
@@ -1030,16 +1087,19 @@ TEST_F(TraceRecorderTest, ConfigFile_CheckedEverySecond)
     potr_internal_trace_recorder_wake(recorder);
     ASSERT_TRUE(wait_until([&] { return now_calls.load() > calls; })); // [状態確認] - スレッドが時刻を読み直すこと。
     int64_t opens_at_999 = config_opens.load();
+
     // [手順] - 単調時計をさらに 1 [ms] 進めてスレッドを起こし、専用ファイルを開くまで待つ。
     frozen_ns.fetch_add(1 * kNanosecondsPerMillisecond);
     potr_internal_trace_recorder_wake(recorder);
     bool checked_at_1000 = wait_until([this] { return config_opens.load() >= 2; });
+
     // [手順] - 単調時計をさらに 999 [ms] 進めてスレッドを起こし、スレッドが時刻を読み直すまで待つ。
     frozen_ns.fetch_add(999 * kNanosecondsPerMillisecond);
     calls = now_calls.load();
     potr_internal_trace_recorder_wake(recorder);
     ASSERT_TRUE(wait_until([&] { return now_calls.load() > calls; })); // [状態確認] - スレッドが時刻を読み直すこと。
     int64_t opens_at_1999 = config_opens.load();
+
     // [手順] - 単調時計をさらに 1 [ms] 進めてスレッドを起こし、専用ファイルを開くまで待つ。
     frozen_ns.fetch_add(1 * kNanosecondsPerMillisecond);
     potr_internal_trace_recorder_wake(recorder);
@@ -1074,6 +1134,7 @@ TEST_F(TraceRecorderTest, EnableAtRuntimeAndDisable_DrainsBeforeClosingFile)
     bool started = wait_until([this] { return recording(); });
     close_gate();    // [手順] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [手順] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     record(2U, 10U); // [手順] - 通番 2、3 の記録を渡す (未出力のまま保持される)。
@@ -1083,6 +1144,7 @@ TEST_F(TraceRecorderTest, EnableAtRuntimeAndDisable_DrainsBeforeClosingFile)
     advance(1000);
     open_gate(); // [手順] - 書き込みを再開させる。
     bool stopped = wait_until([this] { return !recording(); });
+
     // [手順] - 記録の停止が診断出力に残るまで待つ (ファイルを閉じた後に残る)。
     bool closed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 1; });
     std::vector<entry> entries = read_only_file(out_dir);
@@ -1093,12 +1155,16 @@ TEST_F(TraceRecorderTest, EnableAtRuntimeAndDisable_DrainsBeforeClosingFile)
     EXPECT_TRUE(started); // [確認_正常系] - 専用ファイルの作成の後に、記録を受け付けること。
     EXPECT_TRUE(stopped); // [確認_正常系] - 無効にした後に、記録を受け付けなくなること。
     EXPECT_TRUE(closed);  // [確認_正常系] - 記録の停止を INFO で診断出力に残すこと。
+
     // [確認_正常系] - close() の前の時点で、記録ファイルにパケットの記録 3 件と集計 1 件があること。
     ASSERT_EQ(4U, entries.size());
+
     // [確認_正常系] - 受付済みの通番 1、2、3 を、順に書き出していること。
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U, 3U}), packet_seqs(entries));
+
     // [確認_正常系] - 末尾の集計の理由が、記録の無効化 (DISABLED) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_DISABLED, entries[3].reason);
+
     // [確認_正常系] - close() の後も記録ファイルの内容が変わらず、通番 4 の記録がないこと。
     EXPECT_EQ(4U, read_only_file(out_dir).size());
 }
@@ -1110,11 +1176,13 @@ TEST_F(TraceRecorderTest, OutputDirChange_SplitsRecordsAtAcceptance)
 {
     // Arrange
     write_config(out_dir); // [状態] - 保存先を out、詳細度を全文とする専用ファイルを作成する。
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     record(2U, 10U); // [状態] - 通番 2 の記録を渡す (未出力のまま保持される)。
@@ -1126,6 +1194,7 @@ TEST_F(TraceRecorderTest, OutputDirChange_SplitsRecordsAtAcceptance)
     write_config(out2_dir, R"("verbosity": "metadata")");
     advance(1000);
     open_gate();
+
     // [手順] - 変更が反映される (詳細度がメタデータだけになる) まで待つ。
     bool applied = wait_until([this] { return capture().verbosity == POTR_TRACE_VERBOSITY_METADATA; });
     record(3U, 10U); // [手順] - 通番 3 の記録を渡す。
@@ -1135,10 +1204,13 @@ TEST_F(TraceRecorderTest, OutputDirChange_SplitsRecordsAtAcceptance)
     EXPECT_TRUE(applied); // [確認_正常系] - 実行中の変更が反映されること。
     std::vector<entry> old_entries = read_only_file(out_dir);
     std::vector<entry> new_entries = read_only_file(out2_dir);
+
     // [確認_正常系] - 前の保存先のファイルに、変更の前に受け付けた通番 1、2 があること。
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U}), packet_seqs(old_entries));
+
     // [確認_正常系] - 新しい保存先のファイルに、変更の後に受け付けた通番 3 だけがあること。
     EXPECT_EQ((std::vector<uint32_t>{3U}), packet_seqs(new_entries));
+
     // [確認_正常系] - 新しい保存先のファイルに、パケットの記録 1 件と集計 1 件があること。
     ASSERT_EQ(2U, new_entries.size());
     EXPECT_EQ(0U, new_entries[0].saved);  // [確認_正常系] - 変更の後の記録は、新しい詳細度 (本文なし) であること。
@@ -1153,6 +1225,7 @@ TEST_F(TraceRecorderTest, Rotation_BySizeLimitAndGenerations)
     // Arrange
     // [状態] - ファイル 1 個の容量を 1 MiB、保存世代数を 2 とする専用ファイルを作成する。
     write_config(out_dir, R"("verbosity": "full", "file_size_limit": 1048576, "generations": 2)");
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
@@ -1164,11 +1237,13 @@ TEST_F(TraceRecorderTest, Rotation_BySizeLimitAndGenerations)
     {
         record(i, 60000U); // [手順] - 本文 60000 バイト (1 件 60144 バイト) の記録を、通番 1 から 40 まで渡す。
     }
+
     close();
 
     // Assert
     std::vector<std::string> names = files_in(out_dir);
     ASSERT_EQ(2U, names.size()); // [確認_正常系] - 記録ファイルが 2 個 (保存世代数) であること。
+
     // [確認_正常系] - 古いほうのファイルが連番 0002 であること。(最古の 0001 を削除したことの確認)
     EXPECT_THAT(names[0], EndsWith("-0002.pcapng"));
     EXPECT_THAT(names[1], EndsWith("-0003.pcapng")); // [確認_正常系] - 新しいほうのファイルが連番 0003 であること。
@@ -1184,6 +1259,7 @@ TEST_F(TraceRecorderTest, Rotation_BySizeLimitAndGenerations)
     ASSERT_EQ(6U, seqs3.size());   // [確認_正常系] - 0003 のファイルに、残りの 6 件があること。
     EXPECT_EQ(35U, seqs3.front()); // [確認_正常系] - 0003 のファイルの最初の通番が 35 であること。
     EXPECT_EQ(40U, seqs3.back());  // [確認_正常系] - 0003 のファイルの最後の通番が 40 であること。
+
     // [確認_正常系] - 0002 のファイルの長さが、容量の上限 1 MiB 以下であること。
     EXPECT_LE(std::filesystem::file_size(std::filesystem::path(out_dir) / names[0]), 1048576U);
 }
@@ -1194,11 +1270,13 @@ TEST_F(TraceRecorderTest, WriteBatch_SixtyFourKibBoundary)
 {
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にし、詳細度を全文とする専用ファイルを作成する。
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();   // [状態] - パケットの記録の書き込みを止める。
     record(1U, 4U); // [状態] - 通番 1 の記録 (148 バイト) を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
 
@@ -1219,6 +1297,7 @@ TEST_F(TraceRecorderTest, WriteBatch_SixtyFourKibBoundary)
     // [確認_正常系] - パケットの記録の書き込みが、148、65536 (2 件)、32768、32772、65680 (単独)、65532 (2 件) の順であること。
     EXPECT_EQ((std::vector<size_t>{148U, 65536U, 32768U, 32772U, 65680U, 65532U}), write_lengths());
     std::vector<entry> entries = read_only_file(out_dir);
+
     // [確認_正常系] - 記録ファイルに、通番 1 から 8 が順に並んでいること。
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U}), packet_seqs(entries));
     ASSERT_GE(entries.size(), 6U);       // [確認_正常系] - 記録ファイルの記録が 6 件以上あること。
@@ -1235,16 +1314,20 @@ TEST_F(TraceRecorderTest, Suppression_StartsAtEightyPercentOfLimitFixedAtOpen)
     // Arrange
     // [状態] - メモリの上限を 1 MiB (80% は 838861 バイト) とする専用ファイルを作成する。
     write_config(out_dir, R"("verbosity": "full", "buffer_limit": 1048576)");
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
+
     // [状態] - メモリの上限を 8 MiB、詳細度を先頭 60000 バイトに書き換え、反映されるまで待つ。
     write_config(out_dir, R"("verbosity": "head_n", "head_bytes": 60000, "buffer_limit": 8388608)");
     advance(1000);
+
     // [状態確認] - 詳細度が、先頭だけを保存する指定 (HEAD_N) に切り替わること。
     ASSERT_TRUE(wait_until([this] { return capture().verbosity == POTR_TRACE_VERBOSITY_HEAD_N; }));
     close_gate();   // [状態] - パケットの記録の書き込みを止める。
     record(1U, 4U); // [状態] - 通番 1 の記録 (使用量 156) を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
 
@@ -1255,6 +1338,7 @@ TEST_F(TraceRecorderTest, Suppression_StartsAtEightyPercentOfLimitFixedAtOpen)
     {
         record(i, 60000U); // [手順] - 本文 60000 バイト (使用量 60152) の記録を 13 件渡す (使用量 782132、74.6%)。
     }
+
     int suppressing_before = potr_internal_trace_recorder_is_suppressing(recorder);
     record(15U, 60000U); // [手順] - もう 1 件渡す (使用量 842284、80.3%)。
     int suppressing_at_threshold = potr_internal_trace_recorder_is_suppressing(recorder);
@@ -1264,9 +1348,11 @@ TEST_F(TraceRecorderTest, Suppression_StartsAtEightyPercentOfLimitFixedAtOpen)
 
     // Assert
     EXPECT_EQ(0, suppressing_before); // [確認_正常系] - 80% 未満では抑制していないこと。
+
     // [確認_正常系] - サービスを開く時点の上限 1 MiB の 80% で抑制を始めること (書き換えた 8 MiB を使っていない)。
     EXPECT_EQ(1, suppressing_at_threshold);
     EXPECT_TRUE(released); // [確認_正常系] - 書き出しが進んだ後に、抑制を解除すること。
+
     // [確認_正常系] - 抑制の間に受け付けた記録を含め、通番 1 から 15 をすべて書き出していること。
     EXPECT_EQ(15U, packet_seqs(read_only_file(out_dir)).size());
 }
@@ -1279,10 +1365,12 @@ TEST_F(TraceRecorderTest, RawMode_NoSuppressionAndDropsAreSummarized)
     // Arrange
     // [状態] - メモリの上限を 1 MiB とする専用ファイルを作成し、RAW モードの通信種別で recorder を作成する。
     write_config(out_dir, R"("verbosity": "full", "buffer_limit": 1048576)");
+
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create(POTR_TYPE_UNICAST_RAW));
     close_gate();   // [状態] - パケットの記録の書き込みを止める。
     record(1U, 4U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
 
@@ -1294,6 +1382,7 @@ TEST_F(TraceRecorderTest, RawMode_NoSuppressionAndDropsAreSummarized)
         // [手順] - 本文 60000 バイト (使用量 60152) の記録を 20 件渡す (17 件で 1022740 バイト。18 件目から空きに収まらない)。
         record(i, 60000U);
     }
+
     int suppressing = potr_internal_trace_recorder_is_suppressing(recorder);
     open_gate(); // [手順] - 書き込みを再開させる。
     close();
@@ -1301,16 +1390,20 @@ TEST_F(TraceRecorderTest, RawMode_NoSuppressionAndDropsAreSummarized)
     // Assert
     EXPECT_EQ(0, suppressing); // [確認_正常系] - 使用率が 80% を超えても、抑制していないこと。
     std::vector<entry> entries = read_only_file(out_dir);
+
     // [確認_正常系] - 空きに収まった通番 1 から 18 の 18 件を書き出していること。
     EXPECT_EQ(18U, packet_seqs(entries).size());
     std::vector<entry> sums = summaries(entries);
     uint64_t dropped = 0U;
+
     for (const entry &e : sums)
     {
         dropped += e.dropped;
     }
+
     EXPECT_EQ(3U, dropped);     // [確認_正常系] - 集計に残した欠落の件数の合計が 3 であること。
     ASSERT_GE(sums.size(), 2U); // [確認_正常系] - 記録ファイルに、集計が 2 件以上あること。
+
     // [確認_正常系] - 欠落を、欠落の集計 (DROPPED) として記録に残していること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_DROPPED, sums.front().reason);
 }
@@ -1322,13 +1415,16 @@ TEST_F(TraceRecorderTest, BeginClose_ReleasesSuppression)
     // Arrange
     // [状態] - メモリの上限を 1 MiB とする専用ファイルを作成する。
     write_config(out_dir, R"("verbosity": "full", "buffer_limit": 1048576)");
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();   // [状態] - パケットの記録の書き込みを止める。
     record(1U, 4U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
+
     for (uint32_t i = 2U; i <= 15U; i++)
     {
         record(i, 60000U); // [状態] - 本文 60000 バイトの記録を 14 件渡す (使用率 80.3%。抑制が始まる)。
@@ -1338,13 +1434,15 @@ TEST_F(TraceRecorderTest, BeginClose_ReleasesSuppression)
     ASSERT_EQ(1, potr_internal_trace_recorder_is_suppressing(recorder)); // [Pre-Assert確認_正常系] - 抑制していること。
 
     // Act
-    potr_internal_trace_recorder_begin_close(
-        recorder); // [手順] - potr_internal_trace_recorder_begin_close() を呼び出す。
+    // [手順] - potr_internal_trace_recorder_begin_close() を呼び出す。
+    potr_internal_trace_recorder_begin_close(recorder);
     int suppressing_after = potr_internal_trace_recorder_is_suppressing(recorder);
+
     for (uint32_t i = 16U; i <= 20U; i++)
     {
         record(i, 60000U); // [手順] - 本文 60000 バイトの記録を 5 件渡す (3 件で空きがなくなる)。
     }
+
     int suppressing_full = potr_internal_trace_recorder_is_suppressing(recorder);
     advance(3000);                               // [手順] - 単調時計を 3 秒進める。
     potr_internal_trace_recorder_poll(recorder); // [手順] - potr_internal_trace_recorder_poll() を呼び出す。
@@ -1359,10 +1457,12 @@ TEST_F(TraceRecorderTest, BeginClose_ReleasesSuppression)
     std::vector<entry> entries = read_only_file(out_dir);
     EXPECT_EQ(18U, packet_seqs(entries).size()); // [確認_正常系] - 空きに収まった 18 件を書き出していること。
     uint64_t dropped = 0U;
+
     for (const entry &e : summaries(entries))
     {
         dropped += e.dropped;
     }
+
     EXPECT_EQ(2U, dropped); // [確認_正常系] - あふれた 2 件を、欠落として集計に残していること。
 }
 
@@ -1376,15 +1476,19 @@ TEST_F(TraceRecorderTest, Stall_HaltsAcceptanceThenFlushesAfterWriteReturns)
     // Arrange
     frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
     frozen.store(1);
+
     // [状態] - メモリの上限を 1 MiB とする専用ファイルを作成する。
     write_config(out_dir, R"("verbosity": "full", "buffer_limit": 1048576)");
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();   // [状態] - パケットの記録の書き込みを止める。
     record(1U, 4U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
+
     for (uint32_t i = 2U; i <= 15U; i++)
     {
         record(i, 60000U); // [状態] - 本文 60000 バイトの記録を 14 件渡す (使用率 80.3%。抑制が始まる)。
@@ -1408,6 +1512,7 @@ TEST_F(TraceRecorderTest, Stall_HaltsAcceptanceThenFlushesAfterWriteReturns)
     record(17U, 10U);
     frozen.store(0); // [手順] - 単調時計を動かし、書き込みを再開させる。
     open_gate();
+
     // [手順] - 受付済みの記録を書き終えてファイルを閉じたことが、診断出力に残るまで待つ。
     bool flushed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_WARNING, "written after the stall") == 1; });
     bool recording_after_flush = recording();
@@ -1424,19 +1529,24 @@ TEST_F(TraceRecorderTest, Stall_HaltsAcceptanceThenFlushesAfterWriteReturns)
     EXPECT_TRUE(flushed);                // [確認_正常系] - 書き込みが戻った後に、書き終えたことを診断出力に残すこと。
     EXPECT_FALSE(recording_after_flush); // [確認_正常系] - ファイルを閉じた後は、記録を受け付けていないこと。
     std::vector<uint32_t> seqs = packet_seqs(entries);
+
     // [確認_正常系] - 書き出した記録が 15 件であること。(受付済みの通番 1 から 15 をすべて書き出したことの確認)
     ASSERT_EQ(15U, seqs.size());
     EXPECT_EQ(15U, seqs.back()); // [確認_正常系] - 最後に書き出した通番が 15 であること。
     std::vector<entry> sums = summaries(entries);
     ASSERT_FALSE(sums.empty()); // [確認_正常系] - 記録ファイルに集計があること。
     uint64_t dropped = 0U;
+
     for (const entry &e : sums)
     {
         dropped += e.dropped;
     }
+
     EXPECT_EQ(2U, dropped); // [確認_正常系] - 受付を止めた後の 2 件を、欠落として集計に残していること。
+
     // [確認_正常系] - 末尾の集計の理由が、停滞による停止 (STALLED) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums.back().reason);
+
     // [確認_正常系] - close() の後も、記録ファイルが 1 個のままであること。
     EXPECT_EQ(1U, files_in(out_dir).size());
 }
@@ -1450,6 +1560,7 @@ TEST_F(TraceRecorderTest, Stall_CloseBeforeRestIsWritten_KeepsStalledReason)
     prepare_stall();  // [サブ手順参照 名前=TraceRecorderTest.PrepareStall]
     record(16U, 10U); // [状態] - 受付を止めた後に、記録を 1 件渡す (欠落になる)。
     const int64_t reads_before_close = now_calls.load();
+
     // [状態] - 閉じる操作が受付を終えた後に、書き込みを再開させるスレッドを用意する。
     bool closing = false;
     std::thread helper(
@@ -1473,17 +1584,21 @@ TEST_F(TraceRecorderTest, Stall_CloseBeforeRestIsWritten_KeepsStalledReason)
     ASSERT_EQ(15U, seqs.size()); // [確認_正常系] - 受付済みの 15 件を、最後まで書き出していること。
     EXPECT_EQ(15U, seqs.back()); // [確認_正常系] - 最後の記録が通番 15 であること。
     ASSERT_FALSE(sums.empty());  // [確認_正常系] - 集計があること。
+
     // [確認_正常系] - 末尾の集計の理由が、停滞による停止 (STALLED) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums.back().reason);
     uint64_t dropped = 0U;
     uint64_t discarded = 0U;
+
     for (const entry &e : sums)
     {
         dropped += e.dropped;
         discarded += e.discarded;
+
         // [確認_正常系] - サービスを閉じたこと (CLOSED) を理由とする集計がないこと。
         EXPECT_NE(POTR_TRACE_SUMMARY_REASON_CLOSED, e.reason);
     }
+
     EXPECT_EQ(1U, dropped);   // [確認_正常系] - 受付を止めた後の 1 件を、欠落として残していること。
     EXPECT_EQ(0U, discarded); // [確認_正常系] - 捨てた件数が 0 であること。
 }
@@ -1497,22 +1612,29 @@ TEST_F(TraceRecorderTest, Stall_CloseDeadline_KeepsStalledReasonAndDiscardedCoun
     for (const int noticed : {0, 1})
     {
         SCOPED_TRACE(noticed);
+
         // Arrange
         now_calls.store(0);
         blocked_writes.store(0);
+
         {
             std::lock_guard<std::mutex> guard{state_mutex};
             logs.clear();
         }
+
         prepare_stall(); // [サブ手順参照 名前=TraceRecorderTest.PrepareStall 回数=2]
+
         if (noticed != 0)
         {
             // [状態] - 1 回だけ書き込みを進め、次の書き込みが止まるまで待つ。スレッドは、その前に停滞に気付く。
             pass_one_write();
+
             // [状態確認] - 次の書き込みが止まること。(確認 1 回)
             ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 2; }));
         }
+
         const int64_t reads_before_close = now_calls.load();
+
         // [状態] - 閉じる操作の間に、単調時計を 1 秒進め、終了が指示された後に書き込みを再開させるスレッドを用意する。
         bool aborted = false;
         std::thread helper(
@@ -1538,13 +1660,17 @@ TEST_F(TraceRecorderTest, Stall_CloseDeadline_KeepsStalledReasonAndDiscardedCoun
         std::vector<entry> entries = read_only_file(out_dir);
         std::vector<entry> sums = summaries(entries);
         const uint64_t written = static_cast<uint64_t>(noticed) + 1U;
+
         // [確認_異常系] - 途中だった書き込みまでの記録が残っていること。(確認 2 回)
         EXPECT_EQ(written, packet_seqs(entries).size());
         ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。(確認 2 回)
+
         // [確認_異常系] - 集計の理由が、停滞による停止 (STALLED) であること。(確認 2 回)
         EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums[0].reason);
+
         // [確認_異常系] - 残りの記録の件数を、捨てた件数として残していること。(確認 2 回)
         EXPECT_EQ(15U - written, sums[0].discarded);
+
         // [確認_異常系] - 記録の終了の失敗と捨てた件数を、ERROR で診断出力に残していること。(確認 2 回)
         EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR, "records were not written within"));
 
@@ -1561,17 +1687,20 @@ TEST_F(TraceRecorderTest, OutputFailure_StopsRecordingAndLeavesSummary)
 {
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     record(2U, 10U); // [状態] - 通番 2、3 の記録を渡す (未出力のまま保持される)。
     record(3U, 10U);
-    fail_packet_writes.store(
-        1); // [状態] - 次のパケットの記録の書き込みが、1 回だけ CPLAT_ERR_UNKNOWN を返すようにする。
+
+    // [状態] - 次のパケットの記録の書き込みが、1 回だけ CPLAT_ERR_UNKNOWN を返すようにする。
+    fail_packet_writes.store(1);
 
     // Pre-Assert
 
@@ -1589,6 +1718,7 @@ TEST_F(TraceRecorderTest, OutputFailure_StopsRecordingAndLeavesSummary)
     std::vector<entry> entries = read_only_file(out_dir);
     ASSERT_EQ(2U, entries.size());     // [確認_異常系] - 記録ファイルに、パケットの記録 1 件と集計 1 件があること。
     EXPECT_EQ(1U, entries[0].seq_num); // [確認_異常系] - 障害の前に書けた通番 1 が残っていること。
+
     // [確認_異常系] - 集計の理由が、出力障害 (OUTPUT_FAILURE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_OUTPUT_FAILURE, entries[1].reason);
     EXPECT_EQ(2U, entries[1].discarded); // [確認_異常系] - 書けなかった 2 件を、捨てた件数として集計に残していること。
@@ -1603,6 +1733,7 @@ TEST_F(TraceRecorderTest, ConfigDisappears_StopsAfterGraceAndResumes)
 {
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
@@ -1634,12 +1765,15 @@ TEST_F(TraceRecorderTest, ConfigDisappears_StopsAfterGraceAndResumes)
     EXPECT_TRUE(closed);             // [確認_異常系] - 受付済みの記録を書いてファイルを閉じること。
     EXPECT_EQ(1, errors_after_stop); // [確認_異常系] - 停止の理由を ERROR で診断出力に 1 件残すこと。
     EXPECT_TRUE(resumed);            // [確認_正常系] - 専用ファイルを作成し直すと、記録を再開すること。
+
     // [確認_正常系] - 記録の再開を INFO で診断出力に残すこと。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_INFO, "recording resumed"));
     std::vector<std::string> names = files_in(out_dir);
     ASSERT_EQ(2U, names.size()); // [確認_正常系] - 記録ファイルが 2 個 (停止の前と再開の後) であること。
+
     // [確認_正常系] - 停止の前のファイルに、通番 1、2 があること。
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U}), packet_seqs(read_file(out_dir, names[0])));
+
     // [確認_正常系] - 再開の後のファイルに、通番 4 だけがあること (止まっている間の通番 3 はない)。
     EXPECT_EQ((std::vector<uint32_t>{4U}), packet_seqs(read_file(out_dir, names[1])));
 }
@@ -1650,6 +1784,7 @@ TEST_F(TraceRecorderTest, ConfigReadFailure_StopsImmediately)
 {
     // Arrange
     write_config(out_dir); // [状態] - 記録を有効にする専用ファイルを作成する。
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
@@ -1658,8 +1793,8 @@ TEST_F(TraceRecorderTest, ConfigReadFailure_StopsImmediately)
     // Pre-Assert
 
     // Act
-    fail_config_open.store(
-        1); // [手順] - 専用ファイルを開く cplat_file_open() が CPLAT_ERR_UNKNOWN を返すようにし、単調時計を 1 秒進める。
+    // [手順] - 専用ファイルを開く cplat_file_open() が CPLAT_ERR_UNKNOWN を返すようにし、単調時計を 1 秒進める。
+    fail_config_open.store(1);
     advance(1000);
     bool stopped = wait_until([this] { return !recording(); });
     bool closed = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 1; });
@@ -1670,6 +1805,7 @@ TEST_F(TraceRecorderTest, ConfigReadFailure_StopsImmediately)
     EXPECT_TRUE(stopped); // [確認_異常系] - 1 回の確認で、記録を受け付けなくなること。
     EXPECT_TRUE(closed);  // [確認_異常系] - 受付済みの記録を書いてファイルを閉じること。
     EXPECT_EQ(1, errors); // [確認_異常系] - 理由を ERROR で診断出力に 1 件残すこと。
+
     // [確認_異常系] - 記録ファイルに、通番 1 が残っていること。
     EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
 }
@@ -1708,15 +1844,18 @@ TEST_F(TraceRecorderTest, LowSpace_AtOpenWaitsWithoutCreatingFile)
     EXPECT_EQ(0U, files_while_waiting);    // [確認_異常系] - 止まっている間は、記録ファイルがないこと。
     EXPECT_EQ(0, creates_while_waiting);   // [確認_異常系] - 記録ファイルの作成を試みていないこと。
     EXPECT_EQ(0, resources_while_waiting); // [確認_異常系] - 相手への要求に使う資源を確保していないこと。
+
     // [確認_異常系] - 開始できない理由を、WARNING で 1 回だけ残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
                             "trace[service_id=1031]: recording is not started; free space in '" + out_dir +
                                 "' is below min_free_space (available=999, min_free_space=1000, resumes at 2000)"));
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING)); // [確認_異常系] - ほかの WARNING がないこと。
     EXPECT_TRUE(resumed);                                // [確認_正常系] - 空き容量が戻ると、記録を受け付けること。
+
     // [確認_正常系] - 記録の再開を INFO で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_INFO,
                             "trace[service_id=1031]: recording resumed (output_dir=" + out_dir + ")"));
+
     // [確認_正常系] - 再開の後の通番 2 だけが、記録ファイルにあること。
     EXPECT_EQ((std::vector<uint32_t>{2U}), packet_seqs(read_only_file(out_dir)));
 }
@@ -1729,6 +1868,7 @@ TEST_F(TraceRecorderTest, LowSpace_StopsBelowLimitAndResumesAtTwice)
 {
     // Arrange
     available_space.store(1000U); // [状態] - 使える空き容量を、下限ちょうどの 1000 バイトとする。
+
     // [状態] - 詳細度を先頭 5 バイト、下限を 1000 バイトとする専用ファイルを作成する。
     write_config(out_dir, R"("verbosity": "head_n", "head_bytes": 5, "min_free_space": 1000)");
     ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
@@ -1766,11 +1906,14 @@ TEST_F(TraceRecorderTest, LowSpace_StopsBelowLimitAndResumesAtTwice)
     EXPECT_TRUE(stopped);                  // [確認_異常系] - 下限を下回ると、記録を受け付けなくなること。
     EXPECT_TRUE(closed);                   // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
     ASSERT_EQ(4U, stopped_entries.size()); // [確認_異常系] - パケットの記録 3 件と、集計 1 件があること。
+
     // [確認_異常系] - 受付済みの通番 1、2、3 を、書き終えていること。
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U, 3U}), packet_seqs(stopped_entries));
+
     // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, stopped_entries[3].reason);
     EXPECT_EQ(0U, stopped_entries[3].discarded); // [確認_異常系] - 捨てた記録がないこと。
+
     // [確認_異常系] - 停止の理由を、WARNING で 1 回だけ残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
                             "trace[service_id=1031]: recording is stopped; free space in '" + out_dir +
@@ -1779,16 +1922,19 @@ TEST_F(TraceRecorderTest, LowSpace_StopsBelowLimitAndResumesAtTwice)
     EXPECT_TRUE(checked_before_twice);                   // [確認_異常系] - 止まっている間も、空き容量を調べていること。
     EXPECT_FALSE(recording_before_twice);                // [確認_異常系] - 2 倍の直前では、再開しないこと。
     EXPECT_TRUE(resumed);                                // [確認_正常系] - 2 倍ちょうどで、再開すること。
+
     // [確認_正常系] - 記録の再開を INFO で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_INFO,
                             "trace[service_id=1031]: recording resumed (output_dir=" + out_dir + ")"));
     std::vector<std::string> names = files_in(out_dir);
     ASSERT_EQ(2U, names.size()); // [確認_正常系] - 前のファイルを残し、新しいファイルに記録していること。
     std::vector<entry> resumed_entries = read_file(out_dir, names[1]);
+
     // [確認_正常系] - 新しいファイルに、再開の後の通番 5 だけがあること。
     EXPECT_EQ((std::vector<uint32_t>{5U}), packet_seqs(resumed_entries));
     ASSERT_EQ(2U, resumed_entries.size());   // [確認_正常系] - 新しいファイルに、記録と集計が 1 件ずつあること。
     EXPECT_EQ(5U, resumed_entries[0].saved); // [確認_正常系] - 停止の前の詳細度 (先頭 5 バイト) を使っていること。
+
     // [確認_正常系] - 再開の後の集計の理由が、サービスを閉じたこと (CLOSED) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSED, resumed_entries[1].reason);
 }
@@ -1802,14 +1948,17 @@ TEST_F(TraceRecorderTest, LowSpace_AtRotationWritesRestToNextFile)
     frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
     frozen.store(1);
     available_space.store(1000U); // [状態] - 使える空き容量を 1000 バイトとする。
+
     // [状態] - ファイル 1 個の容量を 1 MiB、下限を 1000 バイトとする専用ファイルを作成する。
     write_config(out_dir, R"("verbosity": "full", "file_size_limit": 1048576, "min_free_space": 1000)");
     ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
     close_gate();                 // [状態] - パケットの記録の書き込みを止める。
+
     for (uint32_t i = 1U; i <= 20U; i++)
     {
         record(i, 60000U); // [状態] - 本文 60000 バイトの記録を 20 件渡す (17 件で 1 MiB に近づく)。
     }
+
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; })); // [状態確認] - 書き込みが止まること。
     available_space.store(999U); // [状態] - 使える空き容量を 999 バイトにする。
 
@@ -1827,6 +1976,7 @@ TEST_F(TraceRecorderTest, LowSpace_AtRotationWritesRestToNextFile)
     EXPECT_TRUE(stopped); // [確認_異常系] - 記録を受け付けなくなること。
     EXPECT_TRUE(closed);  // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
     EXPECT_EQ(2, calls);  // [確認_異常系] - 空き容量を、記録の開始と切り替えの 2 回だけ調べていること。
+
     // [確認_異常系] - 停止の理由を WARNING で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "recording is stopped; free space in"));
     std::vector<std::string> names = files_in(out_dir);
@@ -1834,9 +1984,11 @@ TEST_F(TraceRecorderTest, LowSpace_AtRotationWritesRestToNextFile)
     std::vector<entry> first = read_file(out_dir, names[0]);
     std::vector<entry> second = read_file(out_dir, names[1]);
     EXPECT_EQ(17U, packet_seqs(first).size()); // [確認_異常系] - 前のファイルに、17 件の記録があること。
+
     // [確認_異常系] - 次のファイルに、残りの通番 18、19、20 があること。
     EXPECT_EQ((std::vector<uint32_t>{18U, 19U, 20U}), packet_seqs(second));
     ASSERT_EQ(4U, second.size()); // [確認_異常系] - 次のファイルに、集計が 1 件あること。
+
     // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, second[3].reason);
 }
@@ -1856,11 +2008,13 @@ TEST_F(TraceRecorderTest, LowSpace_ConfigChangeWhileWaitingUsesNewLimit)
     // Act
     bool checked = wait_space_checks(2); // [手順] - 専用ファイルを変えずに、空き容量の確認を 2 回待つ。
     bool recording_unchanged = recording();
+
     // [手順] - 下限を 1501 バイト、保存先を out2 に書き換え、確認を 2 回待つ。
     write_config(out2_dir, R"("verbosity": "full", "min_free_space": 1501)");
     bool checked_above = wait_space_checks(2);
     bool recording_above = recording();
     std::string checked_dir = last_space_path();
+
     // [手順] - 下限を 1500 バイトに書き換え、記録の開始を待つ。
     write_config(out2_dir, R"("verbosity": "full", "min_free_space": 1500)");
     advance(1000);
@@ -1875,9 +2029,11 @@ TEST_F(TraceRecorderTest, LowSpace_ConfigChangeWhileWaitingUsesNewLimit)
     EXPECT_FALSE(recording_above);     // [確認_異常系] - 新しい下限も下回る場合は、停止を続けること。
     EXPECT_EQ(out2_dir, checked_dir);  // [確認_正常系] - 新しい保存先の空き容量を調べていること。
     EXPECT_TRUE(resumed);              // [確認_正常系] - 新しい下限ちょうどで、記録を始めること。
+
     // [確認_異常系] - 停止の状態が続く間は、理由を 1 回だけ残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "is below min_free_space"));
     EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_正常系] - 前の保存先に、ファイルを作っていないこと。
+
     // [確認_正常系] - 新しい保存先に、通番 1 の記録があること。
     EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out2_dir)));
 }
@@ -1934,6 +2090,7 @@ TEST_F(TraceRecorderTest, LowSpace_ZeroLimitDisablesMonitoring)
     EXPECT_TRUE(checked);             // [確認_正常系] - 専用ファイルの確認が続いていること。
     EXPECT_TRUE(still_recording);     // [確認_正常系] - 記録を続けていること。
     EXPECT_EQ(0, space_calls.load()); // [確認_正常系] - 空き容量を一度も調べていないこと。
+
     // [確認_正常系] - 通番 1 の記録があること。
     EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
 }
@@ -1965,6 +2122,7 @@ TEST_F(TraceRecorderTest, LowSpace_DefaultLimitIsOneGibibyte)
     // Assert
     EXPECT_EQ(POTR_OK, ret);         // [確認_異常系] - サービスを開く処理の結果が成功であること。
     EXPECT_FALSE(recording_at_open); // [確認_異常系] - 1 GiB 未満では、記録を始めないこと。
+
     // [確認_異常系] - 下限が 1 GiB、再開する空き容量が 2 GiB であることを、診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
                             "(available=1073741823, min_free_space=1073741824, resumes at 2147483648)"));
@@ -1981,6 +2139,7 @@ TEST_F(TraceRecorderTest, LowSpace_ResumeThresholdSaturates)
 {
     // Arrange
     available_space.store(9223372036854775806U); // [状態] - 使える空き容量を 2 の 63 乗 - 2 バイトとする。
+
     // [状態] - 下限を、2 倍が収まる最大の値 (2 の 63 乗 - 1) とする専用ファイルを作成する。
     write_config(out_dir, R"("verbosity": "full", "min_free_space": 9223372036854775807)");
     ASSERT_EQ(POTR_OK, create()); // [状態確認] - recorder を作成できること。
@@ -1991,6 +2150,7 @@ TEST_F(TraceRecorderTest, LowSpace_ResumeThresholdSaturates)
     // [手順] - 記録を無効にし、確認を待つ (次の設定で、理由をもう一度残させるため)。
     write_config(out_dir, R"("verbosity": "full")", false);
     bool disabled = wait_config_checks(2);
+
     // [手順] - 下限を、2 倍が収まらない最小の値 (2 の 63 乗) に書き換え、確認を 2 回待つ。
     write_config(out_dir, R"("verbosity": "full", "min_free_space": 9223372036854775808)");
     bool checked_min = wait_space_checks(2);
@@ -2006,9 +2166,11 @@ TEST_F(TraceRecorderTest, LowSpace_ResumeThresholdSaturates)
     EXPECT_TRUE(disabled);      // [確認_正常系] - 記録を無効にする設定を読んでいること。
     EXPECT_TRUE(checked_min);   // [確認_異常系] - 止まっている間も、空き容量を調べていること。
     EXPECT_TRUE(checked_below); // [確認_異常系] - 空き容量を変えた後も、調べていること。
+
     // [確認_異常系] - 2 の 63 乗 - 1 の 2 倍を、そのまま再開する空き容量としていること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
                             "min_free_space=9223372036854775807, resumes at 18446744073709551614)"));
+
     // [確認_異常系] - 2 の 63 乗の 2 倍を、UINT64_MAX としていること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING,
                             "min_free_space=9223372036854775808, resumes at 18446744073709551615)"));
@@ -2041,10 +2203,12 @@ TEST_F(TraceRecorderTest, LowSpace_LimitRaisedWhileRecordingStops)
     // Assert
     EXPECT_TRUE(stopped); // [確認_異常系] - 新しい下限を下回るため、記録を受け付けなくなること。
     EXPECT_TRUE(closed);  // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
+
     // [確認_異常系] - 新しい下限と、その 2 倍を診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_WARNING, "(available=1500, min_free_space=1501, resumes at 3002)"));
     std::vector<entry> sums = summaries(read_only_file(out_dir));
     ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。
+
     // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, sums[0].reason);
 }
@@ -2082,6 +2246,7 @@ TEST_F(TraceRecorderTest, LowSpace_DisableWhileWaitingPreventsResume)
     EXPECT_EQ(calls, calls_disabled); // [確認_正常系] - 無効にした後は、空き容量を調べていないこと。
     EXPECT_TRUE(checked_enabled);     // [確認_異常系] - 有効に戻した後は、空き容量を調べていること。
     EXPECT_FALSE(recording_enabled);  // [確認_異常系] - 空き容量が足りないため、記録を始めないこと。
+
     // [確認_異常系] - 開始できない理由を、状態が変わるたびに 1 回、合計 2 回残していること。
     EXPECT_EQ(2, count_logs(CPLAT_TRACE_LEVEL_WARNING, "recording is not started; free space in"));
     EXPECT_EQ(0U, files_in(out_dir).size()); // [確認_異常系] - 記録ファイルを作っていないこと。
@@ -2125,10 +2290,12 @@ TEST_F(TraceRecorderTest, SpaceQueryFailure_ContinuesAndWarnsOncePerFailure)
     fail_space.store(1);          // [状態] - cplat_path_get_disk_space() が、詳細を EIO として失敗するようにする。
     available_space.store(1000U); // [状態] - 取得できた場合の空き容量を 1000 バイト、下限を 1000 バイトとする。
     write_config(out_dir, R"("verbosity": "full", "min_free_space": 1000)");
+
     // [状態] - 警告の全文を、OS の説明を含めて用意する。
     cplat_error detail;
     char detail_text[160] = "";
     cplat_error_capture_errno(&detail, EIO);
+
     // [状態確認] - cplat_error_message() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_error_message(detail_text, sizeof(detail_text), &detail));
     const std::string warning = "trace[service_id=1031]: cannot get free space of '" + out_dir +
@@ -2163,6 +2330,7 @@ TEST_F(TraceRecorderTest, SpaceQueryFailure_ContinuesAndWarnsOncePerFailure)
     EXPECT_TRUE(checked_again);       // [確認_異常系] - もう一度失敗した後も、調べていること。
     EXPECT_EQ(2, warnings_again);     // [確認_異常系] - もう一度失敗した場合に、1 回だけ警告を増やすこと。
     EXPECT_TRUE(still_recording);     // [確認_異常系] - 記録を続けていること。
+
     // [確認_異常系] - 通番 1 の記録があること。
     EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
 }
@@ -2230,6 +2398,7 @@ TEST_F(TraceRecorderTest, LowSpace_WriteFailureWhileFlushingPreventsResume)
     EXPECT_FALSE(recording_after); // [確認_異常系] - 空き容量が戻っても、再開しないこと。
     std::vector<entry> sums = summaries(read_only_file(out_dir));
     ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。
+
     // [確認_異常系] - 集計の理由が、出力障害 (OUTPUT_FAILURE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_OUTPUT_FAILURE, sums[0].reason);
 }
@@ -2257,10 +2426,12 @@ TEST_F(TraceRecorderTest, LowSpace_AfterStallKeepsStalledReasonAndDoesNotResume)
     EXPECT_TRUE(closed);           // [確認_異常系] - 受付済みの記録を書いて、ファイルを閉じること。
     EXPECT_TRUE(checked);          // [確認_異常系] - 専用ファイルの確認が続いていること。
     EXPECT_FALSE(recording_after); // [確認_異常系] - 空き容量が戻っても、再開しないこと。
+
     // [確認_異常系] - 空き容量の不足による停止を、診断出力に残していないこと。
     EXPECT_EQ(0, count_logs(CPLAT_TRACE_LEVEL_WARNING, "is below min_free_space"));
     std::vector<entry> sums = summaries(read_only_file(out_dir));
     ASSERT_FALSE(sums.empty()); // [確認_異常系] - 集計があること。
+
     // [確認_異常系] - 末尾の集計の理由が、停滞による停止 (STALLED) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, sums.back().reason);
 }
@@ -2287,6 +2458,7 @@ TEST_F(TraceRecorderTest, LowSpace_CloseDeadlineKeepsReasonAndDiscardedCount)
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 2; })); // [状態確認] - 書き込みが止まること。
     ASSERT_FALSE(recording());                                              // [状態確認] - 記録を受け付けていないこと。
     const int64_t reads_before_close = now_calls.load();
+
     // [状態] - 閉じる操作の間に、単調時計を 1 秒進め、終了が指示された後に書き込みを再開させるスレッドを用意する。
     bool aborted = false;
     std::thread helper(
@@ -2310,9 +2482,11 @@ TEST_F(TraceRecorderTest, LowSpace_CloseDeadlineKeepsReasonAndDiscardedCount)
     EXPECT_TRUE(aborted); // [確認_異常系] - 終了が指示された後に、書き込みを再開させていること。
     std::vector<entry> entries = read_only_file(out_dir);
     std::vector<entry> sums = summaries(entries);
+
     // [確認_異常系] - 途中だった書き込みまでの、通番 1、2 があること。
     EXPECT_EQ((std::vector<uint32_t>{1U, 2U}), packet_seqs(entries));
     ASSERT_EQ(1U, sums.size()); // [確認_異常系] - 集計が 1 件であること。
+
     // [確認_異常系] - 集計の理由が、空き容量の不足 (LOW_DISK_SPACE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_LOW_DISK_SPACE, sums[0].reason);
     EXPECT_EQ(1U, sums[0].discarded); // [確認_異常系] - 捨てた件数が 1 であること。
@@ -2328,15 +2502,18 @@ TEST_F(TraceRecorderTest, CloseDeadline_DiscardsRestAndWritesSummary)
     write_config(out_dir);                        // [状態] - 記録を有効にする専用ファイルを作成する。
     frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
     frozen.store(1);
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     record(2U, 10U); // [状態] - 通番 2、3 の記録を渡す (未出力のまま保持される)。
     record(3U, 10U);
+
     // [状態] - close() が書き出しの待機に入ってから単調時計を 1 秒進め、終了を指示した後の待機に入ってから書き込みを再開させるスレッドを用意する。
     const int64_t waits_before = condvar_waits.load();
     bool waited = false;
@@ -2358,11 +2535,13 @@ TEST_F(TraceRecorderTest, CloseDeadline_DiscardsRestAndWritesSummary)
     std::vector<entry> entries = read_only_file(out_dir);
     ASSERT_EQ(2U, entries.size());     // [確認_異常系] - 記録ファイルに、パケットの記録 1 件と集計 1 件があること。
     EXPECT_EQ(1U, entries[0].seq_num); // [確認_異常系] - 途中だった通番 1 の書き込みを終えていること。
+
     // [確認_異常系] - 集計の理由が、close() の期限による打ち切り (CLOSE_DEADLINE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSE_DEADLINE, entries[1].reason);
     EXPECT_EQ(2U, entries[1].discarded);  // [確認_異常系] - 捨てた件数が 2 であること。
     EXPECT_EQ(1, joins_done.load());      // [確認_異常系] - close() がスレッドの終了を待っていること。
     EXPECT_EQ(0, holding_creates.load()); // [確認_異常系] - スレッドを切り離していないこと。
+
     // [確認_異常系] - 記録の終了の失敗と捨てた件数を、ERROR で診断出力に残していること。
     EXPECT_EQ(1, count_logs(CPLAT_TRACE_LEVEL_ERROR, "records were not written within"));
 }
@@ -2381,14 +2560,17 @@ TEST_F(TraceRecorderTest, CloseDetach_ThreadDiscardsAndFreesAfterWriteReturns)
     write_config(out_dir);                        // [状態] - 記録を有効にする専用ファイルを作成する。
     frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
     frozen.store(1);
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
     record(2U, 10U); // [状態] - 通番 2 の記録を渡す (未出力のまま保持される)。
+
     // [状態] - close() が書き出しの待機と終了の待機に入るたびに、単調時計を 1 秒進めるスレッドを用意する。
     const int64_t waits_before = condvar_waits.load();
     bool waited = false;
@@ -2405,6 +2587,7 @@ TEST_F(TraceRecorderTest, CloseDetach_ThreadDiscardsAndFreesAfterWriteReturns)
     int64_t condvar_disposes_after_close = condvar_disposes.load();
     size_t entries_after_close = read_only_file(out_dir).size();
     open_gate(); // [手順] - 書き込みを再開させる。
+
     // [手順] - 見届け役のスレッドによる、トレースのスレッドの終了の待機 (cplat_thread_join()) が戻るまで待つ。
     bool thread_finished = wait_until([this] { return joins_done.load() == 1; });
 
@@ -2413,25 +2596,31 @@ TEST_F(TraceRecorderTest, CloseDetach_ThreadDiscardsAndFreesAfterWriteReturns)
     EXPECT_TRUE(waited);
     EXPECT_EQ(1, detach_errors);       // [確認_異常系] - 切り離す前に、未出力の状況を ERROR で診断出力に残すこと。
     EXPECT_EQ(1, holding_after_close); // [確認_異常系] - ライブラリへの参照を保持するスレッドを 1 回作成していること。
-    EXPECT_EQ(
-        1, detaches.load()); // [確認_異常系] - 見届け役のスレッドを切り離していること (cplat_thread_detach() が 1 回)。
+
+    // [確認_異常系] - 見届け役のスレッドを切り離していること (cplat_thread_detach() が 1 回)。
+    EXPECT_EQ(1, detaches.load());
+
     // [確認_異常系] - close() が戻った時点では、recorder の資源を解放していないこと。
     EXPECT_EQ(0, condvar_disposes_after_close);
     EXPECT_EQ(0U, entries_after_close); // [確認_異常系] - close() が戻った時点では、記録ファイルに記録がないこと。
-    EXPECT_TRUE(
-        thread_finished); // [確認_異常系] - 書き込みが戻った後に、スレッドが終わり、ライブラリへの参照を手放せること。
+
+    // [確認_異常系] - 書き込みが戻った後に、スレッドが終わり、ライブラリへの参照を手放せること。
+    EXPECT_TRUE(thread_finished);
     std::vector<entry> entries = read_only_file(out_dir);
-    ASSERT_EQ(
-        2U,
-        entries.size()); // [確認_異常系] - 記録ファイルが最後まで読み出せ、パケットの記録 1 件と集計 1 件があること。
+
+    // [確認_異常系] - 記録ファイルが最後まで読み出せ、パケットの記録 1 件と集計 1 件があること。
+    ASSERT_EQ(2U, entries.size());
     EXPECT_EQ(1U, entries[0].seq_num); // [確認_異常系] - 途中だった通番 1 の書き込みを終えていること。
+
     // [確認_異常系] - 集計の理由が、close() の期限による打ち切り (CLOSE_DEADLINE) であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSE_DEADLINE, entries[1].reason);
     EXPECT_EQ(1U, entries[1].discarded); // [確認_異常系] - 捨てた件数が 1 であること。
-    EXPECT_EQ(2, condvar_disposes
-                     .load()); // [確認_異常系] - スレッドが recorder の資源を解放していること (条件変数 2 個の破棄)。
-    EXPECT_EQ(logs_after_close,
-              log_count()); // [確認_異常系] - 切り離した後のスレッドが、診断出力へ出力していないこと。
+
+    // [確認_異常系] - スレッドが recorder の資源を解放していること (条件変数 2 個の破棄)。
+    EXPECT_EQ(2, condvar_disposes.load());
+
+    // [確認_異常系] - 切り離した後のスレッドが、診断出力へ出力していないこと。
+    EXPECT_EQ(logs_after_close, log_count());
 }
 
 // ライブラリへの参照を保持するスレッドを作成できない場合に、警告を残してトレースのスレッドを切り離すことを確認する。
@@ -2442,15 +2631,19 @@ TEST_F(TraceRecorderTest, CloseDetach_FallsBackWhenHoldingThreadCannotBeCreated)
     write_config(out_dir);                        // [状態] - 記録を有効にする専用ファイルを作成する。
     frozen_ns.store(500 * kNanosecondsPerSecond); // [状態] - 単調時計を 500 秒で止める。
     frozen.store(1);
+
     // [状態] - recorder を作成する。
     // [状態確認] - potr_internal_trace_recorder_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, create());
     close_gate();    // [状態] - パケットの記録の書き込みを止める。
     record(1U, 10U); // [状態] - 通番 1 の記録を渡し、その書き込みが止まるまで待つ。
+
     // [状態確認] - 通番 1 の記録の書き込みが止まること。
     ASSERT_TRUE(wait_until([this] { return blocked_writes.load() == 1; }));
-    fail_holding_create.store(
-        1); // [状態] - cplat_thread_create_holding_module() が CPLAT_ERR_UNKNOWN を返すようにする。
+
+    // [状態] - cplat_thread_create_holding_module() が CPLAT_ERR_UNKNOWN を返すようにする。
+    fail_holding_create.store(1);
+
     // [状態] - close() が書き出しの待機と終了の待機に入るたびに、単調時計を 1 秒進めるスレッドを用意する。
     const int64_t waits_before = condvar_waits.load();
     bool waited = false;
@@ -2469,9 +2662,10 @@ TEST_F(TraceRecorderTest, CloseDetach_FallsBackWhenHoldingThreadCannotBeCreated)
 
     // Assert
     EXPECT_TRUE(waited); // [確認_異常系] - close() が、書き出しの待機と終了の待機に入ったこと。
-    EXPECT_EQ(
-        1, holding_creates.load()); // [確認_異常系] - ライブラリへの参照を保持するスレッドの作成を 1 回試みていること。
-    EXPECT_EQ(1, warnings);         // [確認_異常系] - 参照を保持できないことを WARNING で診断出力に残すこと。
+
+    // [確認_異常系] - ライブラリへの参照を保持するスレッドの作成を 1 回試みていること。
+    EXPECT_EQ(1, holding_creates.load());
+    EXPECT_EQ(1, warnings);             // [確認_異常系] - 参照を保持できないことを WARNING で診断出力に残すこと。
     EXPECT_EQ(1, detaches_after_close); // [確認_異常系] - トレースのスレッドを切り離していること。
     EXPECT_TRUE(freed);              // [確認_異常系] - 書き込みが戻った後に、スレッドが recorder の資源を解放すること。
     EXPECT_EQ(0, joins_done.load()); // [確認_異常系] - スレッドの終了を待っていないこと。
@@ -2497,28 +2691,37 @@ TEST_F(TraceRecorderTest, ProcessExit_DoesNotWaitForDetachedThread)
         {
             _exit(10);
         }
+
         record(1U, 10U);
+
         if (!wait_until([this] { return write_lengths().size() == 1U; }))
         {
             _exit(11);
         }
+
         close_gate();
         record(2U, 10U);
+
         if (!wait_until([this] { return blocked_writes.load() == 1; }))
         {
             _exit(12);
         }
+
         record(3U, 10U);
         close();
+
         if (detaches.load() != 1)
         {
             _exit(13);
         }
+
         _exit(0);
     }
+
     ASSERT_GT(child, 0); // [状態確認] - 子プロセスを作成できること。
     int status = -1;
     pid_t waited = 0;
+
     // [手順] - 子プロセスの終了を待つ (recorder を閉じる 2 秒を含めて、最長 10 秒)。
     bool exited = wait_until(
         [&]
@@ -2536,8 +2739,10 @@ TEST_F(TraceRecorderTest, ProcessExit_DoesNotWaitForDetachedThread)
     EXPECT_TRUE(exited);            // [確認_正常系] - 子プロセスが終了すること。
     EXPECT_EQ(child, waited);       // [確認_正常系] - 終了したのが、作成した子プロセスであること。
     EXPECT_TRUE(WIFEXITED(status)); // [確認_正常系] - シグナルではなく、自分で終了したこと。
+
     // [確認_正常系] - スレッドを切り離して recorder を閉じ、終了コード 0 で終了したこと。
     EXPECT_EQ(0, WEXITSTATUS(status));
+
     // [確認_正常系] - 記録ファイルを読み出せて、止める前に書いた通番 1 だけが残っていること (通番 2、3 は失われる)。
     EXPECT_EQ((std::vector<uint32_t>{1U}), packet_seqs(read_only_file(out_dir)));
 }

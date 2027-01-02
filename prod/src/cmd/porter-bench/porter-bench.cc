@@ -125,8 +125,10 @@ namespace
 
 /** CSV の値を書式化するバッファーの大きさ [byte]。 */
 constexpr size_t kFormatValueSize = 64U;
+
 /** CSV の params 列を書式化するバッファーの大きさ [byte]。 */
 constexpr size_t kParamsSize = 256U;
+
 /** p4 のチェックポイントの列名の接尾辞 ("_c" とサイクル数) を書式化するバッファーの大きさ [byte]。 */
 constexpr size_t kCheckpointSuffixSize = 32U;
 
@@ -136,10 +138,13 @@ static_assert(kCheckpointSuffixSize >= sizeof("_c4294967295"), "porter-bench: kC
 
 /** 計測用ペイロードのヘッダー長 [byte] (送信時刻 8、送信者の番号 4、通し番号 4)。--bytes の下限を兼ねる。 */
 constexpr size_t kPayloadHeaderSize = 16U;
+
 /** 計測用ペイロードで、送信者の番号 (4 [byte]) が始まる位置 [byte]。送信時刻 (uint64_t) の直後に置く。 */
 constexpr size_t kPayloadSenderIdOffset = sizeof(uint64_t);
+
 /** 計測用ペイロードで、通し番号 (4 [byte]) が始まる位置 [byte]。送信者の番号の直後に置く。 */
 constexpr size_t kPayloadSeqOffset = kPayloadSenderIdOffset + sizeof(uint32_t);
+
 /** 計測用ペイロードのヘッダーの後ろに繰り返して入れる英大文字の文字数。 */
 constexpr size_t kAlphabetCount = 26U;
 
@@ -158,28 +163,40 @@ static_assert(kMinSlopeSamples >= 2U, "porter-bench: a slope needs at least two 
 
 /** --threads の既定値 (p1 と p5 の送信スレッド数)。 */
 constexpr uint32_t kDefaultThreads = 1U;
+
 /** --runs の既定値 (1 プロセスの中で繰り返す回数)。 */
 constexpr uint32_t kDefaultRuns = 5U;
+
 /** --inflight の既定値 (p1、p2、p5 の、スレッドごとの同時未完了数の上限)。 */
 constexpr uint32_t kDefaultInflight = 16U;
+
 /** --cb-sleep-ms の既定値 (p3 の受信コールバックの待機の時間 [ms])。 */
 constexpr uint32_t kDefaultCbSleepMs = 1U;
+
 /** --port に指定できる上限 (ループバックの基準ポート番号)。 */
 constexpr uint32_t kBasePortMax = 60000U;
+
 /** --port の既定値 (ループバックの基準ポート番号)。 */
 constexpr uint16_t kDefaultBasePort = 19000U;
+
 /** --bytes の既定値 (p1、p2、p4、p5 のペイロード長 [byte])。 */
 constexpr size_t kDefaultPayloadSize = 64U;
+
 /** --bytes の既定値 (p3 のペイロード長 [byte])。 */
 constexpr size_t kP3DefaultSize = 5000U;
+
 /** --count の既定値 (p1、p3、p5 の測定件数)。 */
 constexpr uint32_t kDefaultCountP1P3P5 = 10000U;
+
 /** --count の既定値 (p2 の測定件数)。 */
 constexpr uint32_t kP2DefaultCount = 5000U;
+
 /** --count の既定値 (p4 の測定サイクル数)。 */
 constexpr uint32_t kP4DefaultCycles = 1000U;
+
 /** --warmup の既定値 (p1、p2、p3、p5 の、測定から除く件数)。 */
 constexpr uint32_t kDefaultWarmup = 1000U;
+
 /** --warmup の既定値 (p4 の、測定から除くサイクル数)。 */
 constexpr uint32_t kP4DefaultWarmup = 10U;
 
@@ -194,26 +211,37 @@ static_assert(kP3DefaultSize >= kPayloadHeaderSize, "porter-bench: kP3DefaultSiz
 
 /** 測定で使う reorder_timeout [ms]。 */
 constexpr uint32_t kDefaultReorderTimeoutMs = 50U;
+
 /** 測定で使うサービスの max_peers。 */
 constexpr uint32_t kDefaultMaxPeers = 16U;
+
 /** p5 (TCP) の tcp_health_interval [ms]。 */
 constexpr uint32_t kP5TcpHealthIntervalMs = 100U;
+
 /** p5 (TCP) の tcp_health_timeout [ms]。 */
 constexpr uint32_t kP5TcpHealthTimeoutMs = 5000U;
+
 /** p5 (TCP) の close_timeout [ms]。 */
 constexpr uint32_t kP5TcpCloseTimeoutMs = 5000U;
+
 /** p2 の udp_health_interval [ms]。 */
 constexpr uint32_t kP2UdpHealthIntervalMs = 50U;
+
 /** p2 の udp_health_timeout [ms]。 */
 constexpr uint32_t kP2UdpHealthTimeoutMs = 10000U;
+
 /** p4 (UDP) の udp_health_interval [ms]。受信側が数 [ms] で接続を観測できるよう短くする。 */
 constexpr uint32_t kP4UdpHealthIntervalMs = 5U;
+
 /** p4 (UDP) の udp_health_timeout [ms]。 */
 constexpr uint32_t kP4UdpHealthTimeoutMs = 5000U;
+
 /** p4 (TCP) の tcp_health_interval [ms]。 */
 constexpr uint32_t kP4TcpHealthIntervalMs = 50U;
+
 /** p4 (TCP) の tcp_health_timeout [ms]。 */
 constexpr uint32_t kP4TcpHealthTimeoutMs = 5000U;
+
 /** p4 (TCP) の close_timeout [ms]。 */
 constexpr uint32_t kP4TcpCloseTimeoutMs = 5000U;
 
@@ -226,6 +254,7 @@ static_assert(kP4TcpHealthIntervalMs < kP4TcpHealthTimeoutMs, "porter-bench: p4 
 
 /** 繰り返しごとに基準ポートへ加える間隔 (p1、p2、p3、p5)。 */
 constexpr uint32_t kRunPortStride = 10U;
+
 /** p4 で、繰り返しごとに使うポートの範囲の幅。サイクルごとに範囲の中のポートを順に使う。 */
 constexpr uint32_t kP4RunPortRange = 200U;
 
@@ -233,12 +262,16 @@ constexpr uint32_t kP4RunPortRange = 200U;
 
 /** TCP の片方向で、接続の前に POTR_ERR_DISCONNECTED を受けた場合に送り直す回数の上限 (p1、p4、p5)。 */
 constexpr int kTcpDisconnectedMaxRetries = 2000;
+
 /** p1 と p5 で、1 件の送信を送り直す回数の上限。超えた場合は測定を打ち切る。 */
 constexpr int kP1FullMaxRetries = 10000;
+
 /** p2 と p4 で、POTR_ERR_FULL を受けて送り直す回数の上限。 */
 constexpr int kFullMaxRetries = 1000;
+
 /** p3 で、POTR_ERR_FULL を受けて送り直す回数の上限。 */
 constexpr int kP3FullMaxRetries = 60000;
+
 /** 送り直しの回数がこの値未満の間は、待たずにスレッドの実行を譲る。以上になると kRetrySleepDuration だけ待つ。 */
 constexpr int kRetryYieldThreshold = 32;
 
@@ -248,26 +281,37 @@ static_assert(kRetryYieldThreshold >= 0, "porter-bench: kRetryYieldThreshold mus
 
 /** 接続と受信を待つ時間の上限。 */
 constexpr auto kConnectRecvTimeout = std::chrono::seconds(10);
+
 /** 送り直しの前に待つ時間。 */
 constexpr auto kRetrySleepDuration = std::chrono::milliseconds(1);
+
 /** p1 と p5 で、ウォーム アップと測定の各段階で、送信の完了の通知を待つ時間の上限。 */
 constexpr auto kP1StageTimeout = std::chrono::seconds(15);
+
 /** p2 で、同時未完了数が上限を下回るのを待つ時間の上限。 */
 constexpr auto kP2InflightWaitTimeout = std::chrono::milliseconds(500);
+
 /** p2 で、ウォーム アップの返信がそろうのを待つ時間の上限。 */
 constexpr auto kP2WarmupDrainTimeout = std::chrono::seconds(2);
+
 /** p2 で、測定の返信がそろったかを確認する間隔。 */
 constexpr auto kP2DrainPollInterval = std::chrono::milliseconds(10);
+
 /** p3 で、ウォーム アップの受信がそろったかを確認する間隔。 */
 constexpr auto kP3WarmupPollInterval = std::chrono::milliseconds(5);
+
 /** p3 で、メモリの使用量を標本として取る間隔。 */
 constexpr auto kP3SamplerInterval = std::chrono::milliseconds(10);
+
 /** p3 で、受信がそろったかを確認する間隔。 */
 constexpr auto kP3DrainPollInterval = std::chrono::milliseconds(20);
+
 /** p3 で、受信がそろった後に待つ時間。 */
 constexpr auto kP3AfterDrainWait = std::chrono::seconds(1);
+
 /** 受信の通知が途絶えた場合に、待つのを打ち切るまでの時間 [ns] (2 [s]、p2 の測定と p3 のウォーム アップ)。 */
 constexpr uint64_t kQuietTimeout2sNs = 2000000000ULL;
+
 /** p3 で、受信の通知が途絶えた場合に、待つのを打ち切るまでの時間 [ns] (5 [s])。 */
 constexpr uint64_t kP3QuietTimeoutNs = 5000000000ULL;
 
@@ -275,6 +319,7 @@ constexpr uint64_t kP3QuietTimeoutNs = 5000000000ULL;
 
 /** p4 で、チェックポイントの値を記録するサイクルの間隔。 */
 constexpr uint32_t kP4CheckpointInterval = 100U;
+
 /** p4 で、傾きの標本を取るサイクルの間隔。Windows のスレッド数の取得は重いため間引く。 */
 constexpr uint32_t kP4SampleInterval = 10U;
 
@@ -306,6 +351,7 @@ static uint64_t mono_now_ns()
 #else
     struct timespec ts{};
     clock_gettime(CLOCK_MONOTONIC, &ts);
+
     return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
 #endif
 }
@@ -317,10 +363,12 @@ static double process_cpu_ms()
     FILETIME ft_exit{};
     FILETIME ft_kernel{};
     FILETIME ft_user{};
+
     if (!GetProcessTimes(GetCurrentProcess(), &ft_create, &ft_exit, &ft_kernel, &ft_user))
     {
         return 0.0;
     }
+
     ULARGE_INTEGER k{};
     k.LowPart = ft_kernel.dwLowDateTime;
     k.HighPart = ft_kernel.dwHighDateTime;
@@ -331,14 +379,17 @@ static double process_cpu_ms()
     return static_cast<double>(total_100ns) * 1e-4;
 #else
     struct rusage ru{};
+
     if (getrusage(RUSAGE_SELF, &ru) != 0)
     {
         return 0.0;
     }
+
     const double u_ms =
         static_cast<double>(ru.ru_utime.tv_sec) * 1000.0 + static_cast<double>(ru.ru_utime.tv_usec) / 1000.0;
     const double k_ms =
         static_cast<double>(ru.ru_stime.tv_sec) * 1000.0 + static_cast<double>(ru.ru_stime.tv_usec) / 1000.0;
+
     return u_ms + k_ms;
 #endif
 }
@@ -365,9 +416,11 @@ static uint64_t count_windows_threads()
     {
         return 0;
     }
+
     THREADENTRY32 te{};
     te.dwSize = sizeof(te);
     uint64_t count = 0;
+
     if (Thread32First(snap, &te))
     {
         do
@@ -379,10 +432,13 @@ static uint64_t count_windows_threads()
                     ++count;
                 }
             }
+
             te.dwSize = sizeof(te);
         } while (Thread32Next(snap, &te));
     }
+
     CloseHandle(snap);
+
     return count;
 }
 #else
@@ -393,18 +449,23 @@ static bool parse_proc_status_u64(const char *line, const char *key, uint64_t *o
     {
         return false;
     }
+
     const char *p = line + key_len;
     while (*p == ' ' || *p == '\t')
     {
         ++p;
     }
+
     char *endp = nullptr;
     const unsigned long long val = std::strtoull(p, &endp, 10);
+
     if (endp == p)
     {
         return false;
     }
+
     *out_val = static_cast<uint64_t>(val);
+
     return true;
 }
 
@@ -419,6 +480,7 @@ static uint64_t count_linux_fds()
     {
         return 0;
     }
+
     uint64_t count = 0;
     struct dirent *ent = nullptr;
     while ((ent = readdir(d)) != nullptr)
@@ -427,9 +489,12 @@ static uint64_t count_linux_fds()
         {
             continue;
         }
+
         ++count;
     }
+
     closedir(d);
+
     /* opendir() 自身が開いた記述子の分を引く。 */
     return (count > 0) ? (count - 1) : 0;
 }
@@ -441,12 +506,14 @@ static MemSample sample_memory(bool include_handles_threads = false)
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS_EX pmc{};
     pmc.cb = sizeof(pmc);
+
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&pmc), sizeof(pmc)))
     {
         s.rss_bytes = static_cast<uint64_t>(pmc.WorkingSetSize);
         s.peak_rss_bytes = static_cast<uint64_t>(pmc.PeakWorkingSetSize);
         s.priv_bytes = static_cast<uint64_t>(pmc.PrivateUsage);
     }
+
     if (include_handles_threads)
     {
         DWORD h = 0;
@@ -454,6 +521,7 @@ static MemSample sample_memory(bool include_handles_threads = false)
         {
             s.handles = static_cast<uint64_t>(h);
         }
+
         s.threads = count_windows_threads();
     }
 #else
@@ -503,6 +571,7 @@ static MemSample sample_memory(bool include_handles_threads = false)
         cplat_line_buffer_dispose(&line);
         std::fclose(fp);
     }
+
     if (include_handles_threads)
     {
         s.handles = count_linux_fds();
@@ -594,10 +663,12 @@ static double percentile_sorted(const std::vector<double> &sorted, double p)
     {
         return 0.0;
     }
+
     if (sorted.size() == 1)
     {
         return sorted[0];
     }
+
     const double idx = p * static_cast<double>(sorted.size() - 1);
     const size_t lo = static_cast<size_t>(std::floor(idx));
     const size_t hi = static_cast<size_t>(std::ceil(idx));
@@ -605,7 +676,9 @@ static double percentile_sorted(const std::vector<double> &sorted, double p)
     {
         return sorted[lo];
     }
+
     const double frac = idx - static_cast<double>(lo);
+
     return sorted[lo] + frac * (sorted[hi] - sorted[lo]);
 }
 
@@ -615,12 +688,14 @@ static double median_unsorted(std::vector<double> v)
     {
         return 0.0;
     }
+
     std::sort(v.begin(), v.end());
     const size_t n = v.size();
     if ((n % 2U) != 0U)
     {
         return v[n / 2U];
     }
+
     return 0.5 * (v[n / 2U - 1U] + v[n / 2U]);
 }
 
@@ -631,17 +706,21 @@ static double linear_slope(const std::vector<double> &xs, const std::vector<doub
     {
         return 0.0;
     }
+
     double sx = 0.0;
     double sy = 0.0;
+
     for (size_t i = 0; i < n; ++i)
     {
         sx += xs[i];
         sy += ys[i];
     }
+
     const double mx = sx / static_cast<double>(n);
     const double my = sy / static_cast<double>(n);
     double num = 0.0;
     double den = 0.0;
+
     for (size_t i = 0; i < n; ++i)
     {
         const double dx = xs[i] - mx;
@@ -649,10 +728,12 @@ static double linear_slope(const std::vector<double> &xs, const std::vector<doub
         num += dx * dy;
         den += dx * dx;
     }
+
     if (den <= 0.0)
     {
         return 0.0;
     }
+
     return num / den;
 }
 
@@ -676,6 +757,7 @@ static std::string format_value(double v)
 {
     char buf[kFormatValueSize];
     std::snprintf(buf, sizeof(buf), "%.3f", v);
+
     return std::string(buf);
 }
 
@@ -686,8 +768,10 @@ static void emit_csv(FILE *out, const std::string &label, const std::string &con
     {
         std::fprintf(out, "os,version,cond,params,run,metric,value\n");
     }
+
     const char *os = os_name();
     const char *ver = label.c_str();
+
     for (size_t r = 0; r < runs.size(); ++r)
     {
         for (const auto &e : runs[r].entries)
@@ -696,18 +780,22 @@ static void emit_csv(FILE *out, const std::string &label, const std::string &con
                          format_value(e.value).c_str());
         }
     }
+
     if (!runs.empty())
     {
         /* 条件全体の min、median、max を、指標が最初に現れた順序のまま出力する。 */
         std::vector<std::string> metric_order;
+
         for (const auto &e : runs[0].entries)
         {
             metric_order.push_back(e.name);
         }
+
         for (const auto &mname : metric_order)
         {
             std::vector<double> vals;
             vals.reserve(runs.size());
+
             for (const auto &rm : runs)
             {
                 for (const auto &e : rm.entries)
@@ -719,10 +807,12 @@ static void emit_csv(FILE *out, const std::string &label, const std::string &con
                     }
                 }
             }
+
             if (vals.empty())
             {
                 continue;
             }
+
             const double mn = *std::min_element(vals.begin(), vals.end());
             const double mx = *std::max_element(vals.begin(), vals.end());
             const double md = median_unsorted(vals);
@@ -734,6 +824,7 @@ static void emit_csv(FILE *out, const std::string &label, const std::string &con
                          format_value(mx).c_str());
         }
     }
+
     std::fflush(out);
 }
 
@@ -750,10 +841,12 @@ static void write_u64_le(uint8_t *dst, uint64_t v)
 static uint64_t read_u64_le(const uint8_t *src)
 {
     uint64_t v = 0;
+
     for (size_t i = 0U; i < sizeof(uint64_t); ++i)
     {
         v |= static_cast<uint64_t>(src[i]) << (i * 8U);
     }
+
     return v;
 }
 
@@ -768,10 +861,12 @@ static void write_u32_le(uint8_t *dst, uint32_t v)
 static uint32_t read_u32_le(const uint8_t *src)
 {
     uint32_t v = 0;
+
     for (size_t i = 0U; i < sizeof(uint32_t); ++i)
     {
         v |= static_cast<uint32_t>(src[i]) << (i * 8U);
     }
+
     return v;
 }
 
@@ -808,6 +903,7 @@ static potr_time_setting make_time_setting_ms(uint32_t milliseconds)
     setting.value.tv_sec = static_cast<int64_t>(milliseconds / 1000U);
     setting.value.tv_nsec = static_cast<int64_t>(milliseconds % 1000U) * INT64_C(1000000);
     setting.control = POTR_TIME_CONTROL_VALUE;
+
     return setting;
 }
 
@@ -824,6 +920,7 @@ static potr_global_config make_default_global()
     g.tcp_health_interval = make_time_setting_ms(POTR_DEFAULT_TCP_HEALTH_INTERVAL_MS);
     g.tcp_health_timeout = make_time_setting_ms(POTR_DEFAULT_TCP_HEALTH_TIMEOUT_MS);
     g.close_timeout = make_time_setting_ms(POTR_DEFAULT_CLOSE_TIMEOUT_MS);
+
     /* フロー制御は既定で無効 (容量 0) とし、測定条件に影響させない。ほかの項目は既定値を明示する。 */
     g.flow_control_capacity = POTR_DEFAULT_FLOW_CONTROL_CAPACITY;
     g.flow_control_suppress_percent = POTR_DEFAULT_FLOW_CONTROL_SUPPRESS_PERCENT;
@@ -836,12 +933,14 @@ static potr_global_config make_default_global()
     g.flow_control_receive_buffer_percent =
         g_receive_buffer_limit_enabled ? POTR_DEFAULT_FLOW_CONTROL_RECEIVE_BUFFER_PERCENT : POTR_FLOW_CONTROL_DISABLED;
     g.group_key_renew_interval = make_time_setting_ms(POTR_DEFAULT_GROUP_KEY_RENEW_INTERVAL_MS);
+
     return g;
 }
 
 static void set_addr(char dst[POTR_ADDR_SIZE], const char *ip)
 {
     std::memset(dst, 0, POTR_ADDR_SIZE);
+
     if (ip != nullptr && ip[0] != '\0')
     {
         std::snprintf(dst, POTR_ADDR_SIZE, "%s", ip);
@@ -869,6 +968,7 @@ static potr_service_def make_service_def(int64_t service_id, potr_type type, uin
     d.flow_control_request_lifetime.control = POTR_TIME_CONTROL_INHERIT;
     d.flow_control_grace.control = POTR_TIME_CONTROL_INHERIT;
     d.group_key_renew_interval.control = POTR_TIME_CONTROL_INHERIT;
+
     return d;
 }
 
@@ -1019,6 +1119,7 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
 
     number_len = text_len - suffix_len;
     decimal_index = number_len;
+
     for (i = 0U; i < number_len; i++)
     {
         if (text[i] == '.')
@@ -1027,6 +1128,7 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
             {
                 return false;
             }
+
             decimal_index = i;
         }
     }
@@ -1045,7 +1147,9 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         {
             return false;
         }
+
         digit = (unsigned int)(text[i] - '0');
+
         if (!integer_overflow)
         {
             const uint64_t expanded_remainder = integer_remainder * UINT64_C(10) + digit;
@@ -1085,7 +1189,9 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
         {
             return false;
         }
+
         digit = (unsigned int)(text[decimal_index + 1U + i] - '0');
+
         if (i < fraction_precision)
         {
             fraction_nanoseconds = fraction_nanoseconds * UINT64_C(10) + digit;
@@ -1113,6 +1219,7 @@ static bool parse_config_duration(const char *text, cplat_timespan *value_out)
     parsed.tv_sec = (int64_t)integer_seconds;
     parsed.tv_nsec = (int64_t)nanoseconds;
     *value_out = parsed;
+
     return true;
 }
 
@@ -1142,6 +1249,7 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
     if ((field->flags & GLOBAL_CONFIG_FIELD_TIME) != 0U)
     {
         potr_time_setting setting{};
+
         if (std::strcmp(val_str, "disabled") == 0)
         {
             if ((field->flags & GLOBAL_CONFIG_FIELD_TIME_DISABLED) == 0U)
@@ -1149,6 +1257,7 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
                 std::fprintf(stderr, "Unsupported --config time control for %s: %s\n", key.c_str(), val_str);
                 return false;
             }
+
             setting.control = POTR_TIME_CONTROL_DISABLED;
         }
         else
@@ -1158,12 +1267,14 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
                 std::fprintf(stderr, "Invalid --config duration for %s: %s\n", key.c_str(), val_str);
                 return false;
             }
+
             if ((field->flags & GLOBAL_CONFIG_FIELD_TIME_POSITIVE) != 0U && setting.value.tv_sec == 0 &&
                 setting.value.tv_nsec == 0)
             {
                 std::fprintf(stderr, "--config duration must be positive for %s: %s\n", key.c_str(), val_str);
                 return false;
             }
+
             setting.control = POTR_TIME_CONTROL_VALUE;
         }
 
@@ -1174,6 +1285,7 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
     }
 
     uint64_t parsed = 0U;
+
     if ((field->flags & GLOBAL_CONFIG_FIELD_ALLOW_MINUS_ONE) != 0U && std::strcmp(val_str, "-1") == 0)
     {
         parsed = POTR_FLOW_CONTROL_DISABLED;
@@ -1185,15 +1297,19 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
             std::fprintf(stderr, "Invalid --config value for %s: %s\n", key.c_str(), val_str);
             return false;
         }
+
         errno = 0;
         char *endp = nullptr;
         const unsigned long long raw = std::strtoull(val_str, &endp, 10);
+
         if (errno == ERANGE || endp == val_str || *endp != '\0')
         {
             std::fprintf(stderr, "Invalid --config value for %s: %s\n", key.c_str(), val_str);
             return false;
         }
+
         unsigned long long max_val = UINT32_MAX;
+
         if (field->size == sizeof(uint16_t))
         {
             max_val = UINT16_MAX;
@@ -1202,16 +1318,19 @@ static bool parse_config_override(const char *arg, GlobalConfigOverride *overrid
         {
             max_val = UINT64_MAX;
         }
+
         if (raw > max_val)
         {
             std::fprintf(stderr, "Out-of-range --config value for %s: %s\n", key.c_str(), val_str);
             return false;
         }
+
         parsed = raw;
     }
 
     override_out->field = field;
     override_out->value = parsed;
+
     return true;
 }
 
@@ -1219,6 +1338,7 @@ static void apply_global_config_overrides(potr_global_config *global,
                                           const std::vector<GlobalConfigOverride> &overrides)
 {
     uint8_t *base = reinterpret_cast<uint8_t *>(global);
+
     for (const GlobalConfigOverride &ov : overrides)
     {
         if ((ov.field->flags & GLOBAL_CONFIG_FIELD_TIME) != 0U)
@@ -1256,6 +1376,7 @@ static constexpr size_t kP6DefaultSize = 1000U;
 static constexpr uint32_t kP6DefaultCount = 10000U;
 static constexpr uint32_t kP6DefaultWarmup = 1000U;
 static constexpr uint32_t kP6DefaultRunTimeoutS = 60U;
+
 /** P2 の 1 回あたりの打ち切り時間 [s]。P6 の既定値に合わせる。 */
 static constexpr uint32_t kP2DefaultRunTimeoutS = kP6DefaultRunTimeoutS;
 
@@ -1263,25 +1384,35 @@ static constexpr uint32_t kP2DefaultRunTimeoutS = kP6DefaultRunTimeoutS;
 
 /** N:1 で使うクライアント数。各クライアントのソケットは OS が空きポートへ割り当てる。 */
 constexpr uint32_t kDefaultClients = 4U;
+
 /** コールバックの生成数と、同一プロセスで開くハンドル・スレッド数を制限する。 */
 constexpr uint32_t kMaxClients = 64U;
+
 /** P7 の受信を止めるクライアント数の既定値。健全なクライアントを 1 つ以上残す。 */
 constexpr uint32_t kP7DefaultStalledClients = 1U;
+
 /** P7 の停止クライアントのコールバック待機時間 [ms]。通知の消費を遅らせる。 */
 constexpr uint32_t kP7DefaultCbSleepMs = 1000U;
+
 /** P7 の停止クライアントの通知キュー容量 [byte]。既定ペイロードの数十件で抑制する。 */
 /* 抑制を要求するしきい値 (既定 80%) から容量までの余裕が、max_message_size の既定値 (65,535 byte) 以上になる大きさにする。 */
 constexpr uint32_t kP7DefaultStalledCapacity = 1048576U;
+
 /** P7 のペイロード長 [byte]。 */
 constexpr size_t kP7DefaultSize = 1000U;
+
 /** P7 の測定件数。 */
 constexpr uint32_t kP7DefaultCount = 10000U;
+
 /** P7 の測定から除く件数。 */
 constexpr uint32_t kP7DefaultWarmup = 1000U;
+
 /** P7 の最初の送信からの制限時間 [s]。切断が起きない構成でも終了する。 */
 constexpr uint32_t kP7DefaultRunTimeoutS = 60U;
+
 /** P7 の全ハンドルで共通に使うサービス ID。 */
 constexpr int64_t kP7ServiceId = 1LL;
+
 /** P7 でクライアント番号をサーバーへ通知するメッセージの通番。 */
 constexpr uint32_t kP7RegistrationSeq = UINT32_MAX;
 
@@ -1338,6 +1469,7 @@ static std::string to_lower_str(std::string s)
             c = static_cast<char>(c - 'A' + 'a');
         }
     }
+
     return s;
 }
 
@@ -1348,6 +1480,7 @@ static bool is_valid_label(const std::string &label)
     {
         return false;
     }
+
     for (const char c : label)
     {
         const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' ||
@@ -1357,6 +1490,7 @@ static bool is_valid_label(const std::string &label)
             return false;
         }
     }
+
     return true;
 }
 
@@ -1366,6 +1500,7 @@ static bool parse_u32(const char *s, uint32_t *out)
     {
         return false;
     }
+
     errno = 0;
     char *endp = nullptr;
     const unsigned long long v = std::strtoull(s, &endp, 10);
@@ -1373,7 +1508,9 @@ static bool parse_u32(const char *s, uint32_t *out)
     {
         return false;
     }
+
     *out = static_cast<uint32_t>(v);
+
     return true;
 }
 
@@ -1465,6 +1602,7 @@ static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event 
     {
         return;
     }
+
     if (event != POTR_EVENT_DATA)
     {
         if (event == POTR_EVENT_CONNECTED)
@@ -1490,6 +1628,7 @@ static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event 
                          potr_event_name(event), static_cast<long long>(service_id),
                          static_cast<unsigned long long>(peer_id));
         }
+
         return;
     }
 
@@ -1497,24 +1636,30 @@ static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event 
     {
         return;
     }
+
     const uint8_t *p = static_cast<const uint8_t *>(data);
     const uint64_t tx_ns = read_u64_le(p);
     const uint32_t tid = read_u32_le(p + kPayloadSenderIdOffset);
     const uint32_t seq = read_u32_le(p + kPayloadSeqOffset);
+
     if (tid >= ctx->threads)
     {
         return;
     }
+
     if (seq >= ctx->warmup && (seq - ctx->warmup) < ctx->count)
     {
         const uint64_t diff = (rx_ns > tx_ns) ? (rx_ns - tx_ns) : 0ULL;
         ctx->notify_lat_us[tid][seq - ctx->warmup] = static_cast<double>(diff) / 1000.0;
     }
+
     P1ThreadState *ts = ctx->tstates[tid];
+
     {
         std::lock_guard<std::mutex> lk(ts->mtx);
         ts->completed += 1U;
     }
+
     ts->cv.notify_one();
 }
 
@@ -1526,6 +1671,7 @@ static void p1_sender_cb(int64_t service_id, potr_peer_id peer_id, potr_event ev
     {
         return;
     }
+
     if (event == POTR_EVENT_CONNECTED)
     {
         std::lock_guard<std::mutex> lk(ctx->conn_mtx);
@@ -1558,21 +1704,25 @@ static int parse_send_flags(const std::string &flags_str, int *out_flags)
         *out_flags = 0;
         return 0;
     }
+
     if (flags_str == "compress")
     {
         *out_flags = static_cast<int>(POTR_SEND_COMPRESS);
         return 0;
     }
+
     if (flags_str == "blocking")
     {
         *out_flags = static_cast<int>(POTR_SEND_BLOCKING);
         return 0;
     }
+
     if (flags_str == "compress_blocking")
     {
         *out_flags = static_cast<int>(POTR_SEND_COMPRESS | POTR_SEND_BLOCKING);
         return 0;
     }
+
     return -1;
 }
 
@@ -1586,12 +1736,14 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         std::fprintf(stderr, "Invalid --flags: %s\n", opt.flags.c_str());
         return false;
     }
+
     const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadSize;
     if (bytes < kPayloadHeaderSize)
     {
         std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
+
     const uint32_t count = (opt.count > 0U) ? opt.count : kDefaultCountP1P3P5;
     const uint32_t warmup = (opt.warmup != UINT32_MAX) ? opt.warmup : kDefaultWarmup;
     const uint32_t threads = (opt.threads > 0U) ? opt.threads : kDefaultThreads;
@@ -1599,6 +1751,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
 
     {
         char pbuf[kParamsSize];
+
         if (is_tcp)
         {
             std::snprintf(pbuf, sizeof(pbuf), "tcp_type=%s;bytes=%zu;flags=%s;threads=%u;count=%u;warmup=%u",
@@ -1609,6 +1762,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
             std::snprintf(pbuf, sizeof(pbuf), "bytes=%zu;flags=%s;threads=%u;count=%u;warmup=%u", bytes,
                           opt.flags.c_str(), threads, count, warmup);
         }
+
         *out_params = pbuf;
     }
 
@@ -1625,29 +1779,35 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         ctx.is_tcp = is_tcp;
         ctx.notify_lat_us.assign(threads, std::vector<double>(count, 0.0));
         ctx.tstates.reserve(threads);
+
         for (uint32_t t = 0U; t < threads; ++t)
         {
             ctx.tstates.push_back(new P1ThreadState());
         }
+
         s_p1_context = &ctx;
 
         auto cleanup_tstates = [&]()
         {
             s_p1_context = nullptr;
+
             for (P1ThreadState *ts : ctx.tstates)
             {
                 delete ts;
             }
+
             ctx.tstates.clear();
         };
 
         potr_global_config global = make_default_global();
+
         if (is_tcp)
         {
             global.tcp_health_interval = make_time_setting_ms(kP5TcpHealthIntervalMs);
             global.tcp_health_timeout = make_time_setting_ms(kP5TcpHealthTimeoutMs);
             global.close_timeout = make_time_setting_ms(kP5TcpCloseTimeoutMs);
         }
+
         apply_global_config_overrides(&global, opt.config_overrides);
         potr_service_def def = make_service_def(1LL, ptype, port, 0U, "127.0.0.1", "127.0.0.1");
 
@@ -1880,6 +2040,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         {
             w.join();
         }
+
         const uint64_t meas_end_ns = mono_now_ns();
         const double cpu_end_ms = process_cpu_ms();
 
@@ -1890,6 +2051,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
             std::fprintf(stderr, "[%s] run=%u stage=close_sender err=%d (%s)\n", tag, r + 1U, close_s_rc,
                          potr_err_name(close_s_rc));
         }
+
         const int close_r_rc = potr_service_close(receiver);
         if (close_r_rc != POTR_OK)
         {
@@ -1908,11 +2070,13 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
         std::vector<double> all_notify;
         all_api.reserve(static_cast<size_t>(threads) * count);
         all_notify.reserve(static_cast<size_t>(threads) * count);
+
         for (uint32_t tid = 0U; tid < threads; ++tid)
         {
             all_api.insert(all_api.end(), api_lat_us[tid].begin(), api_lat_us[tid].end());
             all_notify.insert(all_notify.end(), ctx.notify_lat_us[tid].begin(), ctx.notify_lat_us[tid].end());
         }
+
         std::sort(all_api.begin(), all_api.end());
         std::sort(all_notify.begin(), all_notify.end());
 
@@ -1934,6 +2098,7 @@ static bool run_p1_or_p5(const Options &opt, std::vector<RunMetrics> *out_runs, 
 
         cleanup_tstates();
     }
+
     return true;
 }
 
@@ -1996,28 +2161,38 @@ static void p2_abort(P2Context *ctx, const std::string &reason)
     {
         return;
     }
+
     {
         std::lock_guard<std::mutex> lk(ctx->abort_mtx);
+
         if (ctx->aborted.load(std::memory_order_relaxed))
         {
             return;
         }
+
         ctx->abort_reason = reason;
         ctx->aborted.store(true, std::memory_order_release);
     }
+
     /* 各待機条件変数の取りこぼしを防ぐため、対応する mutex を短く獲得してから通知する。 */
     {
         std::lock_guard<std::mutex> lk(ctx->srv_conn_mtx);
     }
+
     ctx->srv_conn_cv.notify_all();
+
     {
         std::lock_guard<std::mutex> lk(ctx->bar_mtx);
     }
+
     ctx->bar_cv.notify_all();
+
     {
         std::lock_guard<std::mutex> lk(ctx->q_mtx);
     }
+
     ctx->q_cv.notify_all();
+
     for (P2ClientState *cs : ctx->clients)
     {
         if (cs != nullptr)
@@ -2025,6 +2200,7 @@ static void p2_abort(P2Context *ctx, const std::string &reason)
             {
                 std::lock_guard<std::mutex> lk(cs->mtx);
             }
+
             cs->cv.notify_all();
         }
     }
@@ -2033,6 +2209,7 @@ static void p2_abort(P2Context *ctx, const std::string &reason)
 static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const void *data, size_t size)
 {
     int retry = 0;
+
     for (;;)
     {
         if (s_p2_context != nullptr && (s_p2_context->closing.load(std::memory_order_acquire) ||
@@ -2040,11 +2217,13 @@ static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const vo
         {
             return POTR_ERR_CANCELED;
         }
+
         const int rc = potr_service_send(srv, peer_id, data, size, 0, nullptr);
         if (rc == POTR_OK)
         {
             return POTR_OK;
         }
+
         if (rc == POTR_ERR_FULL && retry < kFullMaxRetries)
         {
             /* 送信キューに空きがない場合は、少し待って送り直す (P1 の send_one を参照)。 */
@@ -2052,7 +2231,9 @@ static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const vo
             {
                 s_p2_context->full_count.fetch_add(1ULL, std::memory_order_relaxed);
             }
+
             ++retry;
+
             if (retry < kRetryYieldThreshold)
             {
                 std::this_thread::yield();
@@ -2061,8 +2242,10 @@ static int p2_send_reply_retry(potr_context *srv, potr_peer_id peer_id, const vo
             {
                 std::this_thread::sleep_for(kRetrySleepDuration);
             }
+
             continue;
         }
+
         return rc;
     }
 }
@@ -2074,6 +2257,7 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
     {
         return;
     }
+
     if (event != POTR_EVENT_DATA)
     {
         if (event == POTR_EVENT_CONNECTED)
@@ -2090,13 +2274,16 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
                                   " peer_id=" + std::to_string(peer_id));
             }
         }
+
         return;
     }
+
     if (data == nullptr || size == 0U || ctx->closing.load(std::memory_order_acquire) ||
         ctx->aborted.load(std::memory_order_acquire))
     {
         return;
     }
+
     if (ctx->cb_reply_mode)
     {
         const int rc = p2_send_reply_retry(ctx->server, peer_id, data, size);
@@ -2114,10 +2301,12 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
         item.peer_id = peer_id;
         const uint8_t *p = static_cast<const uint8_t *>(data);
         item.data.assign(p, p + size);
+
         {
             std::lock_guard<std::mutex> lk(ctx->q_mtx);
             ctx->q.push_back(std::move(item));
         }
+
         ctx->q_cv.notify_one();
     }
 }
@@ -2131,6 +2320,7 @@ static void p2_client_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_
     {
         return;
     }
+
     if (event != POTR_EVENT_DATA)
     {
         if (event == POTR_EVENT_CONNECTED)
@@ -2146,32 +2336,41 @@ static void p2_client_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_
                 p2_abort(ctx, std::string("stage=client_cb event=") + potr_event_name(event));
             }
         }
+
         return;
     }
+
     if (data == nullptr || size < kPayloadHeaderSize || ctx->closing.load(std::memory_order_acquire) ||
         ctx->aborted.load(std::memory_order_acquire))
     {
         return;
     }
+
     const uint8_t *p = static_cast<const uint8_t *>(data);
     const uint64_t tx_ns = read_u64_le(p);
     const uint32_t cid = read_u32_le(p + kPayloadSenderIdOffset);
     const uint32_t seq = read_u32_le(p + kPayloadSeqOffset);
+
     if (cid >= ctx->clients.size())
     {
         return;
     }
+
     P2ClientState *cs = ctx->clients[cid];
     ctx->last_reply_ns.store(rx_ns, std::memory_order_release);
+
     {
         std::lock_guard<std::mutex> lk(cs->mtx);
+
         if (seq >= ctx->warmup && (seq - ctx->warmup) < ctx->count)
         {
             const uint64_t diff = (rx_ns > tx_ns) ? (rx_ns - tx_ns) : 0ULL;
             cs->rtt_us.push_back(static_cast<double>(diff) / 1000.0);
         }
+
         ++cs->replies;
     }
+
     cs->cv.notify_all();
 }
 
@@ -2182,12 +2381,14 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::fprintf(stderr, "Invalid --reply-mode: %s (expected cb or ext)\n", opt.reply_mode.c_str());
         return false;
     }
+
     const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadSize;
     if (bytes < kPayloadHeaderSize)
     {
         std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
+
     const uint32_t count = (opt.count > 0U) ? opt.count : kP2DefaultCount;
     const uint32_t warmup = (opt.warmup != UINT32_MAX) ? opt.warmup : kDefaultWarmup;
     const uint32_t inflight = (opt.inflight > 0U) ? opt.inflight : kDefaultInflight;
@@ -2197,6 +2398,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::fprintf(stderr, "--run-timeout-s must be >= 1\n");
         return false;
     }
+
     const bool cb_mode = (opt.reply_mode == "cb");
 
     {
@@ -2214,16 +2416,19 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         ctx.warmup = warmup;
         ctx.count = count;
         ctx.clients.resize(opt.clients, nullptr);
+
         for (uint32_t c = 0U; c < opt.clients; ++c)
         {
             ctx.clients[c] = new P2ClientState();
             ctx.clients[c]->rtt_us.reserve(count);
         }
+
         s_p2_context = &ctx;
 
         auto cleanup_clients = [&]()
         {
             s_p2_context = nullptr;
+
             for (uint32_t c = 0U; c < opt.clients; ++c)
             {
                 delete ctx.clients[c];
@@ -2248,6 +2453,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         }
 
         std::thread ext_worker;
+
         if (!cb_mode)
         {
             ext_worker = std::thread(
@@ -2295,6 +2501,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         }
 
         std::vector<potr_context *> client_handles(opt.clients, nullptr);
+
         for (uint32_t c = 0U; c < opt.clients; ++c)
         {
             potr_service_def cdef = make_service_def(1LL, POTR_TYPE_UNICAST_BIDIR, port, 0U, "127.0.0.1", "127.0.0.1");
@@ -2305,16 +2512,20 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 std::fprintf(stderr, "[P2] run=%u stage=open_client_%u err=%d (%s)\n", r + 1U, c, rc,
                              potr_err_name(rc));
                 ctx.closing.store(true, std::memory_order_release);
+
                 for (uint32_t j = 0U; j < c; ++j)
                 {
                     potr_service_close(client_handles[j]);
                 }
+
                 ctx.stop_worker.store(true, std::memory_order_release);
                 ctx.q_cv.notify_all();
+
                 if (ext_worker.joinable())
                 {
                     ext_worker.join();
                 }
+
                 potr_service_close(ctx.server);
                 cleanup_clients();
                 return false;
@@ -2323,6 +2534,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         /* サーバーと全クライアントが POTR_EVENT_CONNECTED になるまで待つ。 */
         bool all_conn = false;
+
         {
             std::unique_lock<std::mutex> lk(ctx.srv_conn_mtx);
             all_conn = ctx.srv_conn_cv.wait_for(lk, kConnectRecvTimeout,
@@ -2333,15 +2545,18 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                                                             ctx.cli_connected_count >= opt.clients);
                                                 });
         }
+
         if (!all_conn || ctx.aborted.load(std::memory_order_acquire))
         {
             if (ctx.aborted.load(std::memory_order_acquire))
             {
                 std::string reason;
+
                 {
                     std::lock_guard<std::mutex> lk(ctx.abort_mtx);
                     reason = ctx.abort_reason;
                 }
+
                 std::fprintf(stderr, "[P2] run=%u failed: %s\n", r + 1U, reason.c_str());
             }
             else
@@ -2349,17 +2564,22 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 std::fprintf(stderr, "[P2] run=%u stage=connect timeout (srv_peers=%u cli_conn=%u)\n", r + 1U,
                              ctx.srv_connected_peers, ctx.cli_connected_count);
             }
+
             ctx.closing.store(true, std::memory_order_release);
+
             for (uint32_t c = 0U; c < opt.clients; ++c)
             {
                 potr_service_close(client_handles[c]);
             }
+
             ctx.stop_worker.store(true, std::memory_order_release);
             ctx.q_cv.notify_all();
+
             if (ext_worker.joinable())
             {
                 ext_worker.join();
             }
+
             potr_service_close(ctx.server);
             cleanup_clients();
             return false;
@@ -2370,6 +2590,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         std::vector<std::thread> cthreads;
         cthreads.reserve(opt.clients);
+
         for (uint32_t spawn_index = 0U; spawn_index < opt.clients; ++spawn_index)
         {
             /* 値捕捉の 4 [byte] がラムダのパディングになるため、添字は捕捉せず引数で渡す。 */
@@ -2597,6 +2818,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             t.join();
         }
+
         const uint64_t send_done_ns = mono_now_ns();
         if (ctx.last_reply_ns.load(std::memory_order_acquire) < send_done_ns)
         {
@@ -2607,60 +2829,74 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         while (!ctx.aborted.load(std::memory_order_acquire))
         {
             size_t total_post = 0U;
+
             for (uint32_t c = 0U; c < opt.clients; ++c)
             {
                 std::lock_guard<std::mutex> lk(ctx.clients[c]->mtx);
                 total_post += ctx.clients[c]->rtt_us.size();
             }
+
             if (total_post >= static_cast<size_t>(opt.clients) * count)
             {
                 break;
             }
+
             if (std::chrono::steady_clock::now() >= run_deadline)
             {
                 p2_abort(&ctx, "stage=drain timeout (run_timeout_s=" + std::to_string(run_timeout_s) + ")");
                 break;
             }
+
             const uint64_t now = mono_now_ns();
             const uint64_t last = ctx.last_reply_ns.load(std::memory_order_acquire);
             if (now > last && (now - last) >= kQuietTimeout2sNs)
             {
                 break;
             }
+
             std::this_thread::sleep_for(kP2DrainPollInterval);
         }
+
         const uint64_t meas_end_ns = ctx.last_reply_ns.load(std::memory_order_acquire);
 
         ctx.closing.store(true, std::memory_order_release);
+
         for (uint32_t c = 0U; c < opt.clients; ++c)
         {
             potr_service_close(client_handles[c]);
         }
+
         ctx.stop_worker.store(true, std::memory_order_release);
         ctx.q_cv.notify_all();
+
         if (ext_worker.joinable())
         {
             ext_worker.join();
         }
+
         potr_service_close(ctx.server);
 
         if (ctx.aborted.load(std::memory_order_acquire))
         {
             std::string reason;
+
             {
                 std::lock_guard<std::mutex> lk(ctx.abort_mtx);
                 reason = ctx.abort_reason;
             }
+
             std::fprintf(stderr, "[P2] run=%u failed: %s\n", r + 1U, reason.c_str());
             cleanup_clients();
             return false;
         }
 
         std::vector<double> all_rtts;
+
         for (uint32_t c = 0U; c < opt.clients; ++c)
         {
             all_rtts.insert(all_rtts.end(), ctx.clients[c]->rtt_us.begin(), ctx.clients[c]->rtt_us.end());
         }
+
         const size_t expected = static_cast<size_t>(opt.clients) * count;
         const size_t received = all_rtts.size();
         const size_t dropped = (expected > received) ? (expected - received) : 0U;
@@ -2681,6 +2917,7 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         cleanup_clients();
     }
+
     return true;
 }
 
@@ -2712,6 +2949,7 @@ static void p3_receiver_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, pot
     {
         return;
     }
+
     ctx->last_rx_ns.store(rx_ns, std::memory_order_release);
     const uint8_t *p = static_cast<const uint8_t *>(data);
     const uint64_t tx_ns = read_u64_le(p);
@@ -2723,6 +2961,7 @@ static void p3_receiver_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, pot
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(ctx->cb_sleep_ms));
         }
+
         ctx->warmup_rx.fetch_add(1U, std::memory_order_release);
         return;
     }
@@ -2730,10 +2969,12 @@ static void p3_receiver_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, pot
     if ((seq - ctx->warmup) < ctx->count)
     {
         const uint64_t diff = (rx_ns > tx_ns) ? (rx_ns - tx_ns) : 0ULL;
+
         {
             std::lock_guard<std::mutex> lk(ctx->lat_mtx);
             ctx->notify_lat_us.push_back(static_cast<double>(diff) / 1000.0);
         }
+
         ctx->post_rx.fetch_add(1U, std::memory_order_release);
     }
 
@@ -2741,6 +2982,7 @@ static void p3_receiver_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, pot
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(ctx->cb_sleep_ms));
     }
+
     ctx->post_consumed.fetch_add(1U, std::memory_order_release);
 }
 
@@ -2752,6 +2994,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
+
     const uint32_t count = (opt.count > 0U) ? opt.count : kDefaultCountP1P3P5;
     const uint32_t warmup = (opt.warmup != UINT32_MAX) ? opt.warmup : kDefaultWarmup;
     const uint32_t cb_sleep_ms = opt.cb_sleep_ms;
@@ -2819,6 +3062,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             write_u32_le(payload.data() + kPayloadSeqOffset, seq);
             int retry = 0;
+
             for (;;)
             {
                 write_u64_le(payload.data(), mono_now_ns());
@@ -2827,6 +3071,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 {
                     return true;
                 }
+
                 if (sret == POTR_ERR_FULL && retry < kP3FullMaxRetries)
                 {
                     /* 送信キューに空きがない場合は、少し待って送り直す (P1 の send_one を参照)。 */
@@ -2834,7 +3079,9 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     {
                         ++full_count;
                     }
+
                     ++retry;
+
                     if (retry < kRetryYieldThreshold)
                     {
                         std::this_thread::yield();
@@ -2843,8 +3090,10 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     {
                         std::this_thread::sleep_for(kRetrySleepDuration);
                     }
+
                     continue;
                 }
+
                 std::fprintf(stderr, "[P3] run=%u stage=%s seq=%u err=%d (%s)\n", r + 1U, stage, seq, sret,
                              potr_err_name(sret));
                 return false;
@@ -2853,6 +3102,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         /* ウォーム アップの送信と受信の完了待ち */
         bool send_ok = true;
+
         for (uint32_t seq = 0U; seq < warmup; ++seq)
         {
             if (!send_seq(seq, "warmup_send"))
@@ -2861,6 +3111,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 break;
             }
         }
+
         if (warmup > 0U && send_ok)
         {
             const uint64_t w_send_done = mono_now_ns();
@@ -2868,18 +3119,21 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             {
                 ctx.last_rx_ns.store(w_send_done, std::memory_order_release);
             }
+
             for (;;)
             {
                 if (ctx.warmup_rx.load(std::memory_order_acquire) >= warmup)
                 {
                     break;
                 }
+
                 const uint64_t now = mono_now_ns();
                 const uint64_t last = ctx.last_rx_ns.load(std::memory_order_acquire);
                 if (now > last && (now - last) >= kQuietTimeout2sNs)
                 {
                     break;
                 }
+
                 std::this_thread::sleep_for(kP3WarmupPollInterval);
             }
         }
@@ -2919,6 +3173,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 }
             }
         }
+
         const uint64_t send_done_ns = mono_now_ns();
         if (ctx.last_rx_ns.load(std::memory_order_acquire) < send_done_ns)
         {
@@ -2934,12 +3189,14 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             {
                 break;
             }
+
             const uint64_t now = mono_now_ns();
             const uint64_t last = ctx.last_rx_ns.load(std::memory_order_acquire);
             if (now > last && (now - last) >= kP3QuietTimeoutNs && consumed >= rx)
             {
                 break;
             }
+
             std::this_thread::sleep_for(kP3DrainPollInterval);
         }
 
@@ -2954,10 +3211,12 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         potr_service_close(receiver);
 
         std::vector<double> lats;
+
         {
             std::lock_guard<std::mutex> lk(ctx.lat_mtx);
             lats = std::move(ctx.notify_lat_us);
         }
+
         const uint32_t rx_count = static_cast<uint32_t>(lats.size());
         const uint32_t dropped = (count > rx_count) ? (count - rx_count) : 0U;
         std::sort(lats.begin(), lats.end());
@@ -2986,6 +3245,7 @@ static bool run_p3(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         s_p3_context = nullptr;
     }
+
     return true;
 }
 
@@ -3012,6 +3272,7 @@ static void p4_recv_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_ev
     {
         return;
     }
+
     if (event == POTR_EVENT_CONNECTED)
     {
         std::lock_guard<std::mutex> lk(ctx->mtx);
@@ -3022,6 +3283,7 @@ static void p4_recv_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_ev
     {
         const uint32_t seq = read_u32_le(static_cast<const uint8_t *>(data) + kPayloadSeqOffset);
         std::lock_guard<std::mutex> lk(ctx->mtx);
+
         if (seq == ctx->expected_seq)
         {
             ctx->data_received = true;
@@ -3038,6 +3300,7 @@ static void p4_send_cb(int64_t /*service_id*/, potr_peer_id /*peer_id*/, potr_ev
     {
         return;
     }
+
     if (event == POTR_EVENT_CONNECTED)
     {
         std::lock_guard<std::mutex> lk(ctx->mtx);
@@ -3053,6 +3316,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::fprintf(stderr, "Invalid --proto: %s (expected udp or tcp)\n", opt.proto.c_str());
         return false;
     }
+
     const bool is_tcp = (opt.proto == "tcp");
     const bool tcp_bidir = (opt.tcp_type == "bidir");
     const size_t bytes = (opt.bytes > 0U) ? opt.bytes : kDefaultPayloadSize;
@@ -3061,11 +3325,13 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::fprintf(stderr, "--bytes must be >= %zu\n", kPayloadHeaderSize);
         return false;
     }
+
     const uint32_t cycles = (opt.count > 0U) ? opt.count : kP4DefaultCycles;
     const uint32_t warmup = (opt.warmup != UINT32_MAX) ? opt.warmup : kP4DefaultWarmup;
 
     {
         char pbuf[kParamsSize];
+
         if (is_tcp)
         {
             std::snprintf(pbuf, sizeof(pbuf), "proto=tcp;tcp_type=%s;bytes=%zu;cycles=%u;warmup=%u",
@@ -3075,6 +3341,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             std::snprintf(pbuf, sizeof(pbuf), "proto=udp;bytes=%zu;cycles=%u;warmup=%u", bytes, cycles, warmup);
         }
+
         *out_params = pbuf;
     }
 
@@ -3087,6 +3354,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         fill_payload_pattern(payload);
 
         potr_global_config global = make_default_global();
+
         if (!is_tcp)
         {
             /* open と close の反復で、受信側が数 [ms] で POTR_EVENT_CONNECTED を観測できるよう、PING の間隔を短くする。 */
@@ -3099,6 +3367,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             global.tcp_health_timeout = make_time_setting_ms(kP4TcpHealthTimeoutMs);
             global.close_timeout = make_time_setting_ms(kP4TcpCloseTimeoutMs);
         }
+
         apply_global_config_overrides(&global, opt.config_overrides);
 
         std::vector<double> close_us;
@@ -3129,10 +3398,12 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         auto record_sample = [&](uint32_t meas_idx, bool is_checkpoint)
         {
             const MemSample s = sample_memory(true);
+
             if (meas_idx == 0U)
             {
                 base = s;
             }
+
             const double ri =
                 static_cast<double>(static_cast<int64_t>(s.rss_bytes) - static_cast<int64_t>(base.rss_bytes));
             const double pi =
@@ -3144,6 +3415,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             priv_inc_series.push_back(pi);
             handle_series.push_back(hd);
             thread_series.push_back(th);
+
             if (is_checkpoint)
             {
                 checkpoints.push_back(Checkpoint{ri, pi, hd, th, meas_idx, 0U});
@@ -3175,6 +3447,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 s_p4_context = nullptr;
                 return false;
             }
+
             const potr_recv_fn scb = (is_tcp && tcp_bidir) ? p4_send_cb : nullptr;
             rc = potr_service_open(&global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, scb, &sender,
                                    trace_file_path());
@@ -3205,6 +3478,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             write_u64_le(payload.data(), mono_now_ns());
             write_u32_le(payload.data() + kPayloadSeqOffset, c);
             int retry = 0;
+
             for (;;)
             {
                 rc = potr_service_send(sender, POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
@@ -3212,6 +3486,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 {
                     break;
                 }
+
                 /* 送信キューが満杯の場合と、TCP 片方向で接続前の場合は、少し待って送り直す。 */
                 if ((rc == POTR_ERR_DISCONNECTED && is_tcp && !tcp_bidir && retry < kTcpDisconnectedMaxRetries) ||
                     (rc == POTR_ERR_FULL && retry < kFullMaxRetries))
@@ -3220,6 +3495,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     std::this_thread::sleep_for(kRetrySleepDuration);
                     continue;
                 }
+
                 std::fprintf(stderr, "[P4] run=%u cycle=%u stage=send err=%d (%s)\n", r + 1U, c, rc, potr_err_name(rc));
                 potr_service_close(sender);
                 potr_service_close(receiver);
@@ -3262,6 +3538,7 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 const uint32_t k = c - warmup + 1U;
                 close_us.push_back(static_cast<double>(t1 - t0) / 1000.0);
                 const bool is_cp = ((k % kP4CheckpointInterval) == 0U) || (k == cycles);
+
                 /* Windows のスレッド数取得 (Toolhelp32) は重いため、傾きの標本は 10 サイクルごとに取る。 */
                 if (is_cp || ((k % kP4SampleInterval) == 0U))
                 {
@@ -3289,8 +3566,10 @@ static bool run_p4(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             rm.add(std::string("handles") + suffix, cp.handles);
             rm.add(std::string("threads") + suffix, cp.threads);
         }
+
         out_runs->push_back(std::move(rm));
     }
+
     return true;
 }
 
@@ -3335,12 +3614,15 @@ static void p6_receiver_cb_at(uint32_t idx, int64_t /*service_id*/, potr_peer_id
     }
 
     P6ReceiverState *rs = ctx->receivers[idx];
+
     if (event == POTR_EVENT_CONNECTED)
     {
         rs->connected.store(true, std::memory_order_release);
+
         {
             std::lock_guard<std::mutex> lk(ctx->state_mtx);
         }
+
         ctx->state_cv.notify_all();
         return;
     }
@@ -3351,6 +3633,7 @@ static void p6_receiver_cb_at(uint32_t idx, int64_t /*service_id*/, potr_peer_id
         {
             rs->disconnect_count.fetch_add(1U, std::memory_order_relaxed);
         }
+
         return;
     }
 
@@ -3368,9 +3651,11 @@ static void p6_receiver_cb_at(uint32_t idx, int64_t /*service_id*/, potr_peer_id
     if (seq == kP6ProbeSeq)
     {
         rs->probe_received.store(true, std::memory_order_release);
+
         {
             std::lock_guard<std::mutex> lk(ctx->state_mtx);
         }
+
         ctx->state_cv.notify_all();
         return;
     }
@@ -3385,24 +3670,30 @@ static void p6_receiver_cb_at(uint32_t idx, int64_t /*service_id*/, potr_peer_id
         if (seq + 1U == ctx->warmup)
         {
             rs->warmup_done.store(true, std::memory_order_release);
+
             {
                 std::lock_guard<std::mutex> lk(ctx->state_mtx);
             }
+
             ctx->state_cv.notify_all();
         }
+
         return;
     }
 
     if ((seq - ctx->warmup) < ctx->count)
     {
         rs->meas_received.fetch_add(1U, std::memory_order_relaxed);
+
         if ((seq - ctx->warmup) + 1U == ctx->count)
         {
             rs->last_meas_rx_ns.store(rx_ns, std::memory_order_release);
             rs->meas_last_received.store(true, std::memory_order_release);
+
             {
                 std::lock_guard<std::mutex> lk(ctx->state_mtx);
             }
+
             ctx->state_cv.notify_all();
         }
     }
@@ -3470,6 +3761,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         std::snprintf(pbuf, sizeof(pbuf), "receivers=%u;slow_receivers=%u;bytes=%zu;count=%u;warmup=%u", receivers,
                       slow_receivers, bytes, count, warmup);
         *out_params = pbuf;
+
         if (slow_receivers > 0U)
         {
             *out_params += ";cb_sleep_ms=" + std::to_string(cb_sleep_ms);
@@ -3499,12 +3791,14 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         ctx.count = count;
         ctx.cb_sleep_ms = cb_sleep_ms;
         ctx.receivers.reserve(receivers);
+
         for (uint32_t idx = 0U; idx < receivers; ++idx)
         {
             P6ReceiverState *rs = new P6ReceiverState();
             rs->is_slow = (idx < slow_receivers);
             ctx.receivers.push_back(rs);
         }
+
         s_p6_context = &ctx;
 
         std::vector<potr_context *> recv_handles(receivers, nullptr);
@@ -3513,11 +3807,13 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         auto cleanup_run = [&]()
         {
             ctx.closing.store(true, std::memory_order_release);
+
             if (sender != nullptr)
             {
                 potr_service_close(sender);
                 sender = nullptr;
             }
+
             for (potr_context *&h : recv_handles)
             {
                 if (h != nullptr)
@@ -3526,11 +3822,14 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     h = nullptr;
                 }
             }
+
             s_p6_context = nullptr;
+
             for (P6ReceiverState *rs : ctx.receivers)
             {
                 delete rs;
             }
+
             ctx.receivers.clear();
         };
 
@@ -3573,6 +3872,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         write_u32_le(payload.data() + 12U, kP6ProbeSeq);
         const uint64_t probe_deadline_ns = mono_now_ns() + 10000000000ULL;
         bool all_probed = false;
+
         while (mono_now_ns() < probe_deadline_ns)
         {
             write_u64_le(payload.data(), mono_now_ns());
@@ -3617,6 +3917,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
          */
         int64_t health_interval_ms = 0;
         int64_t report_wait_ms = 50;
+
         if (global.udp_health_interval.control == POTR_TIME_CONTROL_VALUE)
         {
             if (cplat_timespan_to_milliseconds(&global.udp_health_interval.value, &health_interval_ms) != 0 ||
@@ -3626,8 +3927,10 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 cleanup_run();
                 return false;
             }
+
             report_wait_ms = (health_interval_ms / 2) * 3 + ((health_interval_ms % 2) * 3) / 2 + 300;
         }
+
         std::this_thread::sleep_for(std::chrono::milliseconds(report_wait_ms));
 
         uint64_t full_count = 0ULL;
@@ -3637,6 +3940,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             write_u32_le(payload.data() + 12U, seq);
             int retry = 0;
+
             for (;;)
             {
                 write_u64_le(payload.data(), mono_now_ns());
@@ -3652,12 +3956,15 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     {
                         ++full_count;
                     }
+
                     if (mono_now_ns() >= deadline_ns)
                     {
                         *timed_out_out = true;
                         return true;
                     }
+
                     ++retry;
+
                     if (retry < 32)
                     {
                         std::this_thread::yield();
@@ -3666,6 +3973,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     {
                         std::this_thread::sleep_for(std::chrono::milliseconds(1));
                     }
+
                     continue;
                 }
 
@@ -3683,6 +3991,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 {
                     continue;
                 }
+
                 const bool done = check_warmup ? rs->warmup_done.load(std::memory_order_acquire)
                                                : rs->meas_last_received.load(std::memory_order_acquire);
                 if (!done)
@@ -3690,6 +3999,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     return false;
                 }
             }
+
             return true;
         };
 
@@ -3698,6 +4008,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             const uint64_t warmup_deadline_ns = mono_now_ns() + static_cast<uint64_t>(run_timeout_s) * 1000000000ULL;
             bool warmup_timed_out = false;
+
             for (uint32_t seq = 0U; seq < warmup; ++seq)
             {
                 if (!send_seq(seq, false, warmup_deadline_ns, &warmup_timed_out, "warmup_send"))
@@ -3705,6 +4016,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     cleanup_run();
                     return false;
                 }
+
                 if (warmup_timed_out)
                 {
                     break;
@@ -3718,6 +4030,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 while (mono_now_ns() < wait_limit_ns)
                 {
                     std::unique_lock<std::mutex> lk(ctx.state_mtx);
+
                     if (ctx.state_cv.wait_for(lk, std::chrono::milliseconds(20),
                                               [&]() { return target_receivers_done(true); }))
                     {
@@ -3740,6 +4053,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 cleanup_run();
                 return false;
             }
+
             if (timed_out)
             {
                 break;
@@ -3747,12 +4061,14 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         }
 
         bool all_healthy_done = false;
+
         if (!timed_out)
         {
             for (;;)
             {
                 {
                     std::unique_lock<std::mutex> lk(ctx.state_mtx);
+
                     if (ctx.state_cv.wait_for(lk, std::chrono::milliseconds(20),
                                               [&]() { return target_receivers_done(false); }))
                     {
@@ -3760,6 +4076,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                         break;
                     }
                 }
+
                 if (mono_now_ns() >= meas_deadline_ns)
                 {
                     break;
@@ -3768,21 +4085,25 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         }
 
         double throughput = 0.0;
+
         if (all_healthy_done)
         {
             uint64_t meas_end_ns = meas_start_ns;
+
             for (const P6ReceiverState *rs : ctx.receivers)
             {
                 if (healthy_count > 0U && rs->is_slow)
                 {
                     continue;
                 }
+
                 const uint64_t rx_ns = rs->last_meas_rx_ns.load(std::memory_order_acquire);
                 if (rx_ns > meas_end_ns)
                 {
                     meas_end_ns = rx_ns;
                 }
             }
+
             const double elapsed_s = static_cast<double>(meas_end_ns - meas_start_ns) / 1e9;
             throughput = (elapsed_s > 0.0) ? (static_cast<double>(count) / elapsed_s) : 0.0;
         }
@@ -3791,6 +4112,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         ctx.closing.store(true, std::memory_order_release);
         potr_service_close(sender);
         sender = nullptr;
+
         for (potr_context *&h : recv_handles)
         {
             if (h != nullptr)
@@ -3812,6 +4134,7 @@ static bool run_p6(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             const uint32_t rx = rs->meas_received.load(std::memory_order_acquire);
             const uint32_t disc = rs->disconnect_count.load(std::memory_order_acquire);
+
             if (rs->is_slow)
             {
                 slow_received_min = has_slow ? std::min(slow_received_min, rx) : rx;
@@ -3885,6 +4208,7 @@ static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
 
     const uint64_t event_ns = mono_now_ns();
     std::lock_guard<std::mutex> lk(ctx->state_mtx);
+
     if (ctx->closing)
     {
         return;
@@ -3896,6 +4220,7 @@ static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
         {
             ctx->connected_peers.push_back(peer_id);
         }
+
         ctx->state_cv.notify_all();
     }
     else if (event == POTR_EVENT_DATA && data != nullptr && size >= kPayloadHeaderSize)
@@ -3914,24 +4239,29 @@ static void p7_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
     {
         ctx->connected_peers.erase(std::remove(ctx->connected_peers.begin(), ctx->connected_peers.end(), peer_id),
                                    ctx->connected_peers.end());
+
         if (ctx->first_send_ns == 0ULL || event_ns < ctx->first_send_ns)
         {
             ctx->state_cv.notify_all();
             return;
         }
+
         for (size_t idx = 0U; idx < ctx->clients.size(); ++idx)
         {
             P7ClientState &client = ctx->clients[idx];
             if (client.registered && client.peer_id == peer_id)
             {
                 ++client.server_disconnect_count;
+
                 if (idx < ctx->stalled_clients && ctx->first_stalled_disconnect_ns == 0ULL)
                 {
                     ctx->first_stalled_disconnect_ns = event_ns;
                 }
+
                 break;
             }
         }
+
         ctx->state_cv.notify_all();
     }
 }
@@ -3946,12 +4276,14 @@ static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, si
     }
 
     std::unique_lock<std::mutex> lk(ctx->state_mtx);
+
     if (ctx->closing)
     {
         return;
     }
 
     P7ClientState &client = ctx->clients[idx];
+
     if (event == POTR_EVENT_CONNECTED)
     {
         client.connected = true;
@@ -3962,10 +4294,12 @@ static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, si
     if (event == POTR_EVENT_DISCONNECTED)
     {
         client.connected = false;
+
         if (ctx->first_send_ns != 0ULL)
         {
             ++client.client_disconnect_count;
         }
+
         ctx->state_cv.notify_all();
         return;
     }
@@ -3976,6 +4310,7 @@ static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, si
     }
 
     const uint32_t seq = read_u32_le(static_cast<const uint8_t *>(data) + kPayloadSeqOffset);
+
     if (idx < ctx->stalled_clients && ctx->cb_sleep_ms > 0U)
     {
         /* close 時は待機と未処理通知を打ち切り、容量分の通知に待機時間を掛けた終了遅延を防ぐ。 */
@@ -3989,11 +4324,13 @@ static void p7_client_cb_at(uint32_t idx, potr_event event, const void *data, si
     if (seq >= ctx->warmup && (seq - ctx->warmup) < ctx->count)
     {
         ++client.meas_received;
+
         if ((seq - ctx->warmup) + 1U == ctx->count)
         {
             client.last_meas_rx_ns = rx_ns;
             client.meas_last_received = true;
         }
+
         ctx->state_cv.notify_all();
     }
 }
@@ -4021,21 +4358,25 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
     {
         bytes = kP7DefaultSize;
     }
+
     uint32_t count = opt.count;
     if (count == 0U)
     {
         count = kP7DefaultCount;
     }
+
     uint32_t warmup = opt.warmup;
     if (warmup == UINT32_MAX)
     {
         warmup = kP7DefaultWarmup;
     }
+
     if (bytes < kPayloadHeaderSize || warmup > UINT32_MAX - count)
     {
         std::fprintf(stderr, "P7 requires bytes >= %zu and warmup + count <= UINT32_MAX\n", kPayloadHeaderSize);
         return false;
     }
+
     int send_flags = 0;
     if (parse_send_flags(opt.flags, &send_flags) != 0)
     {
@@ -4057,6 +4398,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             std::fprintf(stderr, "P7 run port exceeds UINT16_MAX\n");
             return false;
         }
+
         const uint16_t port = static_cast<uint16_t>(port_number);
         P7Context ctx;
         ctx.clients.resize(opt.clients);
@@ -4075,6 +4417,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 std::lock_guard<std::mutex> lk(ctx.state_mtx);
                 ctx.closing = true;
             }
+
             ctx.state_cv.notify_all();
         };
         auto close_handle = [](potr_context *&handle)
@@ -4086,6 +4429,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 {
                     std::fprintf(stderr, "[P7] stage=close err=%d (%s)\n", ret, potr_err_name(ret));
                 }
+
                 handle = nullptr;
             }
         };
@@ -4093,10 +4437,12 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         {
             begin_close();
             close_handle(server);
+
             for (potr_context *&handle : handles)
             {
                 close_handle(handle);
             }
+
             s_p7_context = nullptr;
         };
 
@@ -4114,13 +4460,16 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
             cleanup_run();
             return false;
         }
+
         for (uint32_t idx = 0U; idx < opt.clients; ++idx)
         {
             potr_global_config client_global = global;
+
             if (idx < opt.stalled_clients)
             {
                 client_global.flow_control_capacity = opt.stalled_capacity;
             }
+
             def = make_service_def(kP7ServiceId, POTR_TYPE_UNICAST_BIDIR, port, 0U, "127.0.0.1", "127.0.0.1");
             ret = potr_service_open(&client_global, &def, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                     kP7Callbacks[idx], &handles[idx], trace_file_path());
@@ -4138,9 +4487,11 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         write_u32_le(payload.data() + kPayloadSeqOffset, kP7RegistrationSeq);
         const auto connect_deadline = std::chrono::steady_clock::now() + kConnectRecvTimeout;
         bool registered = true;
+
         for (uint32_t idx = 0U; idx < opt.clients; ++idx)
         {
             write_u32_le(payload.data() + kPayloadSenderIdOffset, idx);
+
             for (;;)
             {
                 ret = potr_service_send(handles[idx], POTR_PEER_NA, payload.data(), bytes, 0, nullptr);
@@ -4148,6 +4499,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 {
                     break;
                 }
+
                 if (ret != POTR_ERR_FULL && ret != POTR_ERR_DISCONNECTED)
                 {
                     std::fprintf(stderr, "[P7] stage=register_send client=%u err=%d (%s)\n", idx, ret,
@@ -4155,6 +4507,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     registered = false;
                     break;
                 }
+
                 if (std::chrono::steady_clock::now() >= connect_deadline)
                 {
                     std::fprintf(stderr, "[P7] stage=register_send_timeout client=%u last_err=%d (%s)\n", idx, ret,
@@ -4162,13 +4515,16 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     registered = false;
                     break;
                 }
+
                 std::this_thread::sleep_for(kRetrySleepDuration);
             }
+
             if (!registered)
             {
                 break;
             }
         }
+
         if (registered)
         {
             std::unique_lock<std::mutex> lk(ctx.state_mtx);
@@ -4210,6 +4566,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 /* peer_id は登録の応答で初めて分かるため、サーバーの接続済みピア数はクライアント単位ではなく全体で示す。 */
                 std::fprintf(stderr, "[P7]   server_connected_peers=%zu clients=%zu\n", ctx.connected_peers.size(),
                              ctx.clients.size());
+
                 for (size_t idx = 0U; idx < ctx.clients.size(); ++idx)
                 {
                     const P7ClientState &client = ctx.clients[idx];
@@ -4221,6 +4578,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                 }
             }
         }
+
         if (!registered)
         {
             cleanup_run();
@@ -4231,6 +4589,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         uint64_t meas_start_ns = 0ULL;
         bool send_failed = false;
         bool sender_done = false;
+
         /* ハンドル値を固定して保持し、期限で行う close とポインター変数へのアクセスを競合させない。 */
         potr_context *const send_handle = server;
         std::chrono::steady_clock::time_point run_deadline{};
@@ -4296,6 +4655,7 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
 
         bool all_healthy_done = false;
         uint64_t meas_end_ns = 0ULL;
+
         {
             std::unique_lock<std::mutex> lk(ctx.state_mtx);
             ctx.state_cv.wait(lk, [&]() { return ctx.first_send_ns != 0ULL; });
@@ -4309,26 +4669,35 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     return send_failed || (sender_done && all_healthy_done);
                 });
             all_healthy_done = completed && all_healthy_done;
+
             for (size_t idx = opt.stalled_clients; idx < ctx.clients.size(); ++idx)
             {
                 meas_end_ns = std::max(meas_end_ns, ctx.clients[idx].last_meas_rx_ns);
             }
+
             const uint64_t deadline_ns = ctx.first_send_ns + static_cast<uint64_t>(opt.run_timeout_s) * 1000000000ULL;
+
             if (meas_end_ns > deadline_ns)
             {
                 all_healthy_done = false;
             }
+
             ctx.closing = true;
         }
+
         ctx.state_cv.notify_all();
+
         /* 公開 API が許す close との並行呼び出しで、待ち合わせ付きの send も中断する。 */
         close_handle(server);
         sender.join();
+
         for (potr_context *&handle : handles)
         {
             close_handle(handle);
         }
+
         s_p7_context = nullptr;
+
         if (send_failed)
         {
             return false;
@@ -4338,16 +4707,20 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
         uint32_t stalled_received_min = 0U;
         uint64_t healthy_disconnect_count = 0ULL;
         uint32_t stalled_disconnect_count = 0U;
+
         if (opt.stalled_clients > 0U)
         {
             stalled_received_min = UINT32_MAX;
         }
+
         for (size_t idx = 0U; idx < ctx.clients.size(); ++idx)
         {
             const P7ClientState &client = ctx.clients[idx];
+
             if (idx < opt.stalled_clients)
             {
                 stalled_received_min = std::min(stalled_received_min, client.meas_received);
+
                 if (client.server_disconnect_count > 0U)
                 {
                     ++stalled_disconnect_count;
@@ -4360,17 +4733,22 @@ static bool run_p7(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                     static_cast<uint64_t>(client.server_disconnect_count) + client.client_disconnect_count;
             }
         }
+
         double throughput = 0.0;
+
         if (all_healthy_done && meas_start_ns != 0ULL && meas_end_ns > meas_start_ns)
         {
             const double elapsed_s = static_cast<double>(meas_end_ns - meas_start_ns) / 1e9;
             throughput = static_cast<double>(count) / elapsed_s;
         }
+
         double stalled_disconnect_ms = -1.0;
+
         if (ctx.first_stalled_disconnect_ns >= ctx.first_send_ns && ctx.first_stalled_disconnect_ns != 0ULL)
         {
             stalled_disconnect_ms = static_cast<double>(ctx.first_stalled_disconnect_ns - ctx.first_send_ns) / 1e6;
         }
+
         RunMetrics rm;
         rm.add("throughput_msg_s", throughput);
         rm.add("healthy_received_min", static_cast<double>(healthy_received_min));
@@ -4403,6 +4781,7 @@ int main(int argc, char **argv)
                 std::fprintf(stderr, "Missing value for %s\n", name);
                 return nullptr;
             }
+
             return argv[++i];
         };
 
@@ -4418,6 +4797,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.cond = to_lower_str(v);
         }
         else if (arg == "--label")
@@ -4427,6 +4807,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.label = v;
             if (!is_valid_label(opt.label))
             {
@@ -4442,6 +4823,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.bytes = u;
         }
         else if (arg == "--flags")
@@ -4451,6 +4833,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.flags = to_lower_str(v);
         }
         else if (arg == "--threads")
@@ -4501,6 +4884,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.base_port = static_cast<uint16_t>(u);
         }
         else if (arg == "--reply-mode")
@@ -4510,6 +4894,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.reply_mode = to_lower_str(v);
         }
         else if (arg == "--proto")
@@ -4519,6 +4904,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.proto = to_lower_str(v);
         }
         else if (arg == "--tcp-type")
@@ -4528,6 +4914,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.tcp_type = to_lower_str(v);
             if (opt.tcp_type != "bidir" && opt.tcp_type != "oneway")
             {
@@ -4542,12 +4929,14 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             const std::string value = to_lower_str(v);
             if (value != "on" && value != "off")
             {
                 std::fprintf(stderr, "Invalid --receive-buffer-limit: %s\n", value.c_str());
                 return EXIT_FAILURE;
             }
+
             g_receive_buffer_limit_enabled = (value == "on");
         }
         else if (arg == "--cb-sleep-ms")
@@ -4557,6 +4946,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.cb_sleep_specified = true;
         }
         else if (arg == "--clients")
@@ -4613,6 +5003,7 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 return EXIT_FAILURE;
             }
+
             opt.mcast_group = v;
         }
         else if (arg == "--mcast-if")
@@ -4623,6 +5014,7 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 return EXIT_FAILURE;
             }
+
             opt.mcast_if = v;
         }
         else if (arg == "--run-timeout-s")
@@ -4634,17 +5026,20 @@ int main(int argc, char **argv)
                 print_usage(argv[0]);
                 return EXIT_FAILURE;
             }
+
             opt.run_timeout_specified = true;
         }
         else if (arg == "--config")
         {
             const char *v = need_val("--config");
             GlobalConfigOverride ov;
+
             if (v == nullptr || !parse_config_override(v, &ov))
             {
                 print_usage(argv[0]);
                 return EXIT_FAILURE;
             }
+
             opt.config_overrides.push_back(ov);
         }
         else if (arg == "--out")
@@ -4654,6 +5049,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.out_path = v;
         }
         else if (arg == "--trace-file")
@@ -4663,11 +5059,13 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             if (*v == '\0')
             {
                 std::fprintf(stderr, "--trace-file must not be empty\n");
                 return EXIT_FAILURE;
             }
+
             g_trace_file = v;
         }
         else if (arg == "--no-header")
@@ -4681,6 +5079,7 @@ int main(int argc, char **argv)
             {
                 return EXIT_FAILURE;
             }
+
             opt.trace_level = to_lower_str(v);
         }
         else
@@ -4710,10 +5109,12 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "--stalled-clients must be less than --clients\n");
             return EXIT_FAILURE;
         }
+
         if (!opt.cb_sleep_specified)
         {
             opt.cb_sleep_ms = kP7DefaultCbSleepMs;
         }
+
         if (!opt.run_timeout_specified)
         {
             opt.run_timeout_s = kP7DefaultRunTimeoutS;
@@ -4721,6 +5122,7 @@ int main(int argc, char **argv)
     }
 
     cplat_trace_level tlevel = CPLAT_TRACE_LEVEL_WARNING;
+
     if (opt.trace_level == "none")
     {
         tlevel = CPLAT_TRACE_LEVEL_NONE;
@@ -4758,6 +5160,7 @@ int main(int argc, char **argv)
     }
 
     FILE *out = stdout;
+
     if (!opt.out_path.empty())
     {
 #ifdef _WIN32
@@ -4783,6 +5186,7 @@ int main(int argc, char **argv)
     if (opt.cond == "p1" || opt.cond == "p5")
     {
         cond_upper = (opt.cond == "p5") ? "P5" : "P1";
+
         if (!run_p1_or_p5(opt, &runs, &params))
         {
             exit_code = EXIT_FAILURE;
@@ -4791,6 +5195,7 @@ int main(int argc, char **argv)
     else if (opt.cond == "p2")
     {
         cond_upper = "P2";
+
         if (!run_p2(opt, &runs, &params))
         {
             exit_code = EXIT_FAILURE;
@@ -4799,6 +5204,7 @@ int main(int argc, char **argv)
     else if (opt.cond == "p3")
     {
         cond_upper = "P3";
+
         if (!run_p3(opt, &runs, &params))
         {
             exit_code = EXIT_FAILURE;
@@ -4807,6 +5213,7 @@ int main(int argc, char **argv)
     else if (opt.cond == "p4")
     {
         cond_upper = "P4";
+
         if (!run_p4(opt, &runs, &params))
         {
             exit_code = EXIT_FAILURE;
@@ -4815,6 +5222,7 @@ int main(int argc, char **argv)
     else if (opt.cond == "p6")
     {
         cond_upper = "P6";
+
         if (!run_p6(opt, &runs, &params))
         {
             exit_code = EXIT_FAILURE;
@@ -4823,6 +5231,7 @@ int main(int argc, char **argv)
     else if (opt.cond == "p7")
     {
         cond_upper = "P7";
+
         if (!run_p7(opt, &runs, &params))
         {
             exit_code = EXIT_FAILURE;
@@ -4836,11 +5245,13 @@ int main(int argc, char **argv)
         {
             params += ";trace=1";
         }
+
         for (const GlobalConfigOverride &ov : opt.config_overrides)
         {
             params += ";cfg.";
             params += ov.field->name;
             params += "=";
+
             if ((ov.field->flags & GLOBAL_CONFIG_FIELD_TIME) != 0U)
             {
                 params += ov.time_text;
@@ -4850,6 +5261,7 @@ int main(int argc, char **argv)
                 params += std::to_string(ov.value);
             }
         }
+
         emit_csv(out, opt.label, cond_upper, params, runs, !opt.no_header);
     }
 
@@ -4857,5 +5269,6 @@ int main(int argc, char **argv)
     {
         std::fclose(out);
     }
+
     return exit_code;
 }

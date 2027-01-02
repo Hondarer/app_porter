@@ -13,9 +13,11 @@ MOCK_WEAK_IMPL(int, potr_internal_path_group_select, potr_context *ctx, potr_int
     *selection = {};
     selection->data_paths = UINT8_MAX;
     selection->selected_paths = UINT8_MAX;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_path_group_select(ctx, peer, selection);
     }
+
     return mock_ret;
 }

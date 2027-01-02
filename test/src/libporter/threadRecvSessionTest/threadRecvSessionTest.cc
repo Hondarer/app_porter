@@ -29,9 +29,11 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         int reset;
         potr_type type;
         int flags;
+
         /* 待たせていたデータを渡し終える処理の回数。既知のセッションを、より新しいものに替えるときだけ 1。 */
         int64_t releases;
     };
+
     // [状態] - 追跡中の組を (10, 20, 30) とし、上位の項目と下位の項目で大小が逆になる入力を含める。
     const sample cases[] = {
         {9, 21, 31, 0, 1, 1, POTR_TYPE_UNICAST, POTR_FLAG_DATA, 0},
@@ -49,6 +51,7 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
     {
         SCOPED_TRACE(testing::Message() << "case " << (&input - cases) << ", type " << input.type);
         potr_context ctx = {};
+
         // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
         porter_test_owned_lock window_lock(&ctx.send_window_mutex);
         ctx.service.type = input.type;
@@ -64,6 +67,7 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         ctx.path_logical_alive[0] = 1;
         ctx.remote_path_ping_state[0] = POTR_PING_STATE_NORMAL;
         cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELAXED);
+
         // [状態] - 経路 0 で接続中の状態にする。
         cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
         thread_recv_slot slot = {};
@@ -77,14 +81,17 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         size_t expected_size = sizeof(fragment);
         uint32_t expected_count = 1U;
         int expected_compressed = 1;
+
         if (input.reset)
         {
             expected_size = 0U;
             expected_count = 0U;
             expected_compressed = 0;
         }
+
         /* 相手のセッションが既知でない場合と、より新しいものに替える場合に、採用する。 */
         const bool adopts_session = (input.accepted != 0) && (input.known == 0 || input.releases != 0);
+
         /* 既知のセッションを、より新しいものに替える UDP の場合だけ、切断する。 */
         const bool is_restart = (input.releases != 0) && (is_tcp_type(input.type) == 0);
         const int expected_alive = is_restart ? 0 : 1;
@@ -92,6 +99,7 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
             static_cast<uint8_t>(is_restart ? POTR_PING_STATE_UNDEFINED : POTR_PING_STATE_NORMAL);
         cplat_utc_time expected_ts = ctx.peer_session_ts;
         uint32_t expected_id = ctx.peer_session_id;
+
         if (input.accepted)
         {
             expected_ts = {input.sec, input.nsec};
@@ -104,6 +112,7 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         EXPECT_CALL(mock_porter, thread_recv_window_release_held(&slot))
             .Times(static_cast<int>(input.releases))
             .WillRepeatedly([&](thread_recv_slot *) { EXPECT_EQ(30U, ctx.peer_session_id); });
+
         // [Pre-Assert確認_正常系 回数=10] - 新しいセッションを採用する場合だけ、受信ウィンドウを、受信容量の 1,376 のまま初期化すること。
         EXPECT_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, _, _, 1376U))
             .Times(adopts_session ? 1 : 0);
@@ -114,24 +123,33 @@ TEST(threadRecvSessionTest, adoption_resets_only_new_udp_sessions)
         // Assert
         // [確認_正常系 回数=10] - thread_recv_session_adopt() の戻り値が input.accepted と一致すること。
         EXPECT_EQ(input.accepted, adopted);
+
         // [確認_正常系 回数=10] - ctx.frag_buf_size が初期化時は 0、保持時は 2 であること。
         EXPECT_EQ(expected_size, ctx.frag_buf_size);
+
         // [確認_正常系 回数=10] - ctx.frag_packet_count が初期化時は 0、保持時は 1 であること。
         EXPECT_EQ(expected_count, ctx.frag_packet_count);
+
         // [確認_正常系 回数=10] - ctx.frag_compressed が初期化時は 0、保持時は 1 であること。
         EXPECT_EQ(expected_compressed, ctx.frag_compressed);
         EXPECT_EQ(fragment, ctx.frag_buf);    // [確認_正常系 回数=10] - ctx.frag_buf が fragment と一致すること。
         EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系 回数=10] - ctx.peer_session_known が 1 であること。
+
         // [確認_正常系 回数=10] - ctx.peer_session_ts.tv_sec が expected_ts.tv_sec と一致すること。
         EXPECT_EQ(expected_ts.tv_sec, ctx.peer_session_ts.tv_sec);
+
         // [確認_正常系 回数=10] - ctx.peer_session_ts.tv_nsec が expected_ts.tv_nsec と一致すること。
         EXPECT_EQ(expected_ts.tv_nsec, ctx.peer_session_ts.tv_nsec);
+
         // [確認_正常系 回数=10] - ctx.peer_session_id が expected_id と一致すること。
         EXPECT_EQ(expected_id, ctx.peer_session_id);
+
         // [確認_正常系 回数=10] - ctx.health_alive が、相手の再起動では 0、それ以外では 1 であること。
         EXPECT_EQ(expected_alive, cplat_atomic_load_i32(&ctx.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE));
+
         // [確認_正常系 回数=10] - 経路 0 の受信状態が、相手の再起動では不定、それ以外では正常であること。
         EXPECT_EQ(expected_ping_state, cplat_atomic_load_u8(&ctx.path_ping_state[0], CPLAT_MEMORY_ORDER_RELAXED));
+
         // [確認_正常系 回数=10] - 相手から通知された経路 0 の受信状態が、相手の再起動では不定、それ以外では正常であること。
         EXPECT_EQ(expected_ping_state, ctx.remote_path_ping_state[0]);
     }
@@ -152,6 +170,7 @@ TEST(threadRecvSessionTest, adoption_forgets_only_learned_destination)
         uint16_t expected_port;
         uint32_t expected_address;
     };
+
     // [状態] - 送信元の指定、役割、相手のセッションが既知かを変えた入力を用意する。
     const sample cases[] = {
         {"", POTR_ROLE_RECEIVER, 1, 0U, 0U, 0U},
@@ -164,6 +183,7 @@ TEST(threadRecvSessionTest, adoption_forgets_only_learned_destination)
     {
         SCOPED_TRACE(testing::Message() << "case " << (&input - cases));
         potr_context ctx = {};
+
         // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
         porter_test_owned_lock window_lock(&ctx.send_window_mutex);
         ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -190,8 +210,10 @@ TEST(threadRecvSessionTest, adoption_forgets_only_learned_destination)
         // Assert
         EXPECT_EQ(1, adopted);           // [確認_正常系 回数=5] - thread_recv_session_adopt() の戻り値が 1 であること。
         EXPECT_EQ(0U, ctx.peer_port[0]); // [確認_正常系 回数=5] - 学習した送信元のポートを忘れること。
+
         // [確認_正常系 回数=5] - 宛先のアドレスが、動的に学習した場合だけ未設定へ戻ること。
         EXPECT_EQ(input.expected_address, ctx.dest_addr[0].address);
+
         // [確認_正常系 回数=5] - 宛先のポートが、動的に学習した場合だけ未設定へ戻ること。
         EXPECT_EQ(input.expected_port, ctx.dest_addr[0].port);
     }
@@ -205,6 +227,7 @@ TEST(threadRecvSessionTest, peer_new_session_keeps_connection)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     potr_internal_peer_context peer = {};
+
     // [状態] - ピアの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&peer.send_window_mutex);
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
@@ -216,6 +239,7 @@ TEST(threadRecvSessionTest, peer_new_session_keeps_connection)
     peer.peer_session_id = 30U;
     peer.peer_session_known = 1;
     peer.path_logical_alive[0] = 1;
+
     // [状態] - 経路 0 で接続中の、セッション 30 のピアを用意する。
     cplat_atomic_store_i32(&peer.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     thread_recv_slot slot = {};
@@ -232,6 +256,7 @@ TEST(threadRecvSessionTest, peer_new_session_keeps_connection)
     // Assert
     EXPECT_EQ(1, adopted);                // [確認_正常系] - thread_recv_session_adopt() の戻り値が 1 であること。
     EXPECT_EQ(31U, peer.peer_session_id); // [確認_正常系] - セッションが 31 に替わること。
+
     // [確認_正常系] - peer.health_alive が 1 のままであること。
     EXPECT_EQ(1, cplat_atomic_load_i32(&peer.health_alive, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
@@ -245,6 +270,7 @@ TEST(threadRecvSessionTest, peer_new_session_clears_flow_control_request)
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     potr_internal_peer_context peer = {};
+
     // [状態] - ピアの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&peer.send_window_mutex);
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
@@ -261,6 +287,7 @@ TEST(threadRecvSessionTest, peer_new_session_clears_flow_control_request)
                                                 potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 0}),
                                                 (uint8_t)POTR_FLOW_CONTROL_REASON_TRACE);
     potr_internal_flow_control_peer_sync(&ctx, &peer);
+
     // [状態] - セッション 30 のピアから、期限 9 秒の抑制の要求 (理由は通信記録) と送出上限 9 を受けた状態にする。
     thread_recv_slot slot = {};
     thread_recv_slot_init_peer(&slot, &ctx, &peer);
@@ -278,18 +305,22 @@ TEST(threadRecvSessionTest, peer_new_session_clears_flow_control_request)
     int adopted_same = thread_recv_session_adopt(&slot, &same_ping);
     uint8_t reasons_same = peer.flow_request_reasons;
     int request_same = potr_internal_optional_monotonic_time_is_set(&peer.flow_request_expire_at);
+
     // [手順] - 新しいセッション 31 の PING で採用を判定する。
     int adopted_new = thread_recv_session_adopt(&slot, &new_ping);
 
     // Assert
     EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
+
     // [確認_正常系] - 同じセッションでは、理由の組を保つこと。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_TRACE, reasons_same);
     EXPECT_NE(0, request_same); // [確認_正常系] - 同じセッションでは、抑制の要求を保つこと。
     EXPECT_EQ(1, adopted_new);  // [確認_正常系] - 新しいセッションを採用すること。
+
     // [確認_正常系] - 新しいセッションの採用で、抑制の要求を取り消すこと。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&peer.flow_request_expire_at));
     EXPECT_EQ(0U, peer.flow_request_reasons); // [確認_正常系] - 理由の組も 0 へ戻すこと。
+
     // [確認_正常系] - 送出上限が、次の通番 7 を基準とする未通知へ戻ること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED | 7U, peer.flow_send_limit);
 }
@@ -303,8 +334,10 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     potr_internal_peer_context peers[2] = {};
+
     // [状態] - ピアの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock first_window_lock(&peers[0].send_window_mutex);
+
     // [状態] - 2 ピアが異なる断片を保持し、先頭のピアのセッションが未知に戻っている。
     porter_test_owned_lock second_window_lock(&peers[1].send_window_mutex);
     ctx.is_multi_peer = 1;
@@ -312,6 +345,7 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     ctx.max_peers = 2;
     ctx.n_peers = 2;
     uint8_t fragments[][2] = {{'A', 'B'}, {'X', 'Y'}};
+
     for (size_t i = 0; i < 2U; ++i)
     {
         peers[i].active = 1;
@@ -323,6 +357,7 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
         peers[i].frag_packet_count = 1U;
         peers[i].frag_compressed = 1;
     }
+
     thread_recv_slot slot = {};
     thread_recv_slot_init_peer(&slot, &ctx, &peers[0]);
     potr_packet ping = {};
@@ -342,6 +377,7 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     EXPECT_EQ(2U, peers[1].frag_buf_size);     // [確認_正常系] - peers[1].frag_buf_size が 2 であること。
     EXPECT_EQ(1U, peers[1].frag_packet_count); // [確認_正常系] - peers[1].frag_packet_count が 1 であること。
     EXPECT_EQ(1, peers[1].frag_compressed);    // [確認_正常系] - peers[1].frag_compressed が 1 であること。
+
     // [確認_正常系] - 別のピアの断片を "XY" と比較した std::memcmp() の戻り値が 0 であること。
     EXPECT_EQ(0, std::memcmp(peers[1].frag_buf, "XY", 2U));
 }
@@ -383,6 +419,7 @@ TEST_P(threadRecvSessionForgetResendTest, handed_resends_are_canceled_for_new_se
     potr_context ctx = {};
     thread_recv_slot slot = {};
     potr_packet pkt = {};
+
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     ctx.service.type = param.type;
@@ -447,6 +484,7 @@ TEST_P(threadRecvSessionWindowStartTest, tcp_window_always_starts_from_zero)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     thread_recv_slot slot = {};
@@ -537,6 +575,7 @@ TEST_P(threadRecvSessionReceiveStartTest, receive_start_follows_session_and_loss
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     uint8_t fragment[8] = {};
@@ -544,6 +583,7 @@ TEST_P(threadRecvSessionReceiveStartTest, receive_start_follows_session_and_loss
     ctx.service.type = type; // [状態] - 通信種別を、再送を行う UDP の 1 つにする。
     ctx.frag_buf = fragment;
     thread_recv_slot_init_ctx(&slot, &ctx);
+
     // [状態] - potr_internal_window_init() が、受信ウィンドウの次の番号を、渡された番号にするように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_window_init(&ctx.recv_window, _, _, _))
         .WillByDefault(
@@ -590,10 +630,13 @@ TEST_P(threadRecvSessionReceiveStartTest, receive_start_follows_session_and_loss
     // Assert
     // [確認_正常系 回数=PARAM] - 受け取り始めの番号が param.expected_first であること。
     EXPECT_EQ(param.expected_first, ctx.receive_start.received_first);
+
     // [確認_正常系 回数=PARAM] - 次に受け取る番号が param.expected_next であること。
     EXPECT_EQ(param.expected_next, ctx.receive_start.received_next);
+
     // [確認_正常系 回数=PARAM] - 途中のデータを利用者へ渡せなかった印が param.expected_skipped であること。
     EXPECT_EQ(param.expected_skipped, ctx.receive_start.is_skipped);
+
     // [確認_正常系 回数=PARAM] - FIN に載せる番号が param.expected_fin_seq であること。
     EXPECT_EQ((uint64_t)param.expected_fin_seq,
               cplat_atomic_load_u64(&ctx.receive_fin_seq, CPLAT_MEMORY_ORDER_ACQUIRE));
@@ -748,6 +791,7 @@ TEST_P(threadRecvSessionDirectTest, first_packet_starts_receiving_once)
     potr_internal_peer_context peer = {};
     thread_recv_slot slot = {};
     potr_packet pkt = {};
+
     // [状態] - サービスとピアの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     porter_test_owned_lock peer_window_lock(&peer.send_window_mutex);
@@ -787,12 +831,14 @@ TEST_P(threadRecvSessionDirectTest, first_packet_starts_receiving_once)
                 window->next_seq = seq;
                 return POTR_OK;
             });
+
     // [Pre-Assert確認_正常系 回数=PARAM] - 受け取り始めの番号を、フロー制御へ param.expected_known 回伝えること。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_on_receive_start(&ctx, slot.peer_id, _, param.expected_first))
         .Times(param.expected_known);
 
     // Act
     const int first_ret = thread_recv_session_adopt(&slot, &pkt); // [手順] - 番号 5000 のパケットで採用を判定する。
+
     // [手順] - 次に受け取る番号を 2 つ進めてから、番号 5002 のパケットで、もう一度採用を判定する。
     thread_recv_session_advance_receive(&slot, param.expected_first + 2U);
     pkt.seq_num = 5002U;
@@ -801,11 +847,14 @@ TEST_P(threadRecvSessionDirectTest, first_packet_starts_receiving_once)
     // Assert
     EXPECT_EQ(1, first_ret);  // [確認_正常系 回数=PARAM] - 1 回目のパケットを受理すること。
     EXPECT_EQ(1, second_ret); // [確認_正常系 回数=PARAM] - 2 回目のパケットを受理すること。
+
     // [確認_正常系 回数=PARAM] - 受け取り始めの番号を記録したかが param.expected_known と一致すること。
     EXPECT_EQ(param.expected_known, slot.receive_start->is_known);
+
     // [確認_正常系 回数=PARAM] - 受け取り始めの番号が param.expected_first であること。
     EXPECT_EQ(param.expected_first, slot.receive_start->received_first);
     EXPECT_EQ(0, slot.receive_start->is_skipped); // [確認_正常系 回数=PARAM] - 途中を飛ばした印が付かないこと。
+
     // [確認_正常系 回数=PARAM] - FIN に載せる番号が param.expected_fin_seq であること。
     EXPECT_EQ(param.expected_fin_seq, potr_internal_receive_start_fin_seq(slot.receive_start));
 }
@@ -830,6 +879,7 @@ TEST(threadRecvSessionTest, lost_data_is_published_and_warned_once)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+
     // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     thread_recv_slot slot = {};
@@ -846,6 +896,7 @@ TEST(threadRecvSessionTest, lost_data_is_published_and_warned_once)
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("received data lost, reason=message_too_large seq=3")))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - 記録のたびに、印を付けた番号をフロー制御へ伝えること。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_on_receive_start(
                                  &ctx, POTR_PEER_NA,
@@ -869,6 +920,7 @@ TEST(threadRecvSessionTest, lost_data_is_ignored_for_types_without_resend)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
+
     // [状態] - 再送を行う UDP 以外の種別を用意する。
     const potr_type types[] = {POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW, POTR_TYPE_TCP};
 

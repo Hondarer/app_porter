@@ -73,6 +73,7 @@ TEST(tcpServerTest, rejects_port_below_range)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
+
     // [確認_異常系] - 標準エラー出力が "error: value of '--port' must be between 1 and 65535" を含む文字列であること。
     EXPECT_THAT(captured, HasSubstr("error: value of '--port' must be between 1 and 65535"));
     EXPECT_EQ(-1, s_fork_server_port);      // [確認_異常系] - run_fork_server() が呼び出されないこと。
@@ -99,6 +100,7 @@ TEST(tcpServerTest, rejects_port_above_range)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
+
     // [確認_異常系] - 標準エラー出力が "error: value of '--port' must be between 1 and 65535" を含む文字列であること。
     EXPECT_THAT(captured, HasSubstr("error: value of '--port' must be between 1 and 65535"));
     EXPECT_EQ(-1, s_fork_server_port);      // [確認_異常系] - run_fork_server() が呼び出されないこと。
@@ -116,6 +118,7 @@ TEST(tcpServerTest, rejects_workers_and_conns_per_worker_below_range)
     char zero[] = "0";
     char negative[] = "-1";
     char one[] = "1";
+
     // [状態] - --workers と --conns-per-worker のそれぞれに 0 と -1 を指定する引数と、どちらにも下限の 1 を指定する引数を用意する。
     char *workers_zero_argv[] = {arg0, workers_name, zero};
     char *workers_negative_argv[] = {arg0, workers_name, negative};
@@ -131,41 +134,54 @@ TEST(tcpServerTest, rejects_workers_and_conns_per_worker_below_range)
     int workers_zero_exit = __real_main(3, workers_zero_argv); // [手順] - --workers 0 を指定して main() を実行する。
     std::string workers_zero_errors = testing::internal::GetCapturedStderr();
     testing::internal::CaptureStderr();
+
     // [手順] - --workers -1 を指定して main() を実行する。
     int workers_negative_exit = __real_main(3, workers_negative_argv);
     std::string workers_negative_errors = testing::internal::GetCapturedStderr();
     testing::internal::CaptureStderr();
+
     // [手順] - --conns-per-worker 0 を指定して main() を実行する。
     int conns_zero_exit = __real_main(3, conns_zero_argv);
     std::string conns_zero_errors = testing::internal::GetCapturedStderr();
     testing::internal::CaptureStderr();
+
     // [手順] - --conns-per-worker -1 を指定して main() を実行する。
     int conns_negative_exit = __real_main(3, conns_negative_argv);
     std::string conns_negative_errors = testing::internal::GetCapturedStderr();
     int prefork_port_after_errors = s_prefork_server_port;
+
     // [手順] - --workers 1 と --conns-per-worker 1 を指定して main() を実行する。
     int lower_bound_exit = __real_main(5, lower_bound_argv);
 
     // Assert
-    EXPECT_EQ(EXIT_FAILURE,
-              workers_zero_exit); // [確認_異常系] - --workers 0 の main() の戻り値が EXIT_FAILURE であること。
+    // [確認_異常系] - --workers 0 の main() の戻り値が EXIT_FAILURE であること。
+    EXPECT_EQ(EXIT_FAILURE, workers_zero_exit);
+
     // [確認_異常系] - 標準エラー出力が "error: value of '--workers' must be at least 1" を含む文字列であること。
     EXPECT_THAT(workers_zero_errors, HasSubstr("error: value of '--workers' must be at least 1"));
+
     // [確認_異常系] - --workers -1 の main() の戻り値が EXIT_FAILURE であること。
     EXPECT_EQ(EXIT_FAILURE, workers_negative_exit);
+
     // [確認_異常系] - 標準エラー出力が "error: value of '--workers' must be at least 1" を含む文字列であること。
     EXPECT_THAT(workers_negative_errors, HasSubstr("error: value of '--workers' must be at least 1"));
+
     // [確認_異常系] - --conns-per-worker 0 の main() の戻り値が EXIT_FAILURE であること。
     EXPECT_EQ(EXIT_FAILURE, conns_zero_exit);
+
     // [確認_異常系] - 標準エラー出力が "error: value of '--conns-per-worker' must be at least 1" を含む文字列であること。
     EXPECT_THAT(conns_zero_errors, HasSubstr("error: value of '--conns-per-worker' must be at least 1"));
+
     // [確認_異常系] - --conns-per-worker -1 の main() の戻り値が EXIT_FAILURE であること。
     EXPECT_EQ(EXIT_FAILURE, conns_negative_exit);
+
     // [確認_異常系] - 標準エラー出力が "error: value of '--conns-per-worker' must be at least 1" を含む文字列であること。
     EXPECT_THAT(conns_negative_errors, HasSubstr("error: value of '--conns-per-worker' must be at least 1"));
+
     // [確認_異常系] - 範囲の外の値では run_prefork_server() が呼び出されないこと。
     EXPECT_EQ(-1, prefork_port_after_errors);
     EXPECT_EQ(EXIT_SUCCESS, lower_bound_exit); // [確認_正常系] - 下限の値の main() の戻り値が EXIT_SUCCESS であること。
+
     // [確認_正常系] - 下限の値では run_prefork_server() が既定のポートで呼び出されること。
     EXPECT_EQ(DEFAULT_PORT, s_prefork_server_port);
 }
@@ -236,6 +252,7 @@ TEST(tcpServerTest, help_returns_failure_when_print_usage_fails)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
+
     // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
     EXPECT_THAT(captured, HasSubstr("使い方を標準出力へ書き込めませんでした。"));
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
@@ -256,6 +273,7 @@ TEST(tcpServerTest, help_returns_failure_when_fflush_fails)
     // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout)).WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_異常系] - fflush() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - fflush() から EOF を返す。
     EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(EOF));
@@ -267,6 +285,7 @@ TEST(tcpServerTest, help_returns_failure_when_fflush_fails)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
+
     // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
     EXPECT_THAT(captured, HasSubstr("使い方を標準出力へ書き込めませんでした。"));
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
@@ -287,9 +306,11 @@ TEST(tcpServerTest, help_returns_failure_when_ferror_is_set)
     // [Pre-Assert確認_異常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout)).WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_異常系] - fflush() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - fflush() から 0 を返す。
     EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(0));
+
     // [Pre-Assert確認_異常系] - ferror() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - ferror() から 1 を返す。
     EXPECT_CALL(mock_stdio, ferror(_, _, _, stdout)).WillOnce(Return(1));
@@ -301,6 +322,7 @@ TEST(tcpServerTest, help_returns_failure_when_ferror_is_set)
 
     // Assert
     EXPECT_EQ(EXIT_FAILURE, exit_code); // [確認_異常系] - main() の戻り値が EXIT_FAILURE であること。
+
     // [確認_異常系] - 標準エラー出力が "使い方を標準出力へ書き込めませんでした。" を含む文字列であること。
     EXPECT_THAT(captured, HasSubstr("使い方を標準出力へ書き込めませんでした。"));
     EXPECT_EQ(1, s_platform_cleanup_count); // [確認_異常系] - platform_cleanup() が 1 回呼び出されること。
@@ -321,9 +343,11 @@ TEST(tcpServerTest, help_returns_success_when_output_succeeds)
     // [Pre-Assert確認_正常系] - cplat_argparser_print_usage() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_argparser_print_usage() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_argparser_print_usage(stdout)).WillOnce(Return(CPLAT_OK));
+
     // [Pre-Assert確認_正常系] - fflush() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - fflush() から 0 を返す。
     EXPECT_CALL(mock_stdio, fflush(_, _, _, stdout)).WillOnce(Return(0));
+
     // [Pre-Assert確認_正常系] - ferror() が stdout を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - ferror() から 0 を返す。
     EXPECT_CALL(mock_stdio, ferror(_, _, _, stdout)).WillOnce(Return(0));
@@ -357,9 +381,11 @@ TEST(tcpServerTest, session_stops_when_send_fails)
                 memcpy(buf, "hello", 5);
                 return 5;
             });
+
     // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - send() から SOCKET_ERROR を返す。
     EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0)).WillOnce(Return(SOCKET_ERROR));
+
     // [Pre-Assert確認_異常系] - closesocket() が client を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - closesocket() から 0 を返す。
     EXPECT_CALL(mock_winsock, closesocket(_, _, _, client)).WillOnce(Return(0));
@@ -391,9 +417,11 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
                 memcpy(buf, "hello", 5);
                 return 5;
             });
+
     // [Pre-Assert確認_異常系] - send() が client、5、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - send() から、一部だけの送信を表す 2 を返す。
     EXPECT_CALL(mock_winsock, send(_, _, _, client, _, 5, 0)).WillOnce(Return(2));
+
     // [Pre-Assert確認_異常系] - closesocket() が client を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - closesocket() から 0 を返す。
     EXPECT_CALL(mock_winsock, closesocket(_, _, _, client)).WillOnce(Return(0));
@@ -428,9 +456,11 @@ TEST(tcpServerTest, session_stops_when_send_fails)
                 memcpy(buf, "hello", 5);
                 return 5;
             });
+
     // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - write() から -1 を返す。
     EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U)).WillOnce(Return((ssize_t)-1));
+
     // [Pre-Assert確認_異常系] - cplat_close() が client、nullptr を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_close() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_close(client, nullptr)).WillOnce(Return(CPLAT_OK));
@@ -463,9 +493,11 @@ TEST(tcpServerTest, session_stops_when_send_is_partial)
                 memcpy(buf, "hello", 5);
                 return 5;
             });
+
     // [Pre-Assert確認_異常系] - write() が client、5U を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - write() から、一部だけの送信を表す 2 を返す。
     EXPECT_CALL(mock_unistd, write(_, _, _, client, _, 5U)).WillOnce(Return((ssize_t)2));
+
     // [Pre-Assert確認_異常系] - cplat_close() が client、nullptr を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_close() から CPLAT_OK を返す。
     EXPECT_CALL(mock_cplat, cplat_close(client, nullptr)).WillOnce(Return(CPLAT_OK));

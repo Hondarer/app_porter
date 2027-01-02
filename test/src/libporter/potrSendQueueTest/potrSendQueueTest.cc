@@ -23,6 +23,7 @@ static cplat_timespan SpanMs(int64_t milliseconds)
 {
     cplat_timespan span = {0, 0};
     EXPECT_EQ(CPLAT_OK, cplat_timespan_from_milliseconds(milliseconds, &span));
+
     return span;
 }
 
@@ -33,6 +34,7 @@ class potrSendQueueTest : public Test
     void SetUp() override
     {
         memset(&q, 0, sizeof(q));
+
         // [状態確認] - potr_internal_send_queue_init() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&q, 4, 16));
     }
@@ -59,20 +61,22 @@ TEST_F(potrSendQueueTest, empty_queue_returns_empty_and_timeout)
     // Pre-Assert
 
     // Act
-    int actual_ret_peek = potr_internal_send_queue_peek(
-        &q, &elem); // [手順] - 空キューを指定して potr_internal_send_queue_peek() を呼び出す。
-    int actual_ret_try_pop = potr_internal_send_queue_try_pop(
-        &q, &elem); // [手順] - 空キューを指定して potr_internal_send_queue_try_pop() を呼び出す。
-    int actual_ret_timed = potr_internal_send_queue_peek_timed(
-        &q, &elem,
-        SpanMs(
-            10)); // [手順] - 空キューと timeout=10 [ms] を指定して potr_internal_send_queue_peek_timed() を呼び出す。
+    // [手順] - 空キューを指定して potr_internal_send_queue_peek() を呼び出す。
+    int actual_ret_peek = potr_internal_send_queue_peek(&q, &elem);
+
+    // [手順] - 空キューを指定して potr_internal_send_queue_try_pop() を呼び出す。
+    int actual_ret_try_pop = potr_internal_send_queue_try_pop(&q, &elem);
+
+    // [手順] - 空キューと timeout=10 [ms] を指定して potr_internal_send_queue_peek_timed() を呼び出す。
+    int actual_ret_timed = potr_internal_send_queue_peek_timed(&q, &elem, SpanMs(10));
 
     // Assert
     // [確認_異常系] - potr_internal_send_queue_peek() の戻り値が POTR_ERR_EMPTY であること。
     EXPECT_EQ(POTR_ERR_EMPTY, actual_ret_peek);
+
     // [確認_異常系] - potr_internal_send_queue_try_pop() の戻り値が POTR_ERR_EMPTY であること。
     EXPECT_EQ(POTR_ERR_EMPTY, actual_ret_try_pop);
+
     // [確認_異常系] - potr_internal_send_queue_peek_timed() の戻り値が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, actual_ret_timed);
 }
@@ -97,10 +101,8 @@ TEST_F(potrSendQueueTest, push_to_full_queue_returns_full)
     // Pre-Assert
 
     // Act
-    int actual_ret_full = potr_internal_send_queue_push(
-        &q, 0, 0, payload,
-        sizeof(
-            payload)); // [手順] - 満杯のキューに 5 件目のペイロードを指定して potr_internal_send_queue_push() を呼び出す。
+    // [手順] - 満杯のキューに 5 件目のペイロードを指定して potr_internal_send_queue_push() を呼び出す。
+    int actual_ret_full = potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload));
 
     // Assert
     // [確認_異常系] - 満杯時の potr_internal_send_queue_push() の戻り値が POTR_ERR_FULL であること。
@@ -128,9 +130,8 @@ TEST_F(potrSendQueueTest, push_wait_returns_canceled_when_stopped)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_send_queue_push_wait(
-        &q, 0, 0, payload, sizeof(payload),
-        &running); // [手順] - 満杯のキューと停止済みの実行フラグを指定して potr_internal_send_queue_push_wait() を呼び出す。
+    // [手順] - 満杯のキューと停止済みの実行フラグを指定して potr_internal_send_queue_push_wait() を呼び出す。
+    int actual_ret = potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running);
 
     // Assert
     // [確認_異常系] - potr_internal_send_queue_push_wait() の戻り値が POTR_ERR_CANCELED であること。
@@ -147,6 +148,7 @@ TEST_F(potrSendQueueTest, waiter_begin_covers_next_entries)
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
     cplat_atomic_i32 running = CPLAT_ATOMIC_INIT(1); // [状態] - 実行フラグ running を 1 (実行中) とする。
     potr_internal_send_waiter waiter;
+
     // [状態] - 受け皿の登録の前に、別のメッセージの 1 件を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
@@ -156,8 +158,10 @@ TEST_F(potrSendQueueTest, waiter_begin_covers_next_entries)
     // Act
     potr_internal_send_queue_lock_push(&q);                 // [手順] - 登録用ロックを取得する。
     potr_internal_send_queue_waiter_begin(&q, &waiter, 2U); // [手順] - 2 件分の受け皿を登録する。
+
     // [手順] - 自身の 1 件目を potr_internal_send_queue_push() で登録する。
     int actual_ret1 = potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload));
+
     // [手順] - 自身の 2 件目を potr_internal_send_queue_push_wait() で登録する。
     int actual_ret2 = potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running);
     potr_internal_send_queue_unlock_push(&q); // [手順] - 登録用ロックを解放する。
@@ -211,12 +215,14 @@ TEST_F(potrSendQueueTest, waiter_wait_returns_after_entries_complete)
     size_t i;
 
     potr_internal_send_queue_waiter_begin(&q, &waiter, 2U); // [状態] - 2 件分の受け皿を登録する。
+
     for (i = 0; i < 2; i++)
     {
         // [状態] - 2 件を登録する。
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
     }
+
     std::thread waiting(
         [&]()
         {
@@ -233,6 +239,7 @@ TEST_F(potrSendQueueTest, waiter_wait_returns_after_entries_complete)
     potr_internal_send_queue_complete(&q); // [手順] - 1 件目を完了させる。
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     int done_after_first = waiter_done.load();
+
     // [手順] - 2 件目を取り出す。
     // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
@@ -264,9 +271,11 @@ TEST_F(potrSendQueueTest, complete_failed_records_only_to_covering_waiter)
     {
         // [状態] - 1 件ずつの 3 つのメッセージについて、受け皿とエントリを登録する。
         potr_internal_send_queue_waiter_begin(&q, &waiters[i], 1U);
+
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
     }
+
     // [状態] - 待たずに送るメッセージとして、受け皿のない 4 件目のエントリを登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
@@ -279,6 +288,7 @@ TEST_F(potrSendQueueTest, complete_failed_records_only_to_covering_waiter)
         // [手順] - 4 件を順に取り出す。
         // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+
         if (i == 1U || i == 3U)
         {
             // [手順] - 2 件目と 4 件目を失敗で完了させる。
@@ -289,6 +299,7 @@ TEST_F(potrSendQueueTest, complete_failed_records_only_to_covering_waiter)
             potr_internal_send_queue_complete(&q); // [手順] - 1 件目と 3 件目を成功で完了させる。
         }
     }
+
     // [手順] - 登録した順と異なる順 (2 番目、1 番目、3 番目) で、受け皿の登録を外す。
     int actual_second = potr_internal_send_queue_waiter_end(&q, &waiters[1]);
     int actual_first = potr_internal_send_queue_waiter_end(&q, &waiters[0]);
@@ -296,10 +307,12 @@ TEST_F(potrSendQueueTest, complete_failed_records_only_to_covering_waiter)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_first); // [確認_正常系] - 後のメッセージが失敗しても、1 番目の結果が POTR_OK であること。
+
     // [確認_異常系] - 送信できなかった 2 番目の結果が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_second);
-    EXPECT_EQ(POTR_OK,
-              actual_third);        // [確認_正常系] - 前後のメッセージが失敗しても、3 番目の結果が POTR_OK であること。
+
+    // [確認_正常系] - 前後のメッセージが失敗しても、3 番目の結果が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, actual_third);
     EXPECT_EQ(4U, q.completed_seq); // [確認_正常系] - 送信失敗も完了済み件数に数えること。
     EXPECT_EQ(nullptr, q.waiters);  // [確認_正常系] - 登録中の受け皿がないこと。
 }
@@ -319,6 +332,7 @@ TEST_F(potrSendQueueTest, waiter_keeps_first_failure)
     size_t i;
 
     potr_internal_send_queue_waiter_begin(&q, &waiter, 3U); // [状態] - 3 件分の受け皿を登録する。
+
     for (i = 0; i < 3; i++)
     {
         // [状態] - 3 件を登録する。
@@ -334,6 +348,7 @@ TEST_F(potrSendQueueTest, waiter_keeps_first_failure)
         // [手順] - 3 件を順に取り出す。
         // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+
         if (results[i] == POTR_OK)
         {
             potr_internal_send_queue_complete(&q); // [手順] - 1 件目を成功で完了させる。
@@ -344,6 +359,7 @@ TEST_F(potrSendQueueTest, waiter_keeps_first_failure)
             potr_internal_send_queue_complete_failed(&q, results[i]);
         }
     }
+
     int actual_result = potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 受け皿の登録を外す。
 
     // Assert
@@ -363,9 +379,11 @@ TEST_F(potrSendQueueTest, waiter_is_not_written_after_end)
     potr_internal_send_waiter waiter;
 
     potr_internal_send_queue_waiter_begin(&q, &waiter, 1U); // [状態] - 1 件分の受け皿を登録する。
+
     // [状態] - 1 件を登録して取り出す。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
     // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
 
@@ -389,15 +407,15 @@ TEST_F(potrSendQueueTest, pop_returns_canceled_when_stopped)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_payload_elem elem;
-    cplat_atomic_i32 running =
-        CPLAT_ATOMIC_INIT(0); // [状態] - エントリのない空キューと、値 0 (停止済み) の実行フラグ running を用意する。
+
+    // [状態] - エントリのない空キューと、値 0 (停止済み) の実行フラグ running を用意する。
+    cplat_atomic_i32 running = CPLAT_ATOMIC_INIT(0);
 
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_send_queue_pop(
-        &q, &elem,
-        &running); // [手順] - 空のキューと停止済みの実行フラグを指定して potr_internal_send_queue_pop() を呼び出す。
+    // [手順] - 空のキューと停止済みの実行フラグを指定して potr_internal_send_queue_pop() を呼び出す。
+    int actual_ret = potr_internal_send_queue_pop(&q, &elem, &running);
 
     // Assert
     // [確認_異常系] - potr_internal_send_queue_pop() の戻り値が POTR_ERR_CANCELED であること。
@@ -416,15 +434,15 @@ TEST_F(potrSendQueueTest, check_space_returns_ok_when_space_is_enough)
     // Pre-Assert
 
     // Act
-    int actual_ret_empty = potr_internal_send_queue_check_space(
-        &q,
-        4); // [手順] - エントリを積んでいない depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    // [手順] - エントリを積んでいない depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    int actual_ret_empty = potr_internal_send_queue_check_space(&q, 4);
+
     // [手順] - 1 件を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
-    int actual_ret_one = potr_internal_send_queue_check_space(
-        &q,
-        3); // [手順] - 1 件登録済みのキューへ、容量 - 1 の 3 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+
+    // [手順] - 1 件登録済みのキューへ、容量 - 1 の 3 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    int actual_ret_one = potr_internal_send_queue_check_space(&q, 3);
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_empty); // [確認_正常系] - 空のキューで容量と同じ件数の確認が POTR_OK であること。
@@ -439,6 +457,7 @@ TEST_F(potrSendQueueTest, check_space_returns_full_when_space_is_short)
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
+
     // [状態] - 1 件を登録済みにする。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
@@ -447,9 +466,8 @@ TEST_F(potrSendQueueTest, check_space_returns_full_when_space_is_short)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_send_queue_check_space(
-        &q,
-        4); // [手順] - 1 件登録済みの depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    // [手順] - 1 件登録済みの depth=4 のキューへ、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    int actual_ret = potr_internal_send_queue_check_space(&q, 4);
 
     // Assert
     // [確認_異常系] - potr_internal_send_queue_check_space() の戻り値が POTR_ERR_FULL であること。
@@ -466,9 +484,11 @@ TEST_F(potrSendQueueTest, check_space_counts_inflight_entries)
     NiceMock<Mock_cplat> mock_cplat;
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
     potr_internal_payload_elem elem;
+
     // [状態] - 1 件を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
     // [状態] - 登録した 1 件を取り出して送出中にする。
     // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
@@ -476,12 +496,12 @@ TEST_F(potrSendQueueTest, check_space_counts_inflight_entries)
     // Pre-Assert
 
     // Act
-    int actual_ret_inflight = potr_internal_send_queue_check_space(
-        &q,
-        4); // [手順] - 送出中の 1 件がある状態で、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    // [手順] - 送出中の 1 件がある状態で、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    int actual_ret_inflight = potr_internal_send_queue_check_space(&q, 4);
     potr_internal_send_queue_complete(&q); // [手順] - 送出中の 1 件を完了させる。
-    int actual_ret_completed = potr_internal_send_queue_check_space(
-        &q, 4); // [手順] - 完了後に、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+
+    // [手順] - 完了後に、容量と同じ 4 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    int actual_ret_completed = potr_internal_send_queue_check_space(&q, 4);
 
     // Assert
     // [確認_異常系] - 送出中の 1 件が空きを減らし、戻り値が POTR_ERR_FULL であること。
@@ -502,9 +522,8 @@ TEST_F(potrSendQueueTest, check_space_returns_failure_when_aborted)
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_internal_send_queue_check_space(
-        &q,
-        1); // [手順] - 待機中断理由が設定されたキューへ 1 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    // [手順] - 待機中断理由が設定されたキューへ 1 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    int actual_ret = potr_internal_send_queue_check_space(&q, 1);
 
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 戻り値が待機中断理由の原因コード POTR_ERR_IO であること。
@@ -519,9 +538,11 @@ TEST_F(potrSendQueueTest, defer_advances_completed_seq_and_complete_deferred_rel
     NiceMock<Mock_cplat> mock_cplat;
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
     potr_internal_payload_elem elem;
+
     // [状態] - 1 件を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
     // [状態] - 登録した 1 件を取り出して送出中にする。
     // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
@@ -556,13 +577,16 @@ TEST_F(potrSendQueueTest, deferred_entry_does_not_block_waiter_of_next_entry)
     potr_internal_payload_elem elem;
     potr_internal_send_waiter waiter;
     std::atomic<int> waiter_done(0);
+
     // [状態] - 受け皿のない 1 件目を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
     potr_internal_send_queue_waiter_begin(&q, &waiter, 1U); // [状態] - 2 件目の受け皿を登録する。
+
     // [状態] - 2 件目を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
     // [状態] - 別スレッドで 2 件目の完了を待つ。
     std::thread waiting(
         [&]()
@@ -580,20 +604,24 @@ TEST_F(potrSendQueueTest, deferred_entry_does_not_block_waiter_of_next_entry)
     (void)potr_internal_send_queue_defer(&q); // [手順] - 1 件目を保留する。
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     int done_after_defer = waiter_done.load();
+
     // [手順] - 2 件目を取り出す。
     // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
     potr_internal_send_queue_complete(&q); // [手順] - 2 件目を完了させる。
     waiting.join();
+
     // [手順] - ほかのメッセージの保留が残る状態で、保留の待機を呼び出す。
     int actual_deferred = potr_internal_send_queue_waiter_wait_deferred(&q, &waiter, SpanMs(10));
     int actual_result = potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 受け皿の登録を外す。
 
     // Assert
     EXPECT_EQ(0, done_after_defer); // [確認_正常系] - 1 件目の保留だけでは 2 件目の待ちが解除されないこと。
+
     // [確認_正常系] - 保留した 1 件目の完了を待たず、2 件目の完了で待ちが解除されること。
     EXPECT_EQ(1, waiter_done.load());
     EXPECT_EQ(2U, q.completed_seq); // [確認_正常系] - 完了済み件数が 2 であること。
+
     // [確認_正常系] - 自身のエントリの保留がないため、保留の待機の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_deferred);
     EXPECT_EQ(POTR_OK, actual_result); // [確認_正常系] - 2 件目の結果が POTR_OK であること。
@@ -616,8 +644,10 @@ TEST_F(potrSendQueueTest, complete_deferred_records_result_to_waiter)
     {
         // [状態] - 1 件ずつの 2 つのメッセージについて、受け皿とエントリを登録し、取り出して保留する。
         potr_internal_send_queue_waiter_begin(&q, &waiters[i], 1U);
+
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
         // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
         tickets[i] = potr_internal_send_queue_defer(&q);
@@ -627,8 +657,10 @@ TEST_F(potrSendQueueTest, complete_deferred_records_result_to_waiter)
 
     // Act
     potr_internal_send_queue_waiter_wait(&q, &waiters[0]); // [手順] - 1 番目の完了または保留を待つ。
+
     // [手順] - 保留が残る状態で、1 番目の保留の完了を待つ。
     int actual_while_deferred = potr_internal_send_queue_waiter_wait_deferred(&q, &waiters[0], SpanMs(10));
+
     // [手順] - 1 番目を POTR_ERR_DISCONNECTED、2 番目を POTR_OK で完了させる。
     potr_internal_send_queue_complete_deferred(&q, tickets[0], POTR_ERR_DISCONNECTED);
     potr_internal_send_queue_complete_deferred(&q, tickets[1], POTR_OK);
@@ -639,8 +671,10 @@ TEST_F(potrSendQueueTest, complete_deferred_records_result_to_waiter)
     // Assert
     // [確認_異常系] - 保留が残る間は、保留の待機の戻り値が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, actual_while_deferred);
+
     // [確認_正常系] - 保留の完了の後は、保留の待機の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_after_complete);
+
     // [確認_異常系] - 保留の後に送出できなかった 1 番目の結果が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_first);
     EXPECT_EQ(POTR_OK, actual_second); // [確認_正常系] - 送出できた 2 番目の結果が POTR_OK であること。
@@ -658,9 +692,11 @@ TEST_F(potrSendQueueTest, waiter_wait_deferred_ends_when_queue_is_aborted)
     potr_internal_payload_elem elem;
     potr_internal_send_waiter waiter;
     potr_internal_send_queue_waiter_begin(&q, &waiter, 1U); // [状態] - 1 件分の受け皿を登録する。
+
     // [状態] - 1 件を登録し、取り出して保留する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
     // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
     (void)potr_internal_send_queue_defer(&q);
@@ -669,6 +705,7 @@ TEST_F(potrSendQueueTest, waiter_wait_deferred_ends_when_queue_is_aborted)
 
     // Act
     q.failure = POTR_ERR_IO; // [手順] - 待機中断理由 failure に POTR_ERR_IO を設定する。
+
     // [手順] - 保留が残る状態で、上限なしの保留の待機を呼び出す。
     int actual_ret = potr_internal_send_queue_waiter_wait_deferred(&q, &waiter, cplat_timespan_infinity());
     int actual_result = potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 受け皿の登録を外す。
@@ -688,9 +725,11 @@ TEST_F(potrSendQueueTest, deferred_entry_blocks_drained_until_complete_deferred)
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
     potr_internal_payload_elem elem;
     std::atomic<int> waiter_done(0);
+
     // [状態] - 1 件を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
     // [状態] - 登録した 1 件を取り出す。
     // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
@@ -709,6 +748,7 @@ TEST_F(potrSendQueueTest, deferred_entry_blocks_drained_until_complete_deferred)
     int done_while_deferred = waiter_done.load();
     size_t count_while_deferred = q.count;
     size_t inflight_while_deferred = q.inflight;
+
     // [手順] - 保留したエントリを potr_internal_send_queue_complete_deferred() で完了させる。
     potr_internal_send_queue_complete_deferred(&q, ticket, POTR_OK);
     waiter.join();
@@ -716,6 +756,7 @@ TEST_F(potrSendQueueTest, deferred_entry_blocks_drained_until_complete_deferred)
     // Assert
     EXPECT_EQ(0U, count_while_deferred);    // [確認_正常系] - 保留中もキュー内のエントリ数が 0 であること。
     EXPECT_EQ(1U, inflight_while_deferred); // [確認_正常系] - 保留中は送出中の件数が 1 のままであること。
+
     // [確認_正常系] - 保留中は potr_internal_send_queue_wait_drained() が戻らないこと。
     EXPECT_EQ(0, done_while_deferred);
     EXPECT_EQ(1, waiter_done.load()); // [確認_正常系] - 完了後に potr_internal_send_queue_wait_drained() が戻ること。
@@ -732,12 +773,15 @@ TEST_F(potrSendQueueTest, deferred_entry_keeps_occupying_capacity)
     potr_internal_payload_elem elem;
     potr_internal_send_queue small_q;
     memset(&small_q, 0, sizeof(small_q));
+
     // [状態] - 容量 2 の送信キューを別に用意する。
     // [状態確認] - potr_internal_send_queue_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&small_q, 2, 16));
+
     // [状態] - 1 件を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&small_q, 0, 0, payload, sizeof(payload)));
+
     // [状態] - 登録した 1 件を取り出す。
     // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&small_q, &elem));
@@ -746,15 +790,15 @@ TEST_F(potrSendQueueTest, deferred_entry_keeps_occupying_capacity)
     // Pre-Assert
 
     // Act
-    int actual_ret_second = potr_internal_send_queue_push(
-        &small_q, 0, 0, payload,
-        sizeof(payload)); // [手順] - 保留中に 2 件目を potr_internal_send_queue_push() で登録する。
-    int actual_ret_third = potr_internal_send_queue_push(
-        &small_q, 0, 0, payload,
-        sizeof(payload)); // [手順] - 保留中に 3 件目を potr_internal_send_queue_push() で登録する。
+    // [手順] - 保留中に 2 件目を potr_internal_send_queue_push() で登録する。
+    int actual_ret_second = potr_internal_send_queue_push(&small_q, 0, 0, payload, sizeof(payload));
+
+    // [手順] - 保留中に 3 件目を potr_internal_send_queue_push() で登録する。
+    int actual_ret_third = potr_internal_send_queue_push(&small_q, 0, 0, payload, sizeof(payload));
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_second); // [確認_正常系] - 保留中でも残りの 1 件は登録できること。
+
     // [確認_異常系] - 保留したエントリが容量を占有するため、3 件目は POTR_ERR_FULL であること。
     EXPECT_EQ(POTR_ERR_FULL, actual_ret_third);
 
@@ -770,8 +814,9 @@ TEST_F(potrSendQueueTest, wait_flow_returns_without_waiting_when_generation_diff
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     uint64_t generation = 0U;
-    potr_internal_send_queue_wake_flow(
-        &q); // [状態] - potr_internal_send_queue_wake_flow() を 1 回呼び、通知回数を 1 にする。
+
+    // [状態] - potr_internal_send_queue_wake_flow() を 1 回呼び、通知回数を 1 にする。
+    potr_internal_send_queue_wake_flow(&q);
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 待機に入らないこと。(cplat_condvar_wait() が呼び出されないことの確認)
@@ -798,10 +843,9 @@ TEST_F(potrSendQueueTest, wait_flow_waits_until_timeout_when_generation_is_same)
 
     // Act
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    potr_internal_send_queue_wait_flow(
-        &q, &generation,
-        SpanMs(
-            50)); // [手順] - generation=0 と timeout=50 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
+
+    // [手順] - generation=0 と timeout=50 [ms] を指定して potr_internal_send_queue_wait_flow() を呼び出す。
+    potr_internal_send_queue_wait_flow(&q, &generation, SpanMs(50));
     long long elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
@@ -852,21 +896,22 @@ TEST_F(potrSendQueueTest, push_returns_failure_before_full)
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
     }
+
     q.failure = POTR_ERR_IO; // [状態] - 待機中断理由 failure に POTR_ERR_IO を設定する。
 
     // Pre-Assert
 
     // Act
-    int actual_push = potr_internal_send_queue_push(
-        &q, 0, 0, payload,
-        sizeof(
-            payload)); // [手順] - 満杯で待機中断理由が設定されたキューへ potr_internal_send_queue_push() を呼び出す。
-    int actual_check = potr_internal_send_queue_check_space(
-        &q, 1); // [手順] - 同じキューへ 1 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    // [手順] - 満杯で待機中断理由が設定されたキューへ potr_internal_send_queue_push() を呼び出す。
+    int actual_push = potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload));
+
+    // [手順] - 同じキューへ 1 件を指定して potr_internal_send_queue_check_space() を呼び出す。
+    int actual_check = potr_internal_send_queue_check_space(&q, 1);
 
     // Assert
     // [確認_異常系] - push の戻り値が待機中断理由の原因コード POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, actual_push);
+
     // [確認_異常系] - check_space の戻り値も POTR_ERR_IO であり、同じ優先順位であること。
     EXPECT_EQ(POTR_ERR_IO, actual_check);
     EXPECT_EQ(4U, q.count); // [確認_異常系] - キューの件数が 4 のままであること。
@@ -881,6 +926,7 @@ TEST_F(potrSendQueueTest, count_unsent_includes_inflight_and_deferred_entries)
     NiceMock<Mock_cplat> mock_cplat;
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
     potr_internal_payload_elem elem;
+
     for (int i = 0; i < 3; i++)
     {
         // [状態確認] - 3 件の登録に成功すること。
@@ -894,11 +940,13 @@ TEST_F(potrSendQueueTest, count_unsent_includes_inflight_and_deferred_entries)
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));        // [状態確認] - 1 件目を取り出せること。
     (void)potr_internal_send_queue_defer(&q);
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem)); // [状態確認] - 2 件目を取り出せること。
-    const size_t actual_taken =
-        potr_internal_send_queue_count_unsent(&q); // [手順] - 1 件を保留し、1 件を取り出した後に調べる。
+
+    // [手順] - 1 件を保留し、1 件を取り出した後に調べる。
+    const size_t actual_taken = potr_internal_send_queue_count_unsent(&q);
     potr_internal_send_queue_complete(&q);
-    const size_t actual_completed =
-        potr_internal_send_queue_count_unsent(&q); // [手順] - 取り出した 1 件を完了した後に調べる。
+
+    // [手順] - 取り出した 1 件を完了した後に調べる。
+    const size_t actual_completed = potr_internal_send_queue_count_unsent(&q);
 
     // Assert
     EXPECT_EQ(3U, actual_queued);    // [確認_正常系] - actual_queued が 3 であること。
@@ -921,8 +969,8 @@ TEST_F(potrSendQueueTest, has_unsent_covers_queued_and_inflight_entries)
     // Pre-Assert
 
     // Act
-    int actual_uninitialized =
-        potr_internal_send_queue_has_unsent(&uninitialized);    // [手順] - 未初期化のキューについて調べる。
+    // [手順] - 未初期化のキューについて調べる。
+    int actual_uninitialized = potr_internal_send_queue_has_unsent(&uninitialized);
     int actual_empty = potr_internal_send_queue_has_unsent(&q); // [手順] - 空のキューについて調べる。
     int push_ret = potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload));
     int actual_queued = potr_internal_send_queue_has_unsent(&q); // [手順] - 1 件を登録した後に調べる。
@@ -950,11 +998,13 @@ TEST_F(potrSendQueueTest, has_unsent_counts_only_failures_after_abort)
     NiceMock<Mock_cplat> mock_cplat;
     const uint8_t payload[4] = {0x01, 0x02, 0x03, 0x04};
     potr_internal_payload_elem elem;
+
     for (int i = 0; i < 3; ++i)
     {
         // [状態] - 3 件を登録し、すべて取り出して送信中にする。
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
         // [状態確認] - potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
     }
@@ -962,8 +1012,8 @@ TEST_F(potrSendQueueTest, has_unsent_counts_only_failures_after_abort)
     // Pre-Assert
 
     // Act
-    potr_internal_send_queue_complete_failed(&q,
-                                             POTR_ERR_DISCONNECTED); // [手順] - 中断の前に、1 件目を失敗で完了する。
+    // [手順] - 中断の前に、1 件目を失敗で完了する。
+    potr_internal_send_queue_complete_failed(&q, POTR_ERR_DISCONNECTED);
     uint64_t actual_before_abort = q.aborted_count;
     q.failure = POTR_ERR_IO;               // [手順] - 待機中断理由 failure に POTR_ERR_IO を設定する。
     potr_internal_send_queue_complete(&q); // [手順] - 2 件目を成功で完了する。
@@ -975,6 +1025,7 @@ TEST_F(potrSendQueueTest, has_unsent_counts_only_failures_after_abort)
     EXPECT_EQ(0U, actual_before_abort);  // [確認_正常系] - 中断の前の失敗を数えないこと。
     EXPECT_EQ(0U, actual_after_success); // [確認_正常系] - 中断の後でも、成功を数えないこと。
     EXPECT_EQ(0U, q.count + q.inflight); // [確認_正常系] - キューと送信中のエントリがないこと。
+
     // [確認_異常系] - potr_internal_send_queue_has_unsent() の戻り値が 1 であること。(中断の後の失敗を数えることの確認)
     EXPECT_EQ(1, actual_unsent);
 }
@@ -994,8 +1045,10 @@ TEST_F(potrSendQueueTest, has_unsent_ignores_entries_whose_send_returns_error)
     // [状態] - 待ち合わせを指定した送信の 2 件を登録する。
     // [状態確認] - 1 件目の potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+
     // [状態確認] - 2 件目の potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+
     // [状態] - 待ち合わせを指定しない送信の、最初の断片だけを登録する。(残りの断片を登録できなかった送信の再現)
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload)));
@@ -1008,6 +1061,7 @@ TEST_F(potrSendQueueTest, has_unsent_ignores_entries_whose_send_returns_error)
     const int actual_inflight = potr_internal_send_queue_has_unsent(&q); // [手順] - 1 件を取り出した後に調べる。
     q.failure = POTR_ERR_IO; // [手順] - 待機中断理由 failure に POTR_ERR_IO を設定する。
     potr_internal_send_queue_complete_failed(&q, POTR_ERR_IO);
+
     // [手順] - 取り出した 1 件を、中断の後に失敗で完了してから調べる。
     const int actual_failed = potr_internal_send_queue_has_unsent(&q);
 
@@ -1029,6 +1083,7 @@ TEST_F(potrSendQueueTest, waiter_wait_records_abort_reason_for_unfinished_entrie
     potr_internal_send_waiter waiter;
 
     potr_internal_send_queue_waiter_begin(&q, &waiter, 1U); // [状態] - 1 件分の受け皿を登録する。
+
     // [状態] - 受け皿の範囲の 1 件を登録し、完了させないでおく。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
@@ -1080,15 +1135,18 @@ TEST_P(potrSendQueueAbortResultTest, waiter_wait_keeps_result_decided_before_abo
 
     // [状態] - param.entries 件分の受け皿を登録する。
     potr_internal_send_queue_waiter_begin(&q, &waiter, param.entries);
+
     for (i = 0; i < param.entries; i++)
     {
         // [状態] - 受け皿の範囲のエントリを登録する。
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
     }
+
     // [状態] - 1 件目を取り出す。
     // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+
     if (param.first_result == POTR_OK)
     {
         potr_internal_send_queue_complete(&q); // [状態] - 1 件目を、送信の成功として完了させる。
@@ -1135,6 +1193,7 @@ TEST_F(potrSendQueueTest, end_connection_makes_only_earlier_entries_stale)
     // [手順] - 接続の終わりを記録する前に読んだ世代で、1 件を登録する。
     int push_before = potr_internal_send_queue_push_epoch(&q, 0, epoch_before, 0, payload, sizeof(payload));
     potr_internal_send_queue_end_connection(&q); // [手順] - 接続の終わりを記録する。
+
     // [手順] - 接続の終わりを記録する前に読んだ世代で、もう 1 件を登録する。
     int push_late = potr_internal_send_queue_push_epoch(&q, 0, epoch_before, 0, payload, sizeof(payload));
     const uint64_t epoch_after = potr_internal_send_queue_drop_epoch(&q);
@@ -1143,12 +1202,16 @@ TEST_F(potrSendQueueTest, end_connection_makes_only_earlier_entries_stale)
     EXPECT_EQ(POTR_OK, push_before); // [確認_正常系] - 接続中の登録が成功すること。
     EXPECT_EQ(POTR_OK, push_late);   // [確認_正常系] - 切れた接続の世代での登録も成功し、送信スレッドが破棄できること。
     EXPECT_EQ(epoch_before + 1U, epoch_after); // [確認_正常系] - 世代が 1 進むこと。
+
     // [確認_正常系] - 接続の終わりの前に読んだ世代が、現在の世代でないこと。
     EXPECT_EQ(0, potr_internal_send_queue_is_current(&q, epoch_before));
+
     // [確認_正常系] - 接続の終わりの後に読んだ世代が、現在の世代であること。
     EXPECT_NE(0, potr_internal_send_queue_is_current(&q, epoch_after));
+
     // [確認_異常系] - 破棄の理由が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, potr_internal_send_queue_discard_reason(&q, epoch_before));
+
     // [確認_正常系] - 送信スレッドの待機を解除する世代が変わること。
     EXPECT_NE(generation_before, q.flow_generation);
     EXPECT_EQ(2U, q.count); // [確認_正常系] - 登録済みのエントリを、送信スレッドが完了させるまで残すこと。
@@ -1172,13 +1235,16 @@ TEST_F(potrSendQueueTest, inspect_inflight_distinguishes_blocking_and_message_en
     // [状態] - 待ち合わせを指定しないメッセージを、続きがある断片と、最後の断片の 2 件で登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload)));
+
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
     potr_internal_send_queue_waiter_begin(&q, &waiter, 2U); // [状態] - 2 件分の受け皿を登録する。
+
     // [状態] - 待ち合わせを指定したメッセージを、続きがある断片と、最後の断片の 2 件で登録する。
     // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_internal_send_queue_push_wait(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload), &running));
+
     // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
 
@@ -1193,11 +1259,13 @@ TEST_F(potrSendQueueTest, inspect_inflight_distinguishes_blocking_and_message_en
         potr_internal_send_queue_inspect_inflight(&q, 1U, &accepted_end[i], &unnotified[i]);
         potr_internal_send_queue_complete(&q);
     }
+
     (void)potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 受け皿の登録を外す。
 
     // Assert
     // [確認_正常系] - メッセージの最後の断片だけが、送信が成功を返すエントリであること。
     EXPECT_THAT(accepted_end, ElementsAre(0, 1, 0, 1));
+
     // [確認_正常系] - 待ち合わせを指定しない送信のエントリだけが、失敗を知らせられないエントリであること。
     EXPECT_THAT(unnotified, ElementsAre(1, 1, 0, 0));
 }
@@ -1218,17 +1286,22 @@ TEST_F(potrSendQueueTest, inspect_inflight_ignores_message_whose_send_failed)
     int unnotified = -1;
 
     potr_internal_send_queue_waiter_begin(&q, &waiter, 2U); // [状態] - 2 件分の受け皿を登録する。
+
     // [状態] - 待ち合わせを指定したメッセージを、続きがある断片と、最後の断片の 2 件で登録する。
     // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_internal_send_queue_push_wait(&q, 0, POTR_FLAG_MORE_FRAG, payload, sizeof(payload), &running));
+
     // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+
     // [状態] - 1 件目を取り出す。
     // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
+
     // [状態] - 1 件目を送信の失敗として完了させる。
     potr_internal_send_queue_complete_failed(&q, POTR_ERR_DISCONNECTED);
+
     // [状態] - 2 件目を取り出す。
     // [状態確認] - potr_internal_send_queue_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_pop(&q, &elem, &running));
@@ -1239,6 +1312,7 @@ TEST_F(potrSendQueueTest, inspect_inflight_ignores_message_whose_send_failed)
     // [手順] - 受け皿が失敗を記録している状態で調べる。
     potr_internal_send_queue_inspect_inflight(&q, 1U, &end_with_failure, &unnotified);
     (void)potr_internal_send_queue_waiter_end(&q, &waiter); // [手順] - 送信が失敗を返したものとして、受け皿を外す。
+
     // [手順] - 受け皿がない状態で調べる。
     potr_internal_send_queue_inspect_inflight(&q, 1U, &end_without_waiter, &unnotified);
 
@@ -1265,12 +1339,16 @@ TEST_F(potrSendQueueTest, inspect_inflight_skips_deferred_entries)
     // [状態] - 待ち合わせを指定した送信、待ち合わせを指定しない送信の順に登録し、どちらも取り出す。
     // [状態確認] - potr_internal_send_queue_push_wait() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push_wait(&q, 0, 0, payload, sizeof(payload), &running));
+
     // [状態確認] - 1 件目の potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
+
     // [状態] - 1 件目を保留し、送信中に残す。
     const uint64_t ticket = potr_internal_send_queue_defer(&q);
+
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+
     // [状態確認] - 2 件目の potr_internal_send_queue_try_pop() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_try_pop(&q, &elem));
 
@@ -1282,6 +1360,7 @@ TEST_F(potrSendQueueTest, inspect_inflight_skips_deferred_entries)
     q.failure = POTR_ERR_IO; // [手順] - 待機中断理由 failure に POTR_ERR_IO を設定する。
     potr_internal_send_queue_complete_failed(&q, POTR_ERR_IO); // [手順] - 2 件目を失敗で完了する。
     const uint64_t actual_aborted = q.aborted_count;
+
     // [手順] - 保留した 1 件目を完了させる。
     potr_internal_send_queue_complete_deferred(&q, ticket, POTR_ERR_IO);
 

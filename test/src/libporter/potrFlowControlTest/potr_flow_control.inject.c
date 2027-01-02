@@ -12,5 +12,6 @@ int potr_test_finish_limit_expiry(potr_context *ctx, uint64_t send_limit, cplat_
     (void)cplat_local_lock_lock(ctx->flow_limit_mutex, cplat_timespan_infinity());
     expired = finish_limit_expiry(ctx, send_limit, received_at, last_packet_at);
     cplat_local_lock_unlock(ctx->flow_limit_mutex);
+
     return expired;
 }

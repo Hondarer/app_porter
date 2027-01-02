@@ -49,6 +49,7 @@ class TempJsoncFile
             {
                 std::fwrite(content.data(), 1U, content.size(), fp);
             }
+
             std::fclose(fp);
         }
     }
@@ -87,29 +88,30 @@ TEST(potrConfigListServiceIdsTest, returnsInvalidArgumentWhenParameterIsNull)
     // Pre-Assert
 
     // Act
-    int actual_ret_null_path = potr_config_list_service_ids(
-        nullptr, &ids,
-        &count); // [手順] - config_path に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+    // [手順] - config_path に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+    int actual_ret_null_path = potr_config_list_service_ids(nullptr, &ids, &count);
     size_t count_after_null_path = count;
     int64_t *ids_after_null_path = ids;
     ids = &dummy;
     count = 99U;
-    int actual_ret_null_ids = potr_config_list_service_ids(
-        "config.jsonc", nullptr,
-        &count); // [手順] - ids に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+
+    // [手順] - ids に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+    int actual_ret_null_ids = potr_config_list_service_ids("config.jsonc", nullptr, &count);
     size_t count_after_null_ids = count;
-    int actual_ret_null_count = potr_config_list_service_ids(
-        "config.jsonc", &ids,
-        nullptr); // [手順] - count に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+
+    // [手順] - count に nullptr を指定して potr_config_list_service_ids() を呼び出す。
+    int actual_ret_null_count = potr_config_list_service_ids("config.jsonc", &ids, nullptr);
 
     // Assert
     // [確認_異常系] - config_path が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_path);
     EXPECT_EQ(nullptr, ids_after_null_path); // [確認_異常系] - 失敗時に *ids が nullptr になること。
     EXPECT_EQ(0U, count_after_null_path);    // [確認_異常系] - 失敗時に *count が 0 になること。
+
     // [確認_異常系] - ids が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_ids);
     EXPECT_EQ(0U, count_after_null_ids); // [確認_異常系] - ids が nullptr の場合に *count が 0 になること。
+
     // [確認_異常系] - count が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_null_count);
     EXPECT_EQ(nullptr, ids); // [確認_異常系] - count が nullptr の場合に *ids が nullptr になること。
@@ -149,10 +151,12 @@ TEST(potrConfigListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefau
     // [状態] - 70 個の service 定義を含む JSONC を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     std::string content = "{\"global\":{\"window_size\":16},\"services\":{";
+
     for (int i = 0; i < 70; i++)
     {
         content += (i == 0 ? "" : ",") + std::string("\"") + std::to_string(1000 + i) + "\":{\"dst_port\":5001}";
     }
+
     content += "}}";
     TempJsoncFile stream("list70", content);
     setup_stream(mock_cplat, stream, "config.jsonc");
@@ -256,8 +260,9 @@ TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFa
     size_t count = 7U;
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_malloc(_))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 結果配列の cplat_malloc() が POTR_MAX_SERVICES 件分で呼ばれること。
     // [Pre-Assert手順] - nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc((size_t)POTR_MAX_SERVICES * sizeof(int64_t)))
@@ -265,8 +270,8 @@ TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFa
         .RetiresOnSaturation();
 
     // Act
-    int actual_ret = potr_config_list_service_ids(
-        "oom.jsonc", &ids, &count); // [手順] - 結果配列確保失敗の状態で potr_config_list_service_ids() を呼び出す。
+    // [手順] - 結果配列確保失敗の状態で potr_config_list_service_ids() を呼び出す。
+    int actual_ret = potr_config_list_service_ids("oom.jsonc", &ids, &count);
     int64_t *ids_doc_oom = ids;
     size_t count_doc_oom = 7U;
 
@@ -276,14 +281,14 @@ TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFa
     EXPECT_CALL(mock_cplat, cplat_malloc(4096U)).WillOnce(Return(nullptr));
 
     // Act_2
-    int ret_doc_oom = potr_config_list_service_ids(
-        "oom.jsonc", &ids_doc_oom,
-        &count_doc_oom); // [手順] - 文書読込バッファー確保失敗の状態で potr_config_list_service_ids() を呼び出す。
+    // [手順] - 文書読込バッファー確保失敗の状態で potr_config_list_service_ids() を呼び出す。
+    int ret_doc_oom = potr_config_list_service_ids("oom.jsonc", &ids_doc_oom, &count_doc_oom);
 
     // Assert
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret); // [確認_異常系] - 配列確保失敗で POTR_ERR_OUT_OF_MEMORY であること。
     EXPECT_EQ(nullptr, ids);                       // [確認_異常系] - 失敗時に *ids が nullptr であること。
     EXPECT_EQ(0U, count);                          // [確認_異常系] - 失敗時に *count が 0 であること。
+
     // [確認_異常系] - 文書読込 OOM でも POTR_ERR_OUT_OF_MEMORY であること。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ret_doc_oom);
     EXPECT_EQ(nullptr, ids_doc_oom); // [確認_異常系] - 文書読込 OOM 時に *ids が nullptr であること。

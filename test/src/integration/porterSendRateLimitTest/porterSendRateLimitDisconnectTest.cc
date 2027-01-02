@@ -85,15 +85,18 @@ TEST_P(porterSendRateLimitDisconnectTest, peer_disconnect_ends_wait)
     potr_context *receiver = nullptr;
     std::vector<uint16_t> ports;
     const std::vector<uint8_t> message(400U, 0x5AU);
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_peer = POTR_PEER_NA;
         s_sender_connected = 0;
         s_receiver_connected = 0;
     }
+
     // [状態] - 2 局が使うポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -112,26 +115,32 @@ TEST_P(porterSendRateLimitDisconnectTest, peer_disconnect_ends_wait)
     cplat_strcpy(sender_service.dst_addr[0], sizeof(sender_service.dst_addr[0]), "127.0.0.1");
     potr_service_def receiver_service = sender_service;
     receiver_service.type = (param.type == POTR_TYPE_TCP_BIDIR) ? POTR_TYPE_TCP_BIDIR : POTR_TYPE_UNICAST_BIDIR;
+
     if (param.type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
         cplat_strcpy(receiver_service.src_addr[0], sizeof(receiver_service.src_addr[0]), "127.0.0.1");
         sender_service.max_peers = 2;
     }
+
     if (param.type == POTR_TYPE_UNICAST_BIDIR)
     {
         cplat_strcpy(sender_service.src_addr[0], sizeof(sender_service.src_addr[0]), "127.0.0.1");
         sender_service.src_port = ports[0];
         receiver_service = sender_service;
     }
+
     // [状態] - 送信側の局に、毎秒 80 ビット、集中許容量 1,000 バイトの上限を設定する。400 バイトのメッセージ 1 件の分がたまるまでに、50 秒かかる。
     sender_service.send_rate_limit = 80U;
     sender_service.send_burst_size = 1000U;
+
     // [状態確認] - 送信側の局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          sender_callback, &sender, nullptr));
+
     // [状態確認] - 受信側の局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, nullptr));
+
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_sender_connected > 0 && s_receiver_connected > 0; }));
     const potr_peer_id peer = (param.type == POTR_TYPE_UNICAST_BIDIR_N1) ? s_peer : POTR_PEER_NA;
@@ -169,8 +178,10 @@ TEST_P(porterSendRateLimitDisconnectTest, peer_disconnect_ends_wait)
     // Assert
     EXPECT_TRUE(started);          // [確認_正常系] - started が true であること。
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
+
     // [確認_異常系] - waited_ret が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, waited_ret);
+
     // [確認_異常系] - 待っている送信が、受信側を閉じてから 10 秒以内に戻ること。
     EXPECT_GT(10, std::chrono::duration_cast<std::chrono::seconds>(finished - closing).count());
 

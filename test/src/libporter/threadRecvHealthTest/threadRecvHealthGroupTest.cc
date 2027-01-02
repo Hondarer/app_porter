@@ -87,10 +87,12 @@ class threadRecvHealthGroupTest : public Test
                     *out = now;
                     return CPLAT_OK;
                 }); // [状態] - cplat_monotonic_time_now() から、テストが進める時刻を返すように既定動作を設定する。
+
         // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
-        ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
-            .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から何もせずに戻るように既定動作を設定する。
+
+        // [状態] - cplat_local_lock_unlock() から何もせずに戻るように既定動作を設定する。
+        ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     }
     // [サブ手順終了]
 
@@ -108,8 +110,8 @@ TEST_F(threadRecvHealthGroupTest, range_peer_not_connected_is_released_on_timeou
     // Arrange
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
-        .Times(0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。
+    // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
 
     // Act
     now = monotonicMs(kOriginMs + kTimeoutMs - 1);
@@ -122,6 +124,7 @@ TEST_F(threadRecvHealthGroupTest, range_peer_not_connected_is_released_on_timeou
     EXPECT_CALL(mock_porter, potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_EXPIRED, 3U, 42U,
                                                                          &peer.peer_session_ts, _, _))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_peer_free() がピア ID 9 のピアを指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer)).Times(1);
 
@@ -142,8 +145,8 @@ TEST_F(threadRecvHealthGroupTest, n1_peer_not_connected_is_kept_as_before)
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1; // [状態] - 通信種別を unicast_bidir_n1 にする。
 
     // Pre-Assert
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
-        .Times(0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。
+    // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
 
     // Act
     now = monotonicMs(kOriginMs + kTimeoutMs * 2);
@@ -165,12 +168,15 @@ TEST_F(threadRecvHealthGroupTest, pending_fin_is_fired_on_timeout)
 
     // Pre-Assert
     InSequence sequence;
+
     // [Pre-Assert確認_正常系] - FIN の発火より前に、potr_internal_recv_release_held() が 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_recv_release_held(&ctx, &peer)).Times(1);
-    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 55U))
-        .Times(1); // [Pre-Assert確認_正常系] - thread_recv_fin_fire() が目標通番 55 を指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_group_record_released_session(_, _, _, _, _, _, _))
-        .Times(0); // [Pre-Assert確認_正常系] - potr_internal_group_record_released_session() が呼び出されないこと。
+
+    // [Pre-Assert確認_正常系] - thread_recv_fin_fire() が目標通番 55 を指定して 1 回呼び出されること。
+    EXPECT_CALL(mock_porter, thread_recv_fin_fire(_, 55U)).Times(1);
+
+    // [Pre-Assert確認_正常系] - potr_internal_group_record_released_session() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_group_record_released_session(_, _, _, _, _, _, _)).Times(0);
 
     // Act
     now = monotonicMs(kOriginMs + kTimeoutMs);
@@ -197,18 +203,23 @@ TEST_P(threadRecvHealthGroupAuthTest, held_data_is_released_before_disconnect)
     cplat_atomic_store_i32(&peer.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE); // [状態] - ピアを接続中にする。
     peer.dest_addr[0].address = 1U;
     potr_internal_optional_monotonic_time_set(&peer.path_last_recv_at[0], monotonicMs(kOriginMs));
+
     // [状態] - 経路 0 の最後の受信も、監視の起点と同じ時刻とする。
     // [状態] - thread_recv_set_path_ping_state() から、状態が変わったことを表す 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_set_path_ping_state(_, _)).WillByDefault(Return(1));
 
     // Pre-Assert
     InSequence sequence;
+
     // [Pre-Assert確認_正常系] - 最初に、待たせていた DATA を 1 回だけ渡し終えること。
     EXPECT_CALL(mock_porter, potr_internal_recv_release_held(&ctx, &peer)).Times(1);
+
     // [Pre-Assert確認_正常系] - 次に、経路の期限切れを 1 回だけ反映すること。
     EXPECT_CALL(mock_porter, thread_recv_sync_path_state(_)).Times(1);
+
     // [Pre-Assert確認_正常系] - 次に、全経路の切断を 1 回だけ通知すること。
     EXPECT_CALL(mock_porter, thread_recv_disconnect_peer_all_paths(&ctx, &peer)).Times(1);
+
     // [Pre-Assert確認_正常系] - 最後に、受信の状態を 1 回だけ解放すること。
     EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(&peer)).Times(1);
 
@@ -235,12 +246,15 @@ TEST_P(threadRecvHealthGroupAuthTest, fixed_peer_timeout_keeps_keys_and_unsent_d
     // [Pre-Assert確認_正常系] - potr_internal_group_mark_fixed_released() がピアと期限切れの種別を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_group_mark_fixed_released(&ctx, &peer, POTR_INTERNAL_RELEASED_EXPIRED, _))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_peer_release_recv_state() がピアを指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_peer_release_recv_state(&peer)).Times(1);
-    EXPECT_CALL(mock_porter, potr_internal_certificate_state_dispose(_))
-        .Times(0); // [Pre-Assert確認_正常系] - potr_internal_certificate_state_dispose() が呼び出されないこと。
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _))
-        .Times(0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。
+
+    // [Pre-Assert確認_正常系] - potr_internal_certificate_state_dispose() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_certificate_state_dispose(_)).Times(0);
+
+    // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
 
     // Act
     now = monotonicMs(kOriginMs + kTimeoutMs);
@@ -266,6 +280,7 @@ TEST_F(threadRecvHealthGroupTest, released_state_is_not_forgotten_by_time)
     record.kind = POTR_INTERNAL_RELEASED_CLOSED;
     record.expire_at = monotonicMs(kOriginMs + kTimeoutMs);
     ctx.group_released = &record; // [状態] - 6 秒に監視の期限が過ぎる、範囲の端局の FIN の記録を用意する。
+
     // [状態] - ピアを、期限切れで切断し、6 秒に監視の期限が過ぎる固定の相手にする。
     peer.is_fixed = 1;
     peer.released_kind = POTR_INTERNAL_RELEASED_EXPIRED;

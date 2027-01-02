@@ -238,6 +238,7 @@ TEST_P(threadRecvWindowReorderTest, nack_carries_highest_accepted_counter)
     receiveData(kFirstSeq + kWindowSize); // [手順] - 20 ミリ秒後に、暗号化ありで、同じ DATA を受ける。
     ctx.accepted_counter.session_id = 1U;
     advanceMs(20);
+
     // [手順] - 20 ミリ秒後に、記録を別のセッションのものにして、同じ DATA を受ける。
     receiveData(kFirstSeq + kWindowSize);
 
@@ -271,6 +272,7 @@ TEST_P(threadRecvWindowReorderTest, separate_gaps_are_requested_together)
     // [確認_正常系 回数=PARAM] - 最初の要求が 1 回で、求めた通番が 100 だけであること。
     EXPECT_EQ((std::vector<std::vector<uint32_t>>{{kFirstSeq}}), first);
     EXPECT_EQ(1U, within_interval); // [確認_正常系 回数=PARAM] - 求めた直後に、重ねて求めないこと。
+
     // [確認_正常系 回数=PARAM] - 要求が合わせて 2 回であること。
     ASSERT_EQ(2U, requests.size());
 
@@ -342,8 +344,10 @@ TEST_P(threadRecvWindowReorderTest, request_times_stay_within_ranges)
     // [確認_正常系 回数=PARAM] - 待つ時間が、multicast と broadcast だけで、回によって違うこと。
     EXPECT_EQ(first_limit_ns != 0, *first_range.first != *first_range.second);
     EXPECT_LE(10000000, *next_range.first); // [確認_正常系 回数=PARAM] - 求め直すまでの時間が 10 ミリ秒以上であること。
+
     // [確認_正常系 回数=PARAM] - 求め直すまでの時間が 20 ミリ秒以下であること。
     EXPECT_GE(20000000, *next_range.second);
+
     // [確認_正常系 回数=PARAM] - 求め直すまでの時間が、回によって違うこと。
     EXPECT_NE(*next_range.first, *next_range.second);
     EXPECT_EQ(0, early_requests); // [確認_正常系 回数=PARAM] - 期限の前に求めないこと。
@@ -378,6 +382,7 @@ TEST_P(threadRecvWindowReorderTest, filled_gap_is_not_requested_again)
 
     // [確認_正常系 回数=PARAM] - 新しい欠番に気付いた時点では求めないこと。
     EXPECT_EQ(immediate, after_new_gap);
+
     // [確認_正常系 回数=PARAM] - 時刻が過ぎた後に、1 回だけ求めること。
     ASSERT_EQ(immediate + 1U, requests.size());
 
@@ -392,6 +397,7 @@ TEST_P(threadRecvWindowReorderTest, request_covers_sequence_wraparound)
     // Arrange
     // [サブ手順参照 名前=threadRecvWindowReorderTest.SetUp 回数=PARAM]
     restartWithoutReorderWait(cplat_monotonic_time{1000, 0});
+
     // [状態] - 次に受け取る通番を UINT32_MAX - 1 とする。
     potr_internal_window_recv_reset(slot.recv_window, UINT32_MAX - 1U);
 

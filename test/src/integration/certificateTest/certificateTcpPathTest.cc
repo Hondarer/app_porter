@@ -42,6 +42,7 @@ static bool return_until_delivered(potr_context *handle)
         (void)potr_service_send(handle, POTR_PEER_NA, "cert", 4U, 0, nullptr);
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
+
     return delivered_to_sender.load() != 0U;
 }
 
@@ -49,6 +50,7 @@ static bool return_until_delivered(potr_context *handle)
 static void set_two_paths(potr_service_def &definition, std::string (*address)(int))
 {
     definition.src_port = 0U;
+
     for (int i = 0; i < 2; ++i)
     {
         cplat_strcpy(definition.src_addr[i], sizeof(definition.src_addr[i]), "127.0.0.1");
@@ -66,9 +68,11 @@ TEST_P(certificateTcpPathTest, second_path_alone_delivers_data)
     auto global = global_configuration();
     global.close_timeout = porter_test_time_setting_ms(10000U);
     std::vector<uint16_t> ports;
+
     // [状態] - 中継役と受信側の待ち受けに使うポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(testing::allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -80,16 +84,20 @@ TEST_P(certificateTcpPathTest, second_path_alone_delivers_data)
     service_handle receiving;
     service_handle sending;
     potr_recv_fn sender_callback = nullptr;
+
     if (type == POTR_TYPE_TCP_BIDIR)
     {
         sender_callback = receive_at_sender;
     }
+
     delivered.store(0U);
     delivered_to_sender.store(0U);
+
     // [状態] - 受信側のサービスを 2 経路で開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                          0U, receive_data, &receiving.value, nullptr));
+
     // [状態] - 送信側のサービスを 2 経路で開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
@@ -106,14 +114,17 @@ TEST_P(certificateTcpPathTest, second_path_alone_delivers_data)
     {
         returned = return_until_delivered(receiving.value); // [手順] - tcp_bidir の場合は、受信側からも DATA を送る。
     }
+
     const int sender_close_ret = potr_service_close(sending.value); // [手順] - 送信側のサービスを閉じる。
     sending.value = nullptr;
 
     // Assert
     // [確認_正常系 回数=PARAM] - 送信側から送った DATA が、受信側のコールバックに届いていること。
     EXPECT_TRUE(forwarded);
+
     // [確認_正常系 回数=PARAM] - tcp_bidir で受信側から送った DATA が、送信側のコールバックに届いていること。
     EXPECT_TRUE(returned);
+
     // [確認_正常系 回数=PARAM] - 送信側の potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, sender_close_ret);
 }

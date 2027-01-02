@@ -11,10 +11,12 @@ MOCK_WEAK_IMPL(int, potr_internal_certificate_connect, potr_context *ctx, cplat_
                const uint8_t *first_wire)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret =
             mock_call->potr_internal_certificate_connect(ctx, socket, watch, cancel, path_idx, first, first_wire);
     }
+
     return mock_ret;
 }

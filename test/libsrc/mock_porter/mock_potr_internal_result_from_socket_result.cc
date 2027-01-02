@@ -8,9 +8,11 @@
 MOCK_WEAK_IMPL(int, potr_internal_result_from_socket_result, int cplat_result, const cplat_error *detail)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_result_from_socket_result(cplat_result, detail);
     }
+
     return mock_ret;
 }

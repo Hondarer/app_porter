@@ -47,6 +47,7 @@ std::set<int64_t> serviceIds(EventLog &log)
     {
         ids.insert(event.service_id);
     }
+
     return ids;
 }
 
@@ -85,6 +86,7 @@ TEST_F(unicastRawGroupDeliveryTest, unspecified_and_unassigned_destinations_are_
     const potr_global_config g = makeGlobal();
     const potr_service_def s = makeBaseGroupService(allocPort(), members, 2U);
     potr_context *ha = nullptr;
+
     // [状態] - メンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
@@ -95,6 +97,7 @@ TEST_F(unicastRawGroupDeliveryTest, unspecified_and_unassigned_destinations_are_
     // Act
     // [手順] - POTR_PEER_NA を指定して potr_service_send() を呼び出す。
     const int na_ret = potr_service_send(ha, POTR_PEER_NA, "x", 1U, POTR_SEND_BLOCKING, nullptr);
+
     // [手順] - 割り当てていない 999 を指定して potr_service_send() を呼び出す。
     const int unassigned_ret = potr_service_send(ha, 999U, "x", 1U, POTR_SEND_BLOCKING, nullptr);
     const size_t data_count = sent.from(1U, POTR_FLAG_DATA).size();
@@ -103,6 +106,7 @@ TEST_F(unicastRawGroupDeliveryTest, unspecified_and_unassigned_destinations_are_
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, na_ret);  // [確認_異常系] - na_ret が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_NOT_FOUND, unassigned_ret); // [確認_異常系] - unassigned_ret が POTR_ERR_NOT_FOUND であること。
     EXPECT_EQ(0U, data_count);                     // [確認_異常系] - data_count が 0 であること。
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
@@ -249,19 +253,23 @@ TEST_F(unicastRawGroupDeliveryTest, colocated_services_do_not_receive_each_other
     EventLog other_log;
     s_other_log = &other_log;
     potr_context *handles[5] = {};
+
     for (size_t i = 0U; i < 4U; i++)
     {
         const potr_service_def &service = (i < 2U) ? first : second;
+
         // [状態] - 2 つの GROUP のメンバー 1 と 2 を、同じポートで、それぞれ別のアドレスに開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&g, &service, POTR_ROLE_MEMBER, static_cast<uint32_t>(i % 2U + 1U),
                                              nullptr, 0U, nullptr, 0U, kCallbacks[i], &handles[i], nullptr));
     }
+
     // [状態] - 同じポートを別のアドレスで使う、unicast_raw の受信役を開く。
     // [状態確認] - 受信役の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&g, &oneway, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, onOtherEvent,
                                          &handles[4], nullptr));
     RawUdpSender raw;
+
     // [状態] - 2 つ目の GROUP のメンバー 3 で、unicast_raw の送信元でもある 127.0.16.1 の送信側 raw を用意する。
     // [状態確認] - raw.open() の戻り値が true であること。
     ASSERT_TRUE(raw.open("127.0.16.1", port));
@@ -278,10 +286,12 @@ TEST_F(unicastRawGroupDeliveryTest, colocated_services_do_not_receive_each_other
     for (size_t i = 0U; i < 4U; i++)
     {
         const std::string text = "from" + std::to_string(i);
+
         // [手順] - 2 つの GROUP の 4 局から、それぞれ全員へ potr_service_send() を呼び出す。
         send_rets.push_back(
             potr_service_send(handles[i], POTR_PEER_ALL, text.data(), text.size(), POTR_SEND_BLOCKING, nullptr));
     }
+
     // [手順] - 2 つ目の GROUP の局と unicast_raw の受信役へ、1 つ目の GROUP のサービス ID の DATA、続けて正しいサービス ID の DATA を送信する。
     raw.sendTo("127.0.13.1", port, wrong.data(), wrong.size());
     raw.sendTo("127.0.13.1", port, to_second.data(), to_second.size());
@@ -297,24 +307,33 @@ TEST_F(unicastRawGroupDeliveryTest, colocated_services_do_not_receive_each_other
     // [確認_正常系] - send_rets の 4 件が、すべて POTR_OK であること。
     EXPECT_EQ(std::vector<int>(4U, POTR_OK), send_rets);
     EXPECT_TRUE(arrived); // [確認_正常系] - arrived が true であること。(正しい宛先のデータがすべて届いたことの確認)
+
     // [確認_正常系] - 1 つ目の GROUP のメンバー 1 に通知されたデータが、"from1" だけであること。
     EXPECT_EQ(std::vector<std::string>({"from1"}), logs[0].dataPayloads());
+
     // [確認_正常系] - 1 つ目の GROUP のメンバー 2 に通知されたデータが、"from0" だけであること。
     EXPECT_EQ(std::vector<std::string>({"from0"}), logs[1].dataPayloads());
+
     // [確認_正常系] - 2 つ目の GROUP のメンバー 1 に通知されたデータが、"from3" と "to_second" だけであること。
     EXPECT_EQ(std::vector<std::string>({"from3", "to_second"}), second_first);
+
     // [確認_正常系] - 2 つ目の GROUP のメンバー 2 に通知されたデータが、"from2" だけであること。
     EXPECT_EQ(std::vector<std::string>({"from2"}), logs[3].dataPayloads());
+
     // [確認_正常系] - unicast_raw の受信役に通知されたデータが、"to_oneway" だけであること。
     EXPECT_EQ(std::vector<std::string>({"to_oneway"}), other_log.dataPayloads());
+
     for (size_t i = 0U; i < 4U; i++)
     {
         const int64_t own_id = (i < 2U) ? kServiceId : kSecondGroupId;
+
         // [確認_正常系 回数=4] - 各局に通知されたサービス ID が、自身のサービス ID だけであること。
         EXPECT_EQ(std::set<int64_t>({own_id}), serviceIds(logs[i]));
     }
+
     // [確認_正常系] - unicast_raw の受信役に通知されたサービス ID が、自身のサービス ID だけであること。
     EXPECT_EQ(std::set<int64_t>({kOnewayId}), serviceIds(other_log));
+
     for (potr_context *handle : handles)
     {
         // [確認_正常系 回数=5] - handle を指定した potr_service_close() の戻り値が POTR_OK であること。
@@ -340,6 +359,7 @@ TEST_F(unicastRawGroupDeliveryTest, range_station_is_included_while_recognized)
     members[1].addr[0] = "127.0.12.1";
     members[2].member_id = 3U;
     members[2].addr[0] = "127.0.13.0/24";
+
     // [状態] - 固定局 1、起動しない固定局 2、範囲のメンバー 3 のサービス定義を用意する。
     const potr_service_def s = makeBaseGroupService(port, members, 3U);
     potr_context *ha = nullptr;
@@ -349,10 +369,12 @@ TEST_F(unicastRawGroupDeliveryTest, range_station_is_included_while_recognized)
     potr_send_result items[3][3] = {};
     potr_send_results results[3] = {{items[0], 3U, 0U}, {items[1], 3U, 0U}, {items[2], 3U, 0U}};
     int rets[3] = {};
+
     // [状態] - メンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+
     // [状態確認] - member_id 2 を指定した potr_peer_find_by_member() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_peer_find_by_member(ha, 2U, &b_id));
 
@@ -361,21 +383,28 @@ TEST_F(unicastRawGroupDeliveryTest, range_station_is_included_while_recognized)
     // Act
     // [手順] - 範囲の端局が名乗り出る前に、全員へ "before" を指定して potr_service_send() を呼び出す。
     rets[0] = potr_service_send(ha, POTR_PEER_ALL, "before", 6U, POTR_SEND_BLOCKING, &results[0]);
+
     // [手順] - 範囲のメンバー 3 のサービスを開き、PING で名乗り出て接続が通知されるまで待機する。
     // [状態確認] - メンバー 3 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, nullptr, 0U, nullptr, 0U, kCallbacks[1], &hr, nullptr));
+
     // [状態確認] - POTR_EVENT_CONNECTED を待つ logs[0].waitForEvent() の戻り値が true であること。
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_CONNECTED, 1U, 10000));
+
     // [状態確認] - logs[0].findFirstPeer() の戻り値が true であること。
     ASSERT_TRUE(logs[0].findFirstPeer(POTR_EVENT_CONNECTED, r_id));
+
     // [手順] - 名乗り出た後に、全員へ "during" を指定して potr_service_send() を呼び出す。
     rets[1] = potr_service_send(ha, POTR_PEER_ALL, "during", 6U, POTR_SEND_BLOCKING, &results[1]);
     const bool arrived = logs[1].waitForData("during");
+
     // [手順] - 範囲の端局を閉じ、切断が通知されるまで待機する。
     const int close_ret = potr_service_close(hr);
+
     // [状態確認] - r_id の POTR_EVENT_DISCONNECTED を待つ logs[0].waitForEvent() の戻り値が true であること。
     ASSERT_TRUE(logs[0].waitForEvent(POTR_EVENT_DISCONNECTED, 1U, 10000, r_id, true));
+
     // [手順] - 切断の後に、全員へ "after" を指定して potr_service_send() を呼び出す。
     rets[2] = potr_service_send(ha, POTR_PEER_ALL, "after", 5U, POTR_SEND_BLOCKING, &results[2]);
 
@@ -385,17 +414,21 @@ TEST_F(unicastRawGroupDeliveryTest, range_station_is_included_while_recognized)
         // [確認_正常系 回数=3] - 全員送信の potr_service_send() の戻り値が POTR_OK であること。
         EXPECT_EQ(POTR_OK, ret);
     }
+
     EXPECT_EQ(1U, results[0].total);      // [確認_正常系] - results[0].total が 1 であること。
     EXPECT_EQ(b_id, items[0][0].peer_id); // [確認_正常系] - items[0][0].peer_id が b_id と一致すること。
     EXPECT_EQ(2U, results[1].total);      // [確認_正常系] - results[1].total が 2 であること。
+
     // [確認_正常系] - items[1] の 2 件の peer_id が、b_id と r_id であること。
     EXPECT_EQ(std::set<potr_peer_id>({b_id, r_id}), std::set<potr_peer_id>({items[1][0].peer_id, items[1][1].peer_id}));
     EXPECT_TRUE(arrived);                 // [確認_正常系] - arrived が true であること。
     EXPECT_EQ(1U, results[2].total);      // [確認_正常系] - results[2].total が 1 であること。
     EXPECT_EQ(b_id, items[2][0].peer_id); // [確認_正常系] - items[2][0].peer_id が b_id と一致すること。
+
     // [確認_正常系] - 範囲の端局に通知されたデータが、"during" だけであること。
     EXPECT_EQ(std::vector<std::string>({"during"}), logs[1].dataPayloads());
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
@@ -419,10 +452,12 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
     members[1].member_id = 2U;
     members[1].addr[0] = (param.is_range != 0) ? "127.0.0.128/25" : "127.0.0.129";
     potr_service_def s = makeBaseGroupService(port, members, 2U);
+
     if (param.uses_encryption != 0)
     {
         applyPsk(s);
     }
+
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
     std::mutex gate_mutex;
@@ -432,6 +467,7 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
     bool is_armed = false;
     bool has_arrived = false;
     bool is_open = false;
+
     // [状態] - is_armed が true の間、送信スレッドがピアの表のロックを取る直前で待つように、cplat_local_lock_lock() の既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
         .WillByDefault(
@@ -450,13 +486,16 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
                 return delegate_real_cplat_local_lock_lock(lock, timeout);
             });
     potr_context *ha = nullptr;
+
     // [状態] - param の認証の方式でメンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
     RawUdpSender b;
+
     // [状態確認] - メンバー 2 の送信側の b.open() の戻り値が true であること。
     ASSERT_TRUE(b.open("127.0.0.129", port));
+
     // [状態] - メンバー 2 の DATA を、開始時刻を指定したセッションの最初のパケットとして送信するラムダ sendFirst() を用意する。
     const auto sendFirst = [&](int64_t tv_sec, uint32_t session_id, const std::string &text)
     {
@@ -469,13 +508,17 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
     };
     potr_peer_id b_id = POTR_PEER_NA;
     sendFirst(1000, 41U, "old"); // [状態] - メンバー 2 のセッション 41 で接続した状態にする。
+
     // [状態確認] - "old" を待つ logs[0].waitForData() の戻り値が true であること。
     ASSERT_TRUE(logs[0].waitForData("old"));
+
     // [状態確認] - logs[0].findFirstPeer() の戻り値が true であること。
     ASSERT_TRUE(logs[0].findFirstPeer(POTR_EVENT_CONNECTED, b_id));
+
     // [状態確認] - 送信スレッドを知るための potr_service_send() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_send(ha, b_id, "sent", 4U, POTR_SEND_BLOCKING, nullptr));
     ASSERT_EQ(1U, sent.from(1U, POTR_FLAG_DATA).size()); // [状態確認] - 送出した DATA が 1 個であること。
+
     {
         ContextAccess access(ha);
         ASSERT_NE(nullptr, access.ctx); // [状態確認] - access.ctx が nullptr 以外であること。
@@ -484,6 +527,7 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
         send_thread = sent.from(1U, POTR_FLAG_DATA).front().thread;
         is_armed = true;
     }
+
     int unsent_ret = POTR_OK;
 
     // Pre-Assert
@@ -492,11 +536,13 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
     // [手順] - 別スレッドで、メンバー 2 を指定して "unsent" の potr_service_send() を呼び出す。
     std::thread sender([&] { unsent_ret = potr_service_send(ha, b_id, "unsent", 6U, POTR_SEND_BLOCKING, nullptr); });
     bool is_waiting = false;
+
     {
         // [手順] - 送信スレッドが、キューから取り出した "unsent" を送り出す直前に達するまで待機する。
         std::unique_lock<std::mutex> guard(gate_mutex);
         is_waiting = gate_changed.wait_for(guard, std::chrono::seconds(10), [&] { return has_arrived; });
     }
+
     // [手順] - "unsent" が、再起動の前の送信として送信キューに登録されるまで待機する。
     const bool is_queued = waitUntil(
         [&]
@@ -506,12 +552,15 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
         });
     sendFirst(1001, 42U, "new"); // [手順] - メンバー 2 の新しいセッション 42 の DATA を送信し、通知されるまで待機する。
     const bool arrived = logs[0].waitForData("new", 10000);
+
     {
         std::lock_guard<std::mutex> guard(gate_mutex);
         is_open = true;
         gate_changed.notify_all(); // [手順] - 送信スレッドを進める。
     }
+
     sender.join();
+
     // [手順] - メンバー 2 を指定して "after" の potr_service_send() を呼び出す。
     const int after_ret = potr_service_send(ha, b_id, "after", 5U, POTR_SEND_BLOCKING, nullptr);
     const size_t data_count = sent.from(1U, POTR_FLAG_DATA).size();
@@ -521,13 +570,17 @@ TEST_P(unicastRawGroupDeliveryUnsentTest, new_session_discards_data_waiting_to_b
     EXPECT_TRUE(is_waiting);
     EXPECT_TRUE(is_queued); // [確認_正常系 回数=PARAM] - is_queued が true であること。
     EXPECT_TRUE(arrived);   // [確認_正常系 回数=PARAM] - arrived が true であること。
+
     // [確認_正常系 回数=PARAM] - 通知の列が、切断と接続の後に新しいセッションのデータを渡した形であること。
     EXPECT_EQ("C old D C new", logs[0].sequence(b_id, true));
+
     // [確認_異常系 回数=PARAM] - unsent_ret が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, unsent_ret);
     EXPECT_EQ(POTR_OK, after_ret); // [確認_正常系 回数=PARAM] - after_ret が POTR_OK であること。
+
     // [確認_正常系 回数=PARAM] - data_count が "sent" と "after" の 2 であること。("unsent" を送出しなかったことの確認)
     EXPECT_EQ(2U, data_count);
+
     // [確認_正常系 回数=PARAM] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
@@ -553,6 +606,7 @@ TEST_F(unicastRawGroupDeliveryTest, receive_state_is_allocated_on_first_receptio
     members[1].addr[0] = "127.0.0.2";
     const potr_service_def s = makeBaseGroupService(port, members, 2U);
     potr_context *ha = nullptr;
+
     // [状態] - メンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
@@ -586,6 +640,7 @@ TEST_F(unicastRawGroupDeliveryTest, receive_state_is_allocated_on_first_receptio
     EXPECT_TRUE(finished);                     // [確認_正常系] - finished が true であること。
     EXPECT_TRUE(released);                     // [確認_正常系] - released が true であること。
     EXPECT_EQ(before.peer_id, after.peer_id);  // [確認_正常系] - after.peer_id が before.peer_id と一致すること。
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
@@ -608,6 +663,7 @@ TEST_F(unicastRawGroupDeliveryTest, stations_of_same_range_never_share_nonce)
     SendRecorder sent;
     sent.install(mock_cplat); // [状態] - 局の送出を記録するようにする。
     potr_context *ha = nullptr;
+
     // [状態] - 事前共有鍵で暗号化するメンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
@@ -615,21 +671,26 @@ TEST_F(unicastRawGroupDeliveryTest, stations_of_same_range_never_share_nonce)
     RawUdpSender stations[2];
     const char *const addresses[2] = {"127.0.0.129", "127.0.0.130"};
     potr_peer_id ids[2] = {};
+
     for (size_t i = 0U; i < 2U; i++)
     {
         const std::vector<uint8_t> elem = buildPlainDataPayload("hello" + std::to_string(i));
         const std::vector<uint8_t> hello =
             buildPskPacket(s.encrypt_key, kServiceId, 1000, 0, static_cast<uint32_t>(41U + i), 0U, 0U, POTR_FLAG_DATA,
                            3U, 1U, 0U, 1U, elem.data(), elem.size());
+
         // [状態] - 範囲のメンバー 3 の 2 端局から DATA を送り、それぞれの peer_id を取得する。
         // [状態確認] - stations[i].open() の戻り値が true であること。
         ASSERT_TRUE(stations[i].open(addresses[i], port));
         stations[i].sendTo("127.0.0.1", port, hello.data(), hello.size());
+
         // [状態確認] - 端局の DATA を待つ logs[0].waitForData() の戻り値が true であること。
         ASSERT_TRUE(logs[0].waitForData("hello" + std::to_string(i)));
+
         // [状態確認] - potr_peer_find_by_address() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_peer_find_by_address(ha, addresses[i], &ids[i]));
     }
+
     std::vector<int> send_rets;
 
     // Pre-Assert
@@ -640,13 +701,16 @@ TEST_F(unicastRawGroupDeliveryTest, stations_of_same_range_never_share_nonce)
         // [手順] - 2 端局へ交互に 10 回、個別に potr_service_send() を呼び出す。
         send_rets.push_back(potr_service_send(ha, ids[i % 2], "single", 6U, POTR_SEND_BLOCKING, nullptr));
     }
+
     // [手順] - 全員へ potr_service_send() を呼び出す。
     send_rets.push_back(potr_service_send(ha, POTR_PEER_ALL, "all", 3U, POTR_SEND_BLOCKING, nullptr));
+
     // [手順] - 送出したすべてのパケットの送出番号を集め、メンバー ID 3 宛ての鍵で開封する。
     const std::vector<SentPacket> packets = sent.from(1U);
     std::set<std::tuple<uint32_t, uint64_t, uint64_t>> numbers;
     std::set<uint32_t> destinations;
     std::set<uint32_t> opened_destinations;
+
     for (const SentPacket &packet : packets)
     {
         const std::pair<uint64_t, uint64_t> counter = packet.counter();
@@ -657,12 +721,14 @@ TEST_F(unicastRawGroupDeliveryTest, stations_of_same_range_never_share_nonce)
 
         numbers.insert(std::make_tuple(packet.sessionId(), counter.first, counter.second));
         destinations.insert(packet.destination);
+
         // 宛先のメンバー ID 3 だけから導出した同じ鍵で、どちらの端局宛ても開けることを確かめる。
         derivePskKey(s.encrypt_key, kServiceId, static_cast<int64_t>(readBe(packet.wire.data() + 8, 8U)),
                      static_cast<int64_t>(readBe(packet.wire.data() + 88, 8U)), packet.sessionId(), 1U, 3U,
                      counter.first, counter.second, key);
         writeBe32(nonce, packet.sessionId());
         writeBe64(nonce + 4, counter.second);
+
         if (cplat_crypto_decrypt(plain.data(), &plain_size, packet.wire.data() + POTR_PACKET_HEADER_WIRE_SIZE,
                                  packet.wire.size() - POTR_PACKET_HEADER_WIRE_SIZE, key, nonce, packet.wire.data(),
                                  POTR_PACKET_HEADER_WIRE_SIZE) == CPLAT_OK)
@@ -675,11 +741,14 @@ TEST_F(unicastRawGroupDeliveryTest, stations_of_same_range_never_share_nonce)
     // [確認_正常系] - send_rets の 11 件が、すべて POTR_OK であること。
     EXPECT_EQ(std::vector<int>(11U, POTR_OK), send_rets);
     EXPECT_LE(12U, packets.size()); // [確認_正常系] - packets.size() の戻り値が 12 以上であること。
+
     // [確認_正常系] - numbers.size() の戻り値が packets.size() の戻り値と一致すること。(セッションと送出番号の組が重複しないことの確認)
     EXPECT_EQ(packets.size(), numbers.size());
     EXPECT_EQ(2U, destinations.size()); // [確認_正常系] - destinations.size() の戻り値が 2 であること。
+
     // [確認_正常系] - opened_destinations が destinations と一致すること。(2 端局の鍵が同じであることの確認)
     EXPECT_EQ(destinations, opened_destinations);
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
@@ -699,6 +768,7 @@ TEST_F(unicastRawGroupDeliveryTest, reception_started_inside_message_skips_only_
     members[1].addr[0] = "127.0.0.2";
     const potr_service_def s = makeBaseGroupService(port, members, 2U);
     potr_context *ha = nullptr;
+
     // [状態] - メンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
@@ -721,12 +791,15 @@ TEST_F(unicastRawGroupDeliveryTest, reception_started_inside_message_skips_only_
             buildPlainPacket(2U, 1000, 41U, 12U + i, 0U, POTR_FLAG_DATA, 1U + i, elements[i].second, elements[i].first);
         b.sendTo("127.0.0.1", port, packet.data(), packet.size());
     }
+
     const bool arrived = logs[0].waitForData("YZ");
 
     // Assert
     EXPECT_TRUE(arrived); // [確認_正常系] - arrived が true であること。
+
     // [確認_正常系] - 通知の列が、接続の後に "X" と "YZ" だけを渡した形であること。
     EXPECT_EQ("C X YZ", logs[0].sequence());
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
@@ -738,6 +811,7 @@ TEST_F(unicastRawGroupDeliveryTest, opens_one_socket_per_path)
 {
     // Arrange
     std::atomic<int64_t> opened{0};
+
     // [状態] - cplat_socket_open() から、呼び出しの回数を数えて実関数へ委譲するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
         .WillByDefault(
@@ -761,13 +835,16 @@ TEST_F(unicastRawGroupDeliveryTest, opens_one_socket_per_path)
         potr_context *ha = nullptr;
         members[0].member_id = 1U;
         members[1].member_id = 2U;
+
         for (size_t i = 0U; i < path_count; i++)
         {
             members[0].addr[i] = own[i];
             members[1].addr[i] = remote[i];
         }
+
         const potr_service_def s = makeBaseGroupService(port, members, 2U);
         opened.store(0);
+
         // [手順] - 経路の数を 1、2、4 に変えて、メンバー 1 を指定した potr_service_open() を呼び出す。
         const int open_ret =
             potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr);
@@ -796,17 +873,21 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
     const char *const addresses[kFixedCount] = {"127.0.11.1", "127.0.12.1", "127.0.13.1"};
     const potr_global_config g = makeGlobal(200, 20000, 1000);
     potr_member_def members[kFixedCount + 1U] = {};
+
     for (size_t i = 0U; i < kFixedCount; i++)
     {
         members[i].member_id = static_cast<uint32_t>(i + 1U);
         members[i].addr[0] = addresses[i];
     }
+
     members[kFixedCount].member_id = 4U;
     members[kFixedCount].addr[0] = "127.0.14.0/24";
+
     // [状態] - 固定のメンバー 1 から 3 と、範囲のメンバー 4 のサービス定義を用意する。
     const potr_service_def s = makeBaseGroupService(allocPort(), members, kFixedCount + 1U);
     potr_context *handles[kFixedCount] = {};
     potr_context *warm = nullptr;
+
     // [状態] - 初回だけ起動する資源を計測の基準に含めるため、サービスを 1 回開いて閉じる。
     // [状態確認] - warm の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
@@ -823,26 +904,33 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
         ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, static_cast<uint32_t>(i + 1U), nullptr, 0U,
                                              nullptr, 0U, kCallbacks[i], &handles[i], nullptr));
     }
+
     std::set<potr_peer_id> fixed_ids[kFixedCount];
     potr_peer_id next_ids[kFixedCount] = {};
+
     for (size_t i = 0U; i < kFixedCount; i++)
     {
         // [状態確認] - 2 件の POTR_EVENT_CONNECTED を待つ waitForEvent() の戻り値が true であること。
         ASSERT_TRUE(logs[i].waitForEvent(POTR_EVENT_CONNECTED, kFixedCount - 1U, 10000));
+
         for (size_t j = 1U; j < kFixedCount; j++)
         {
             potr_peer_id id = POTR_PEER_NA;
+
             // [状態確認] - potr_peer_find_by_member() の戻り値が POTR_OK であること。
             ASSERT_EQ(POTR_OK,
                       potr_peer_find_by_member(handles[i], static_cast<uint32_t>((i + j) % kFixedCount + 1U), &id));
             fixed_ids[i].insert(id);
+
             if (j == 1U)
             {
                 next_ids[i] = id;
             }
         }
     }
+
     std::atomic<int64_t> failures{0};
+
     // [状態] - i の局から全員へ 100 件を送り、10 件ごとに固定の相手への到着を待つ処理 sendToAll() を用意する。
     const auto sendToAll = [&](size_t i)
     {
@@ -853,6 +941,7 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
             potr_send_results results = {items, kFixedCount + 1U, 0U};
             (void)potr_service_send(handles[i], POTR_PEER_ALL, text.data(), text.size(), POTR_SEND_BLOCKING, &results);
             size_t succeeded = 0U;
+
             for (size_t k = 0U; k < results.total && k < kFixedCount + 1U; k++)
             {
                 if (fixed_ids[i].count(items[k].peer_id) != 0U && items[k].result == POTR_OK)
@@ -860,8 +949,10 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
                     succeeded++;
                 }
             }
+
             // 範囲の端局への送信は、離脱と重なると失敗してよいため、固定の相手の結果だけを確かめる。
             failures.fetch_add((succeeded == kFixedCount - 1U) ? 0 : 1);
+
             if ((n + 1) % kBatchSize == 0 && (!logs[(i + 1U) % kFixedCount].waitForData(text, 10000) ||
                                               !logs[(i + 2U) % kFixedCount].waitForData(text, 10000)))
             {
@@ -869,6 +960,7 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
             }
         }
     };
+
     // [状態] - i の局から次の番号の局へ個別に 100 件を送り、10 件ごとに到着を待つ処理 sendToNext() を用意する。
     const auto sendToNext = [&](size_t i)
     {
@@ -888,13 +980,16 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
 
     // Act
     std::vector<std::thread> workers;
+
     for (size_t i = 0U; i < kFixedCount; i++)
     {
         // [手順] - 3 局のそれぞれで、全員送信と個別送信を、別のスレッドで並行して続ける。
         workers.emplace_back(sendToAll, i);
         workers.emplace_back(sendToNext, i);
     }
+
     size_t completed_joins = 0U;
+
     for (size_t n = 0U; n < kJoinCount; n++)
     {
         const std::string text = "join" + std::to_string(n);
@@ -903,17 +998,22 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
                                          nullptr) == POTR_OK;
         is_seen = is_seen && potr_service_send(joiner, POTR_PEER_ALL, text.data(), text.size(), POTR_SEND_BLOCKING,
                                                nullptr) == POTR_OK;
+
         for (EventLog *log : {&logs[0], &logs[1], &logs[2]})
         {
             is_seen = is_seen && log->waitForData(text, 10000);
         }
+
         is_seen = joiner != nullptr && potr_service_close(joiner) == POTR_OK && is_seen;
+
         for (EventLog *log : {&logs[0], &logs[1], &logs[2]})
         {
             is_seen = is_seen && log->waitForEvent(POTR_EVENT_DISCONNECTED, n + 1U, 10000);
         }
+
         completed_joins += is_seen ? 1U : 0U;
     } // [手順] - 送信が続く間に、範囲の端局が、加入、全員送信、離脱を 10 回繰り返す。
+
     for (std::thread &worker : workers)
     {
         worker.join();
@@ -923,9 +1023,11 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
     // [確認_正常系] - failures が 0 であること。(固定の相手への送信がすべて成功し、届いたことの確認)
     EXPECT_EQ(0, failures.load());
     EXPECT_EQ(kJoinCount, completed_joins); // [確認_正常系] - completed_joins が 10 であること。
+
     for (size_t i = 0U; i < kFixedCount; i++)
     {
         std::map<std::string, std::vector<int>> received;
+
         for (const std::string &text : logs[i].dataPayloads())
         {
             const size_t separator = text.find('-');
@@ -934,25 +1036,32 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
                 received[text.substr(0U, separator)].push_back(std::stoi(text.substr(separator + 1U)));
             }
         }
+
         std::vector<int> sequence;
+
         for (int n = 0; n < kMessageCount; n++)
         {
             sequence.push_back(n);
         }
+
         const std::map<std::string, std::vector<int>> expected = {
             {"all" + std::to_string((i + 1U) % kFixedCount), sequence},
             {"all" + std::to_string((i + 2U) % kFixedCount), sequence},
             {"next" + std::to_string((i + 2U) % kFixedCount), sequence}};
+
         // [確認_正常系 回数=3] - 送信元のスレッドごとに、100 件が欠けず、重複せず、順に届いていること。
         EXPECT_EQ(expected, received);
+
         for (const potr_peer_id id : fixed_ids[i])
         {
             // [確認_正常系 回数=3*2] - 固定の相手の POTR_EVENT_DISCONNECTED の件数が 0 であること。
             EXPECT_EQ(0U, logs[i].countEvent(POTR_EVENT_DISCONNECTED, id, true));
         }
+
         // [確認_正常系 回数=3] - 離脱した範囲の端局のピアが残っていないこと。
         EXPECT_EQ(POTR_PEER_NA, readPeerState(handles[i], 4U).peer_id);
     }
+
     for (potr_context *handle : handles)
     {
         // [確認_正常系 回数=3] - handle を指定した potr_service_close() の戻り値が POTR_OK であること。
@@ -961,6 +1070,7 @@ TEST_F(unicastRawGroupDeliveryTest, concurrent_sends_survive_joins_and_leaves)
 #if defined(PLATFORM_LINUX)
     // [確認_正常系] - スレッドの数が、開く前と一致すること。
     EXPECT_EQ(threads_before, countRunningThreads());
+
     // [確認_正常系] - ファイル記述子の数が、開く前と一致すること。
     EXPECT_EQ(fds_before, countDirEntries("/proc/self/fd"));
 #endif /* PLATFORM_LINUX */

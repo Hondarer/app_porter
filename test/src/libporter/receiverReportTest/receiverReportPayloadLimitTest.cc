@@ -31,6 +31,7 @@ class receiverReportPayloadLimitTest : public Test
         ctx.global.max_payload = 1376U;
         ctx.health_timeout.control = POTR_TIME_CONTROL_VALUE;
         ctx.health_timeout.value = cplat_timespan{10, 0}; // [状態] - 監視の期限が 10 秒の multicast の送信者とする。
+
         // [状態] - cplat_monotonic_time_now() から、now_sec 秒を設定して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillByDefault(
@@ -39,8 +40,10 @@ class receiverReportPayloadLimitTest : public Test
                     *out = cplat_monotonic_time{now_sec, 0};
                     return CPLAT_OK;
                 });
+
         // [状態] - 単一スレッドのテストとして、cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
         // [状態] - cplat_local_lock_unlock() は、何もしないように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     }
@@ -74,11 +77,13 @@ class receiverReportPayloadLimitTest : public Test
         packet.session_id = session;
         packet.max_receive_payload = static_cast<uint16_t>(limit);
         packet.tx_counter = counter;
+
         if (flags == POTR_FLAG_REPORT)
         {
             packet.payload = states;
             packet.payload_size = POTR_MAX_PATH;
         }
+
         return potr_internal_receiver_accept(&ctx, &packet, wire);
     }
     // [サブ手順終了]
@@ -151,6 +156,7 @@ TEST_F(receiverReportPayloadLimitTest, counts_receiver_known_only_by_nack)
     accept(1U, 1376U);                // [手順] - 100 秒に、受信者 1 から値 1,376 の受信報告を受ける。
     accept(2U, 600U, POTR_FLAG_NACK); // [手順] - 同じ時刻に、受信者 2 から値 600 の NACK だけを受ける。
     const uint32_t nack_limit = peer_limit();
+
     // [手順] - 109 秒に、両方の受信者から同じパケットを受ける。
     now_sec = 109;
     accept(1U, 1376U);
@@ -186,8 +192,9 @@ TEST_F(receiverReportPayloadLimitTest, keeps_receivers_without_timeout_and_ignor
     accept(1U, 1376U, POTR_FLAG_REPORT, 6U); // [手順] - 長い時間の後に、受信者 1 だけから受信報告を受ける。
     const uint32_t kept_limit = peer_limit();
     accept(2U, 1000U, POTR_FLAG_REPORT, 7U); // [手順] - 受信者 2 から、番号 7 で値 1,000 の受信報告を受ける。
-    const int older_ret = accept(2U, 600U, POTR_FLAG_REPORT,
-                                 6U); // [手順] - 受信者 2 から、追い越された番号 6 で値 600 の受信報告を受ける。
+
+    // [手順] - 受信者 2 から、追い越された番号 6 で値 600 の受信報告を受ける。
+    const int older_ret = accept(2U, 600U, POTR_FLAG_REPORT, 6U);
     const uint32_t newest_limit = peer_limit();
 
     // Assert

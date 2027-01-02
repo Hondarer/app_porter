@@ -167,23 +167,26 @@ TEST(potrTraceConfigApiTest, validatesTraceFileWithServiceIds)
     int rc_null_options = potr_trace_config_validate_file(ok.path(), nullptr, nullptr);
 
     // Assert
-    EXPECT_EQ(POTR_OK,
-              rc_ok); // [確認_正常系] - 誤りのない専用ファイル (コメントと末尾のコンマを含む) で POTR_OK を返すこと。
+    // [確認_正常系] - 誤りのない専用ファイル (コメントと末尾のコンマを含む) で POTR_OK を返すこと。
+    EXPECT_EQ(POTR_OK, rc_ok);
     EXPECT_EQ(0U, count_ok); // [確認_正常系] - 誤りの件数が 0 であること。
-    EXPECT_EQ(POTR_ERR_INVALID_CONFIG,
-              rc_bad);        // [確認_異常系] - 誤りのある専用ファイルで POTR_ERR_INVALID_CONFIG を返すこと。
-    ASSERT_EQ(2U, count_bad); // [状態確認] - 誤りの件数が 2 であること。
+
+    // [確認_異常系] - 誤りのある専用ファイルで POTR_ERR_INVALID_CONFIG を返すこと。
+    EXPECT_EQ(POTR_ERR_INVALID_CONFIG, rc_bad);
+    ASSERT_EQ(2U, count_bad);                       // [状態確認] - 誤りの件数が 2 であること。
     ASSERT_EQ(2U, rec_bad.issues.size());           // [状態確認] - 誤りが 2 件通知されること。
     EXPECT_EQ(1, rec_bad.issues[0].has_service_id); // [確認_異常系] - サービスの誤りにサービス ID が付くこと。
     EXPECT_EQ(2002, rec_bad.issues[0].service_id);  // [確認_異常系] - サービス ID が 2002 であること。
     EXPECT_EQ("/2002/generations", rec_bad.issues[0].key_path); // [確認_異常系] - 誤りの項目のパスであること。
-    EXPECT_EQ(0,
-              rec_bad.issues[1].has_service_id);   // [確認_異常系] - サービス ID の誤りにはサービス ID が付かないこと。
+
+    // [確認_異常系] - サービス ID の誤りにはサービス ID が付かないこと。
+    EXPECT_EQ(0, rec_bad.issues[1].has_service_id);
     EXPECT_EQ("/x", rec_bad.issues[1].key_path);   // [確認_異常系] - 誤ったキーのパスであること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, rc_syntax); // [確認_異常系] - 構文の誤りで POTR_ERR_INVALID_CONFIG を返すこと。
     EXPECT_EQ(1U, count_syntax);                   // [確認_異常系] - 構文の誤りは 1 件だけ報告すること。
     EXPECT_EQ(POTR_ERR_IO, rc_missing);            // [確認_異常系] - ファイルがない場合に POTR_ERR_IO を返すこと。
     EXPECT_EQ(POTR_OK, rc_null_options);           // [確認_正常系] - options が NULL でも検査できること。
+
     // [確認_正常系] - on_service と on_auth_file を呼ばないこと (3 回の検査の合計)。
     EXPECT_EQ(0, rec_ok.service_calls + rec_bad.service_calls + rec_syntax.service_calls + rec_ok.auth_calls +
                      rec_bad.auth_calls + rec_syntax.auth_calls);
@@ -196,11 +199,13 @@ TEST(potrTraceConfigApiTest, validatesMinFreeSpaceRange)
 {
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
+
     // [状態] - 省略、0、最大値の 3 サービスを書いた専用ファイルを作成する。
     TempTraceFile ok("space_ok",
                      "{\"1\": {\"output_dir\": \"" ABS_DIR "\"}, "
                      "\"2\": {\"output_dir\": \"" ABS_DIR "\", \"min_free_space\": 0}, "
                      "\"3\": {\"output_dir\": \"" ABS_DIR "\", \"min_free_space\": 18446744073709551615}}\n");
+
     // [状態] - 負の値と、最大値より 1 大きい値の 2 サービスを書いた専用ファイルを作成する。
     TempTraceFile bad("space_bad",
                       "{\"1\": {\"output_dir\": \"" ABS_DIR "\", \"min_free_space\": -1}, "
@@ -217,6 +222,7 @@ TEST(potrTraceConfigApiTest, validatesMinFreeSpaceRange)
 
     // Act
     int rc_ok = potr_trace_config_validate_file(ok.path(), &opts, &count_ok); // [手順] - 正しい専用ファイルを検査する。
+
     // [手順] - 誤った専用ファイルを検査する。
     int rc_bad = potr_trace_config_validate_file(bad.path(), &opts, &count_bad);
 
@@ -288,6 +294,7 @@ TEST_P(potrTraceConfigTypeErrorTest, wrong_type_is_reported_with_path_and_servic
     // Arrange
     const TypeErrorCase &param = GetParam();
     NiceMock<Mock_cplat> mock_cplat;
+
     // [状態] - サービス 1001 の項目として param.entry を書いた専用ファイルを作成する。
     TempTraceFile file(std::string("type_") + param.name, std::string("{ \"1001\": ") + param.entry + " }\n");
     recorder rec{};
@@ -307,6 +314,7 @@ TEST_P(potrTraceConfigTypeErrorTest, wrong_type_is_reported_with_path_and_servic
     EXPECT_EQ(1U, count);                    // [確認_異常系] - 誤りの件数が 1 であること。
     ASSERT_EQ(1U, rec.issues.size());        // [確認_異常系] - 誤りの通知が 1 件であること。
     EXPECT_EQ(param.expected_path, rec.issues[0].key_path); // [確認_異常系] - 誤りがある項目のパスであること。
+
     // [確認_異常系] - 理由の文に、期待する型が含まれること。
     EXPECT_THAT(rec.issues[0].message, HasSubstr(param.expected_message));
     EXPECT_EQ(1, rec.issues[0].has_service_id); // [確認_異常系] - 誤りにサービス ID が付くこと。

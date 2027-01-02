@@ -140,6 +140,7 @@ TEST_P(porterCloseDeliveryGroupTest, terminated_receiver_is_not_undelivered_afte
     // [手順] - 局 1 が送受信するパケットをすべて失わせてから、局 1 を閉じる。
     set_filter([](const Wire &wire) { return wire.station != kExcluded; });
     (void)handles.close(kExcluded); /* データを送っていない局のため、戻り値は明示的に破棄する。 */
+
     // [手順] - 送る局で、局 1 の監視の期限が過ぎるまで待つ。過ぎたことは通知されないため、状態では待てない。
     sleep_ms(kShortTimeoutMs + kReportedMs);
     const int second_failures = sendNumbers(100); // [手順] - 続けて 100 件を送る。
@@ -193,6 +194,7 @@ struct Refusal
         }
 
         std::memcpy(&header, wire.data, POTR_PACKET_HEADER_SIZE);
+
         if (cplat_ntoh32(header.ack_num) != missing)
         {
             return;
@@ -322,8 +324,10 @@ TEST_P(porterCloseDeliveryExcludedTest, only_excluded_receiver_is_refused)
     EXPECT_TRUE(excluded);        // [確認_正常系 回数=PARAM] - 局 1 の通知が届かなくても、ほかの局に届き続けること。
     EXPECT_EQ(1, *lost);          // [確認_正常系 回数=PARAM] - 局 2 で、DATA を 1 回失わせたこと。
     EXPECT_TRUE(others_received); // [確認_正常系 回数=PARAM] - ほかの局に、続く 100 件の最後まで届くこと。
+
     // [確認_異常系 回数=PARAM] - 局 1 が失った通番への要求を、除外を理由に断ったこと。
     EXPECT_EQ(1, refusal->excluded);
+
     // [確認_異常系 回数=PARAM] - 局 1 の要求とセッション識別子と通番が一致する REJECT が届いたこと。
     EXPECT_EQ(1, refusal->matched);
     EXPECT_TRUE(refused);         // [確認_異常系 回数=PARAM] - 局 1 が、再送を断られて切断を通知すること。

@@ -30,6 +30,7 @@ MOCK_WEAK_IMPL(int, potr_service_get_type, const char *config_path, int64_t serv
     if (getTraceLevel() > TRACE_NONE)
     {
         printf("  > %s %p, %lld, %p", __func__, (const void *)config_path, (long long)service_id, (void *)type);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

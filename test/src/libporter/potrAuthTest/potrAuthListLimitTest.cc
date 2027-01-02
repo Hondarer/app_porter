@@ -65,6 +65,7 @@ struct limit_configuration : auth_configuration
     {
         key = data_path("limit-key.pem");
         config.key_file = key.c_str();
+
         if (mode != 1)
         {
             authority = data_path("limit_ca.pem");
@@ -122,10 +123,12 @@ TEST_P(potrAuthListSizeTest, measures_certificates_to_send)
     const list_size_case &param = GetParam();
     limit_configuration own(param.certificate, param.mode);
     const certificate_bundle bundle(param.certificate, param.following == nullptr ? "client" : param.following);
+
     if (param.following != nullptr)
     {
         own.config.cert_file = bundle.path().c_str(); // [状態] - 2 つの証明書を cert_file に続けて書く。
     }
+
     const potr_internal_auth_transport transports[] = {POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM,
                                                        POTR_INTERNAL_AUTH_TRANSPORT_STREAM};
 
@@ -134,6 +137,7 @@ TEST_P(potrAuthListSizeTest, measures_certificates_to_send)
         potr_internal_auth_credentials *credentials = nullptr;
         size_t actual_count = 0U;
         size_t actual_size = 0U;
+
         // [状態] - 認証情報を読み込む。
         // [状態確認] - potr_internal_auth_credentials_create() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_auth_credentials_create(&own.config, transport, &credentials));
@@ -148,8 +152,10 @@ TEST_P(potrAuthListSizeTest, measures_certificates_to_send)
         // Assert
         // [確認_正常系] - potr_internal_auth_credentials_measure_certificate_list() の戻り値が POTR_OK であること。
         EXPECT_EQ(POTR_OK, actual_ret);
+
         // [確認_正常系] - actual_count が param.expected_count と一致すること。
         EXPECT_EQ(param.expected_count, actual_count);
+
         // [確認_正常系] - actual_size が param.expected_size と一致すること。(UDP と TCP で同じ数え方であることの確認)
         EXPECT_EQ(param.expected_size, actual_size);
 
@@ -178,6 +184,7 @@ TEST(potrAuthListSizeFailureTest, reports_invalid_arguments_and_openssl_failures
     potr_internal_auth_credentials *credentials = nullptr;
     size_t count = 1U;
     size_t size = 1U;
+
     // [状態] - 認証情報を読み込む。
     // [状態確認] - potr_internal_auth_credentials_create() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
@@ -189,11 +196,13 @@ TEST(potrAuthListSizeFailureTest, reports_invalid_arguments_and_openssl_failures
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_new(_, _, _))
         .WillOnce(Return(nullptr))
         .WillRepeatedly(delegate_real_X509_STORE_CTX_new);
+
     // [Pre-Assert確認_異常系] - X509_STORE_CTX_get0_chain() が 1 回以上呼び出されること。
     // [Pre-Assert手順] - X509_STORE_CTX_get0_chain() から 1 回目は nullptr を返し、2 回目以降は OpenSSL の処理へ委譲する。
     EXPECT_CALL(mock_openssl, X509_STORE_CTX_get0_chain(_, _, _, _))
         .WillOnce(Return(nullptr))
         .WillRepeatedly(delegate_real_X509_STORE_CTX_get0_chain);
+
     // [Pre-Assert確認_異常系] - i2d_X509() が 1 回呼び出されること。
     // [Pre-Assert手順] - i2d_X509() から -1 を返す。
     EXPECT_CALL(mock_openssl, i2d_X509(_, _, _, _, _)).WillOnce(Return(-1));
@@ -203,24 +212,32 @@ TEST(potrAuthListSizeFailureTest, reports_invalid_arguments_and_openssl_failures
     const int actual_ret_credentials = potr_internal_auth_credentials_measure_certificate_list(nullptr, &count, &size);
     const int actual_ret_count = potr_internal_auth_credentials_measure_certificate_list(credentials, nullptr, &size);
     const int actual_ret_size = potr_internal_auth_credentials_measure_certificate_list(credentials, &count, nullptr);
+
     // [手順] - X509_STORE_CTX_new() が失敗する状態で呼び出す。
     const int actual_ret_memory = potr_internal_auth_credentials_measure_certificate_list(credentials, &count, &size);
+
     // [手順] - 一覧を組み立てられない状態で呼び出す。
     const int actual_ret_chain = potr_internal_auth_credentials_measure_certificate_list(credentials, &count, &size);
+
     // [手順] - i2d_X509() が失敗する状態で呼び出す。
     const int actual_ret_encode = potr_internal_auth_credentials_measure_certificate_list(credentials, &count, &size);
 
     // Assert
     // [確認_異常系] - 認証情報に nullptr を指定した場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_credentials);
+
     // [確認_異常系] - 数の出力先に nullptr を指定した場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_count);
+
     // [確認_異常系] - 大きさの出力先に nullptr を指定した場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_size);
+
     // [確認_異常系] - X509_STORE_CTX_new() の失敗時の戻り値が POTR_ERR_OUT_OF_MEMORY であること。
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret_memory);
+
     // [確認_異常系] - 一覧を組み立てられない場合の戻り値が POTR_ERR_UNKNOWN であること。
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret_chain);
+
     // [確認_異常系] - i2d_X509() の失敗時の戻り値が POTR_ERR_UNKNOWN であること。
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret_encode);
     EXPECT_EQ(0U, count); // [確認_異常系] - count が 0 であること。
@@ -254,9 +271,11 @@ TEST_P(potrAuthReceiveLimitTest, accepts_list_up_to_limit)
     const potr_internal_auth_config &server_config = is_server_receiver ? receiving.config : sending.config;
     const potr_internal_auth_config &other_client_config = is_server_receiver ? other.config : receiving.config;
     const potr_internal_auth_config &other_server_config = is_server_receiver ? receiving.config : other.config;
+
     // [サブ手順参照 名前=auth_pair.open]
     const int open_ret = pair.open(client_config, server_config, param.transport, 1200U);
     ASSERT_EQ(POTR_OK, open_ret); // [状態確認] - pair.open() の戻り値が POTR_OK であること。
+
     // [サブ手順参照 名前=auth_pair.open]
     const int other_open_ret = other_pair.open(other_client_config, other_server_config, param.transport, 1200U);
     ASSERT_EQ(POTR_OK, other_open_ret); // [状態確認] - other_pair.open() の戻り値が POTR_OK であること。
@@ -271,10 +290,12 @@ TEST_P(potrAuthReceiveLimitTest, accepts_list_up_to_limit)
     const potr_internal_auth_session *const receiver = is_server_receiver ? pair.server : pair.client;
     const potr_internal_auth_state receiver_state =
         is_server_receiver ? pair.report.server_state : pair.report.client_state;
+
     if (param.is_accepted != 0)
     {
         // [確認_正常系] - pair.report.client_state が POTR_INTERNAL_AUTH_STATE_ESTABLISHED であること。
         EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.client_state);
+
         // [確認_正常系] - pair.report.server_state が POTR_INTERNAL_AUTH_STATE_ESTABLISHED であること。
         EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
     }
@@ -282,12 +303,15 @@ TEST_P(potrAuthReceiveLimitTest, accepts_list_up_to_limit)
     {
         // [確認_異常系] - receiver_state が POTR_INTERNAL_AUTH_STATE_FAILED であること。
         EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_FAILED, receiver_state);
+
         // [確認_異常系] - potr_internal_auth_session_failure_reason() の戻り値が、上限を超えたことを表す文言であること。
         EXPECT_STREQ("handshake failed or peer rejected certificate (OpenSSL: excessive message size)",
                      potr_internal_auth_session_failure_reason(receiver));
     }
+
     // [確認_正常系] - other_pair.report.client_state が POTR_INTERNAL_AUTH_STATE_ESTABLISHED であること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, other_pair.report.client_state);
+
     // [確認_正常系] - other_pair.report.server_state が POTR_INTERNAL_AUTH_STATE_ESTABLISHED であること。
     EXPECT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, other_pair.report.server_state);
 }

@@ -11,9 +11,11 @@ MOCK_WEAK_IMPL(int, potr_internal_delivery_accept_single, potr_internal_delivery
                potr_internal_undelivered_reason *reason_out)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_delivery_accept_single(delivery, notice, next_seq, now, reason_out);
     }
+
     return mock_ret;
 }

@@ -9,9 +9,11 @@
 MOCK_WEAK_IMPL(int, potr_internal_peer_ensure_recv_state, potr_context *ctx, potr_internal_peer_context *peer)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_peer_ensure_recv_state(ctx, peer);
     }
+
     return mock_ret;
 }

@@ -34,9 +34,11 @@ using Clock = std::chrono::steady_clock;
 constexpr uint16_t kMaxPayload = 512U;
 constexpr size_t kMessageSize = 400U;
 constexpr uint32_t kMessageCount = 40U;
+
 /* 毎秒 80 ビットは、毎秒 10 バイトである。制御パケットを数個送るだけで、残量が負になり、そのまま戻らない。 */
 constexpr uint64_t kRate = 80U;
 constexpr uint32_t kBurstSize = 96U + 512U;
+
 /* PING の長さ。ヘッダー 96 バイトと、8 経路分の受信状態である。暗号化では、認証タグの 16 バイトが加わる。 */
 constexpr size_t kPlainPingSize = 104U;
 constexpr size_t kEncryptedPingSize = 120U;
@@ -100,12 +102,15 @@ void note_sent(const void *wire, size_t size)
         {
             s_counts[kind] += ((flags & kind) != 0U) ? 1 : 0;
         }
+
         s_changed.notify_all();
     }
+
     if ((flags & POTR_FLAG_PING) != 0U)
     {
         s_ping_sizes.insert(size);
     }
+
     s_sent_size += size;
 }
 
@@ -122,6 +127,7 @@ int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, cons
     {
         /* 上限のない局の通番 5 の DATA を 1 回だけ失わせ、上限を設定した局に再送を求めさせる。 */
         std::lock_guard<std::mutex> lock(s_mutex);
+
         if (seq == 5U && !s_is_lost)
         {
             s_is_lost = true;
@@ -129,6 +135,7 @@ int send_datagram(cplat_socket_watch *watch, const void *wire, size_t size, cons
             return CPLAT_OK;
         }
     }
+
     return delegate_real_cplat_socket_watch_sendto(watch, wire, size, endpoint, sent, detail);
 }
 
@@ -147,6 +154,7 @@ int send_datagrams(cplat_socket_watch *watch, const cplat_socket_datagram *datag
             break;
         }
     }
+
     return (*sent_count > 0U) ? CPLAT_OK : result;
 }
 
@@ -156,6 +164,7 @@ int send_stream(cplat_socket_watch *watch, const void *data, size_t size, size_t
     {
         note_sent(data, size);
     }
+
     return delegate_real_cplat_socket_watch_send(watch, data, size, sent, detail);
 }
 
@@ -195,6 +204,7 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
     station_handles handles;
     std::vector<uint16_t> ports;
     const std::vector<uint8_t> message(kMessageSize, 0x5AU);
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_counts.clear();
@@ -207,17 +217,23 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
         s_is_lost = false;
         s_opened = Clock::now();
     }
+
     // [状態] - ソケットを開いた局を記録するように、mock_cplat の既定動作を設定する。
     s_stations.install(mock_cplat);
+
     // [状態] - cplat_socket_watch_sendto() から、送ったパケットを数えて実関数の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _)).WillByDefault(send_datagram);
+
     // [状態] - cplat_socket_watch_sendto_multi() から、データグラムごとに送る結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_sendto_multi(_, _, _, _, _)).WillByDefault(send_datagrams);
+
     // [状態] - cplat_socket_watch_send() から、送ったパケットを数えて実関数の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_send(_, _, _, _, _)).WillByDefault(send_stream);
+
     // [状態] - 2 局が使うポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -226,12 +242,14 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
     global.max_message_size = kMaxPayload;
     global.send_queue_depth = 64;
     global.flow_control_capacity = 20000;
+
     // [状態] - PING を 50 [ms] ごとに送り、3 秒の間届かなければ切断と判定するものとする。
     global.udp_health_interval = porter_test_time_setting_ms(kPingIntervalMs);
     global.udp_health_timeout = porter_test_time_setting_ms(3000U);
     global.tcp_health_interval = porter_test_time_setting_ms(kPingIntervalMs);
     global.tcp_health_timeout = porter_test_time_setting_ms(3000U);
     global.close_timeout = porter_test_time_setting_ms(10000U);
+
     for (potr_service_def &service : services)
     {
         porter_test_init_service_time_settings(service);
@@ -239,32 +257,39 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
         service.type = (param.type == POTR_TYPE_TCP_BIDIR) ? POTR_TYPE_TCP_BIDIR : POTR_TYPE_UNICAST_BIDIR;
         service.dst_port = ports[1];
         cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+
         // [状態] - param.ping_size が、認証タグを含む 120 の場合は、事前共有鍵で暗号化する。
         service.encrypt_enabled = (param.ping_size == kEncryptedPingSize) ? 1 : 0;
         std::memset(service.encrypt_key, 0x5A, sizeof(service.encrypt_key));
+
         if (param.type == POTR_TYPE_UNICAST_BIDIR)
         {
             service.src_port = ports[0];
             cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
         }
     }
+
     if (param.type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
         services[kReceiver].type = param.type;
         services[kReceiver].max_peers = 2;
         cplat_strcpy(services[kSender].src_addr[0], sizeof(services[kSender].src_addr[0]), "127.0.0.1");
     }
+
     // [状態] - 受け付ける側の局だけに、毎秒 80 ビット、集中許容量 608 バイトの上限を設定する。
     services[kReceiver].send_rate_limit = kRate;
     services[kReceiver].send_burst_size = kBurstSize;
     s_stations.set_opening(kReceiver);
+
     // [状態確認] - 上限を設定した局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[kReceiver], POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                          0U, limited_callback, &handles.values[kReceiver], nullptr));
     s_stations.set_opening(kSender);
+
     // [状態確認] - 相手の局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &services[kSender], POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          peer_callback, &handles.values[kSender], nullptr));
+
     // [状態確認] - 両方の局が接続の通知を受け取り、残量が負になった後の PING を送ること。
     ASSERT_TRUE(wait_for([] { return s_connected >= 2 && s_counts[static_cast<uint32_t>(POTR_FLAG_PING)] > 0; }));
 
@@ -278,20 +303,25 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
         ASSERT_EQ(POTR_OK, potr_service_send(handles.values[kSender], POTR_PEER_NA, message.data(), message.size(),
                                              POTR_SEND_BLOCKING, nullptr));
     }
+
     const bool received = wait_for([] { return s_received == kMessageCount; });
     const Clock::time_point idle_started = Clock::now();
     int64_t pings = 0;
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         pings = -s_counts[static_cast<uint32_t>(POTR_FLAG_PING)];
     }
+
     std::this_thread::sleep_for(std::chrono::milliseconds(4500)); // [手順] - 切断の判定の 1.5 倍の時間、接続を保つ。
     int64_t disconnected_before_close = 0;
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         pings += s_counts[static_cast<uint32_t>(POTR_FLAG_PING)];
         disconnected_before_close = s_disconnected[0] + s_disconnected[1];
     }
+
     const auto idle_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - idle_started).count();
     const int other = kSender + kReceiver - param.closing_station;
     const Clock::time_point closing = Clock::now();
@@ -301,18 +331,22 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
 
     // Assert
     EXPECT_TRUE(received); // [確認_正常系] - 失われた 1 件も再送され、40 件がすべて届くこと。
+
     // [確認_正常系] - 接続を保つ間の PING の数が、経過時間を PING の間隔で割った数と、端数の 2 個の和以下であること。
     EXPECT_GE(idle_ms / static_cast<int64_t>(kPingIntervalMs) + 2, pings);
     EXPECT_EQ(0, disconnected_before_close); // [確認_正常系] - 閉じるまで、どちらの局も切断を通知しないこと。
     EXPECT_EQ(POTR_OK, close_ret);           // [確認_正常系] - close_ret が POTR_OK であること。
     EXPECT_TRUE(notified);                   // [確認_正常系] - もう一方の局が、切断の通知を受け取ること。
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
+
         for (const uint32_t kind : param.expected_kinds)
         {
             // [確認_正常系] - 残量が負の間に、終了の通知 (FIN または FIN_ACK) を含む、その種別を送ること。
             EXPECT_LT(0, s_counts[kind]) << "flag " << kind;
         }
+
         // [確認_正常系] - PING の長さが、param.ping_size だけであること。
         EXPECT_EQ((std::set<size_t>{param.ping_size}), s_ping_sizes);
         EXPECT_EQ(0, s_counts[static_cast<uint32_t>(POTR_FLAG_DATA)]); // [確認_正常系] - DATA は送っていないこと。

@@ -16,6 +16,7 @@ int test_do_open(potr_role role, const char *config_path, int64_t service_id, in
     {
         *is_bidir_out = session.is_bidir;
     }
+
     if (can_send_out != NULL)
     {
         *can_send_out = session.can_send;

@@ -476,6 +476,7 @@ TEST_P(threadRecvWindowShortTimeoutTest, short_timeout_keeps_deadline_and_minimu
     // [サブ手順参照 名前=threadRecvWindowResendTest.SetUp 回数=PARAM]
     const int64_t timeout_ms = std::get<1>(GetParam());
     const size_t max_retries = static_cast<size_t>(timeout_ms / 10 - 1);
+
     // [状態] - 監視の期限を timeout_ms とする。
     ctx.health_timeout.value = cplat_timespan{0, timeout_ms * 1000000};
 
@@ -494,6 +495,7 @@ TEST_P(threadRecvWindowShortTimeoutTest, short_timeout_keeps_deadline_and_minimu
     // Assert
     EXPECT_EQ(0U, before);  // [確認_正常系 回数=PARAM] - 期限の前に切断の通知がないこと。
     EXPECT_LE(1U, retries); // [確認_正常系 回数=PARAM] - 期限までに求め直した回数が 1 回以上であること。
+
     // [確認_正常系 回数=PARAM] - 求め直す間隔が 10 ミリ秒より短くならない回数であること。
     EXPECT_GE(max_retries, retries);
     EXPECT_EQ(1U, countEvent(POTR_EVENT_DISCONNECTED)); // [確認_異常系 回数=PARAM] - 期限で切断の通知があること。

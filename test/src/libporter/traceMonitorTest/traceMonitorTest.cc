@@ -32,6 +32,7 @@ cplat_monotonic_time at_ms(int64_t milliseconds)
     cplat_monotonic_time t;
     t.tv_sec = 100 + milliseconds / 1000;
     t.tv_nsec = (milliseconds % 1000) * 1000000;
+
     return t;
 }
 
@@ -91,12 +92,14 @@ TEST_F(TraceMonitorTest, Init_InvalidArgument)
     // Act
     // [手順] - monitor に nullptr を指定して potr_internal_trace_monitor_init() を呼び出す。
     int ret_null_monitor = potr_internal_trace_monitor_init(nullptr, "a.trace.jsonc", 1);
+
     // [手順] - trace_path に nullptr を指定して potr_internal_trace_monitor_init() を呼び出す。
     int ret_null_path = potr_internal_trace_monitor_init(&other, nullptr, 1);
 
     // Assert
     // [確認_異常系] - monitor が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null_monitor);
+
     // [確認_異常系] - trace_path が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null_path);
 }
@@ -128,6 +131,7 @@ TEST_F(TraceMonitorTest, AbsentAtOpen_IsSilentAndCreationIsDetected)
     EXPECT_EQ(1, result.recording);                                 // [確認_正常系] - 記録を有効にする結果であること。
     EXPECT_EQ(0, result.recovered);                                 // [確認_正常系] - 復旧として扱わないこと。
     EXPECT_STREQ("", result.message);                               // [確認_正常系] - 作成の検出で文を残さないこと。
+
     // [確認_正常系] - 保存先が、専用ファイルに書いたディレクトリであること。
     EXPECT_STREQ(output_dir.c_str(), result.config.output_dir);
 }
@@ -143,6 +147,7 @@ TEST_F(TraceMonitorTest, Unchanged_IsNotReadAgain)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_file_open() が、専用ファイルのパスと読み取りだけの指定で 3 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq(path.c_str()), CPLAT_FILE_OPEN_READ, _)).Times(3);
+
     // [Pre-Assert確認_正常系] - cplat_file_read() による読み込みが、内容を読む 2 回の確認の分だけであること (1 回の確認で 1 回)。
     EXPECT_CALL(mock_cplat, cplat_file_read(_, _, _, _, _)).Times(2);
 
@@ -156,10 +161,12 @@ TEST_F(TraceMonitorTest, Unchanged_IsNotReadAgain)
 
     // Assert
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, action_first); // [確認_正常系] - 1 回目の動作が APPLY であること。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_unchanged); // [確認_正常系] - 変わらない場合の動作が NONE であること。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY,
-              result.action);       // [確認_正常系] - 書き換えた後の動作が APPLY であること。
+
+    // [確認_正常系] - 変わらない場合の動作が NONE であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_unchanged);
+
+    // [確認_正常系] - 書き換えた後の動作が APPLY であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, result.action);
     EXPECT_EQ(0, result.recovered); // [確認_正常系] - 正常な変更を復旧として扱わないこと。
 }
 
@@ -170,6 +177,7 @@ TEST_F(TraceMonitorTest, Replaced_IsDetectedByFileId)
     // Arrange
     write_file(valid_text()); // [状態] - 記録を有効にする専用ファイルを作成する。
     check(0);                 // [状態] - potr_internal_trace_monitor_check() を 1 回呼び出しておく。
+
     // [状態] - 以後の cplat_file_id_equals() が、識別子が異なることを表す 0 を返すように設定する
     //          (同じ長さ、同じ更新時刻の別のファイルへの置き換えを表す)。
     ON_CALL(mock_cplat, cplat_file_id_equals(_, _)).WillByDefault(Return(0));
@@ -209,6 +217,7 @@ TEST_F(TraceMonitorTest, Valid_AppliesItemsAndExplicitDisable)
     int action_disabled = result.action;
     int recording_disabled = result.recording;
     std::string message_disabled = result.message;
+
     // [手順] - 自分の項目がない内容に書き換える (同じ時刻の書き換えでもサイズが変わるよう、直前の内容と長さを変える)。
     write_file(R"({ "2000": { "enabled": true, "output_dir": ")" + output_dir + R"(" } })");
     check(2000); // [手順] - 2 秒後に呼び出す。
@@ -217,19 +226,22 @@ TEST_F(TraceMonitorTest, Valid_AppliesItemsAndExplicitDisable)
     EXPECT_EQ(1, recording_full); // [確認_正常系] - 全項目の内容で、記録を有効にする結果であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N, config_full.verbosity); // [確認_正常系] - 詳細度が先頭 N バイトであること。
     EXPECT_EQ(64U, config_full.head_size); // [確認_正常系] - 先頭から保存するバイト数が 64 であること。
-    EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING),
-              config_full.allow_body_types); // [確認_正常系] - 本文の保存を許可する種別が PING だけであること。
-    EXPECT_EQ(1, config_full.plaintext);     // [確認_正常系] - 平文で記録する指定であること。
+
+    // [確認_正常系] - 本文の保存を許可する種別が PING だけであること。
+    EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING), config_full.allow_body_types);
+    EXPECT_EQ(1, config_full.plaintext);              // [確認_正常系] - 平文で記録する指定であること。
     EXPECT_EQ(2097152U, config_full.file_size_limit); // [確認_正常系] - ファイル 1 個の容量が 2097152 であること。
     EXPECT_EQ(3U, config_full.generations);           // [確認_正常系] - 保存世代数が 3 であること。
     EXPECT_EQ(4194304U, config_full.buffer_limit);    // [確認_正常系] - メモリの上限が 4194304 であること。
     EXPECT_EQ(4096U, config_full.min_free_space);     // [確認_正常系] - 空き容量の下限が 4096 であること。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY,
-              action_disabled);       // [確認_正常系] - 無効にした場合の動作が、猶予のない APPLY であること。
+
+    // [確認_正常系] - 無効にした場合の動作が、猶予のない APPLY であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, action_disabled);
     EXPECT_EQ(0, recording_disabled); // [確認_正常系] - 無効にした場合に、記録しない結果であること。
     EXPECT_EQ("", message_disabled);  // [確認_正常系] - 無効にした場合に文を残さないこと。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY,
-              result.action);       // [確認_正常系] - 自分の項目がない場合の動作が APPLY であること。
+
+    // [確認_正常系] - 自分の項目がない場合の動作が APPLY であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, result.action);
     EXPECT_EQ(0, result.recording); // [確認_正常系] - 自分の項目がない場合に、記録しない結果であること。
 }
 
@@ -272,6 +284,7 @@ TEST_F(TraceMonitorTest, InvalidAtOpen_ReportedOncePerChange)
     check(9000); // [手順] - 内容を変えずに、9 秒後に呼び出す。
     int action_same_later = result.action;
     std::string message_same_later = result.message;
+
     // [手順] - 解析はできるが、自分のサービスの head_bytes が範囲外の内容に書き換える。
     write_file(R"({ "1031": { "enabled": true, "head_bytes": 0 } })");
     check(10000); // [手順] - 10 秒後に呼び出す。
@@ -281,23 +294,28 @@ TEST_F(TraceMonitorTest, InvalidAtOpen_ReportedOncePerChange)
     check(11000);             // [手順] - 11 秒後に呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_first); // [確認_異常系] - 1 回目の動作が NONE (記録を始めない) であること。
+    // [確認_異常系] - 1 回目の動作が NONE (記録を始めない) であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_first);
     EXPECT_EQ(CPLAT_TRACE_LEVEL_ERROR, level_first); // [確認_異常系] - 1 回目の文のレベルが ERROR であること。
+
     // [確認_異常系] - 1 回目の文が、記録を始めないことを表すこと。
     EXPECT_THAT(message_first, HasSubstr("recording is not started"));
     EXPECT_EQ("", message_same); // [確認_異常系] - 同じ内容の 2 回目は文を残さないこと。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_same_later);      // [確認_異常系] - 5 秒を過ぎても、動作が NONE のままであること。
+
+    // [確認_異常系] - 5 秒を過ぎても、動作が NONE のままであること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_same_later);
     EXPECT_EQ("", message_same_later); // [確認_異常系] - 5 秒を過ぎても、同じ内容では文を残さないこと。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_changed); // [確認_異常系] - 内容が変わっても解析できない場合の動作が NONE であること。
+
+    // [確認_異常系] - 内容が変わっても解析できない場合の動作が NONE であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_changed);
+
     // [確認_異常系] - 内容が変わった場合に、項目の位置 (head_bytes) を含む文をもう 1 回残すこと。
     EXPECT_THAT(message_changed, HasSubstr("head_bytes"));
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY,
-              result.action);       // [確認_正常系] - 正しい内容になった後の動作が APPLY であること。
-    EXPECT_EQ(1, result.recording); // [確認_正常系] - 記録を有効にする結果であること。
-    EXPECT_EQ(1, result.recovered); // [確認_正常系] - 復旧として扱うこと。
+
+    // [確認_正常系] - 正しい内容になった後の動作が APPLY であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, result.action);
+    EXPECT_EQ(1, result.recording);                          // [確認_正常系] - 記録を有効にする結果であること。
+    EXPECT_EQ(1, result.recovered);                          // [確認_正常系] - 復旧として扱うこと。
     EXPECT_EQ(CPLAT_TRACE_LEVEL_INFO, result.message_level); // [確認_正常系] - 復旧の文のレベルが INFO であること。
     EXPECT_STRNE("", result.message);                        // [確認_正常系] - 復旧したことを表す文を残すこと。
 }
@@ -310,6 +328,7 @@ TEST_F(TraceMonitorTest, InvalidAfterValid_KeepsSettingsForFiveSecondsWithoutExt
     // Arrange
     write_file(valid_text()); // [状態] - 記録を有効にする専用ファイルを作成する。
     check(0);                 // [状態] - 時刻 0 [ms] に 1 回確認し、設定を読み取らせる。
+
     // [状態確認] - result.action が POTR_TRACE_MONITOR_ACTION_APPLY であること。
     ASSERT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, result.action);
 
@@ -334,16 +353,18 @@ TEST_F(TraceMonitorTest, InvalidAfterValid_KeepsSettingsForFiveSecondsWithoutExt
     check(7000); // [手順] - 時刻 7000 [ms] に確認する。
 
     // Assert
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_fail); // [確認_異常系] - 最初の失敗の動作が NONE (直前の設定を維持) であること。
+    // [確認_異常系] - 最初の失敗の動作が NONE (直前の設定を維持) であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_fail);
     EXPECT_EQ(CPLAT_TRACE_LEVEL_WARNING, level_fail); // [確認_異常系] - 最初の失敗の文のレベルが WARNING であること。
     EXPECT_STRNE("", message_fail.c_str());           // [確認_異常系] - 最初の失敗で文を残すこと。
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_refail); // [確認_異常系] - 再失敗の動作が NONE であること。
     EXPECT_EQ(CPLAT_TRACE_LEVEL_WARNING, level_refail); // [確認_異常系] - 再失敗の文のレベルが WARNING であること。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_before_deadline); // [確認_異常系] - 4999 [ms] では動作が NONE であること。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_STOP,
-              action_deadline); // [確認_異常系] - 5000 [ms] で動作が STOP であること (再失敗で延長しない)。
+
+    // [確認_異常系] - 4999 [ms] では動作が NONE であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_before_deadline);
+
+    // [確認_異常系] - 5000 [ms] で動作が STOP であること (再失敗で延長しない)。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_STOP, action_deadline);
     EXPECT_EQ(CPLAT_TRACE_LEVEL_ERROR, level_deadline); // [確認_異常系] - 停止の文のレベルが ERROR であること。
     EXPECT_THAT(message_deadline, HasSubstr("recording is stopped")); // [確認_異常系] - 停止の理由を表す文を残すこと。
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, result.action); // [確認_異常系] - 停止の後は、動作が NONE であること。
@@ -376,16 +397,17 @@ TEST_F(TraceMonitorTest, DisappearedAfterValid_RecoversWithinGrace)
     check(20000); // [手順] - 時刻 20000 [ms] に確認する。
 
     // Assert
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_gone); // [確認_異常系] - 消えた直後の動作が NONE (直前の設定を維持) であること。
+    // [確認_異常系] - 消えた直後の動作が NONE (直前の設定を維持) であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_gone);
     EXPECT_EQ(CPLAT_TRACE_LEVEL_WARNING, level_gone); // [確認_異常系] - 消えた直後の文のレベルが WARNING であること。
     EXPECT_STRNE("", message_gone.c_str());           // [確認_異常系] - 消えた直後に文を残すこと。
     EXPECT_EQ("", message_gone_again);                // [確認_異常系] - 消えたままの 2 回目は文を残さないこと。
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, action_back); // [確認_正常系] - 復旧後の動作が APPLY であること。
     EXPECT_EQ(1, recording_back);                            // [確認_正常系] - 記録を有効にする結果であること。
     EXPECT_EQ(1, recovered_back);                            // [確認_正常系] - 復旧として扱うこと。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              result.action); // [確認_正常系] - 復旧の後は、猶予の期限を過ぎても動作が NONE であること。
+
+    // [確認_正常系] - 復旧の後は、猶予の期限を過ぎても動作が NONE であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, result.action);
 }
 
 // 専用ファイルが消えたまま 5 秒たった場合に記録の停止を求め、その後の作成で再開を求めることを確認する。
@@ -414,10 +436,11 @@ TEST_F(TraceMonitorTest, DisappearedAfterValid_StopsAfterGraceAndResumes)
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_before); // [確認_異常系] - 4999 [ms] では動作が NONE であること。
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_STOP, action_deadline); // [確認_異常系] - 5000 [ms] で動作が STOP であること。
     EXPECT_EQ(CPLAT_TRACE_LEVEL_ERROR, level_deadline);         // [確認_異常系] - 停止の文のレベルが ERROR であること。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY,
-              result.action);       // [確認_正常系] - 作成し直した後の動作が APPLY であること。
-    EXPECT_EQ(1, result.recording); // [確認_正常系] - 記録を有効にする結果であること。
-    EXPECT_EQ(1, result.recovered); // [確認_正常系] - 復旧として扱うこと。
+
+    // [確認_正常系] - 作成し直した後の動作が APPLY であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, result.action);
+    EXPECT_EQ(1, result.recording);                          // [確認_正常系] - 記録を有効にする結果であること。
+    EXPECT_EQ(1, result.recovered);                          // [確認_正常系] - 復旧として扱うこと。
     EXPECT_EQ(CPLAT_TRACE_LEVEL_INFO, result.message_level); // [確認_正常系] - 復旧の文のレベルが INFO であること。
     EXPECT_STRNE("", result.message);                        // [確認_正常系] - 復旧したことを表す文を残すこと。
 }
@@ -430,6 +453,7 @@ TEST_F(TraceMonitorTest, ReadFailure_StopsImmediatelyAndResumes)
     // Arrange
     write_file(valid_text()); // [状態] - 記録を有効にする専用ファイルを作成する。
     check(0);                 // [状態] - 時刻 0 [ms] に 1 回確認し、設定を読み取らせる。
+
     // [状態] - cplat_file_open() から、ファイルを開かずに CPLAT_ERR_UNKNOWN (ファイルがない以外の失敗) を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_file_open(_, _, _, _))
         .WillByDefault(
@@ -458,15 +482,17 @@ TEST_F(TraceMonitorTest, ReadFailure_StopsImmediatelyAndResumes)
     check(3000); // [手順] - 時刻 3000 [ms] に確認する。
 
     // Assert
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_STOP,
-              action_denied);                         // [確認_異常系] - 失敗の直後の動作が STOP であること (猶予なし)。
-    EXPECT_EQ(CPLAT_TRACE_LEVEL_ERROR, level_denied); // [確認_異常系] - 文のレベルが ERROR であること。
+    // [確認_異常系] - 失敗の直後の動作が STOP であること (猶予なし)。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_STOP, action_denied);
+    EXPECT_EQ(CPLAT_TRACE_LEVEL_ERROR, level_denied);      // [確認_異常系] - 文のレベルが ERROR であること。
     EXPECT_THAT(message_denied, HasSubstr("cannot read")); // [確認_異常系] - 読み込めないことを表す文を残すこと。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE,
-              action_denied_again);      // [確認_異常系] - 同じ失敗の 2 回目の動作が NONE であること。
+
+    // [確認_異常系] - 同じ失敗の 2 回目の動作が NONE であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, action_denied_again);
     EXPECT_EQ("", message_denied_again); // [確認_異常系] - 同じ失敗を繰り返し伝えないこと。
-    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY,
-              result.action);       // [確認_正常系] - 読めるようになった後の動作が APPLY であること。
+
+    // [確認_正常系] - 読めるようになった後の動作が APPLY であること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_APPLY, result.action);
     EXPECT_EQ(1, result.recording); // [確認_正常系] - 記録を有効にする結果であること。
     EXPECT_EQ(1, result.recovered); // [確認_正常系] - 復旧として扱うこと。
 }
@@ -490,6 +516,7 @@ TEST_F(TraceMonitorTest, Abandoned_DoesNotChangeState)
     // Assert
     EXPECT_EQ(POTR_TRACE_MONITOR_ACTION_NONE, result.action); // [確認_正常系] - 動作が NONE であること。
     EXPECT_STREQ("", result.message);                         // [確認_正常系] - 文を残さないこと。
-    EXPECT_EQ(POTR_TRACE_MONITOR_STATUS_INITIAL,
-              monitor.status); // [確認_正常系] - 監視の状態が INITIAL のままであること。
+
+    // [確認_正常系] - 監視の状態が INITIAL のままであること。
+    EXPECT_EQ(POTR_TRACE_MONITOR_STATUS_INITIAL, monitor.status);
 }

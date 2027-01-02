@@ -9,9 +9,11 @@ MOCK_WEAK_IMPL(int, potr_internal_send_limiter_init, potr_internal_send_limiter 
                uint32_t burst_size)
 {
     int mock_ret = 0;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_send_limiter_init(limiter, rate, burst_size);
     }
+
     return mock_ret;
 }

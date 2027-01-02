@@ -11,10 +11,12 @@ MOCK_WEAK_IMPL(int, potr_internal_packet_build_flow_control_query, potr_packet *
                const potr_internal_packet_session_hdr *receivers, size_t count)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_packet_build_flow_control_query(packet, shdr, payload, next_seq,
                                                                             window_size, receivers, count);
     }
+
     return mock_ret;
 }

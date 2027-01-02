@@ -210,6 +210,7 @@ TEST_P(threadRecvHealthBacklogTest, disconnects_after_reading_arrived_packets)
     ctx.recv_backlog_read[1] -= 1U;
     check(1); // [手順] - 受信したことのない経路 1 だけに 1 バイトを残した状態で、判定する。
     const int disconnects_other_path = disconnects + expired_paths;
+
     // [手順] - 2 つの経路とも読み終えた状態で、判定する。
     ctx.recv_backlog_read[1] += 1U;
     check(1);
@@ -374,6 +375,7 @@ TEST_P(threadRecvHealthBacklogPeerTest, only_expired_peer_is_disconnected)
     // Arrange
     // [サブ手順参照 名前=threadRecvHealthBacklogTest.SetUp 回数=PARAM]
     ctx.n_path = 1; // [状態] - 経路を 1 本とする。
+
     // [状態] - 2 つの相手から PING を受けた状態にする。
     receivePing(0U, 0);
     receivePing(1U, 0);

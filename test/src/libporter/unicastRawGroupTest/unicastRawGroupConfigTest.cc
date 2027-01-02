@@ -36,10 +36,12 @@ class ConfigFile
             path.clear();
             return;
         }
+
         if (fwrite(text.data(), 1U, text.size(), file) != text.size())
         {
             path.clear();
         }
+
         fclose(file);
     }
     ~ConfigFile()
@@ -91,10 +93,12 @@ void PrintTo(const ResolveParam &, std::ostream *);
 void PrintTo(const ResolveParam &p, std::ostream *os)
 {
     *os << "name: \"" << p.name << "\", addresses:";
+
     for (const std::string &address : p.addresses)
     {
         *os << " " << address;
     }
+
     *os << ", expected_ret: " << p.expected_ret << ", expected_id: " << p.expected_id;
 }
 
@@ -114,6 +118,7 @@ TEST_P(unicastRawGroupConfigResolveTest, resolves_only_unique_member)
 {
     // Arrange
     const ResolveParam &param = GetParam();
+
     // [状態] - 固定のメンバー 1 と 2、範囲のメンバー 3 が、それぞれ 2 経路を持つサービス 1001 の設定ファイルを用意する。
     ConfigFile config(std::string("resolve_") + param.name,
                       "{\"services\":{\"1001\":{\"type\":\"unicast_raw_group\",\"port\":12345,\"max_peers\":32,"
@@ -142,16 +147,20 @@ TEST_P(unicastRawGroupConfigResolveTest, resolves_only_unique_member)
     // Act
     // [手順] - 設定ファイルとサービス ID 1001 を指定して potr_member_id_resolve_from_config() を呼び出す。
     const int config_ret = potr_member_id_resolve_from_config(config.path.c_str(), 1001, &from_config);
+
     // [手順] - サービス定義を指定して potr_member_id_resolve() を呼び出す。
     const int service_ret = potr_member_id_resolve(&service, &from_service);
 
     // Assert
     // [確認_正常系 回数=PARAM] - config_ret が param.expected_ret であること。
     EXPECT_EQ(param.expected_ret, config_ret);
+
     // [確認_正常系 回数=PARAM] - from_config が param.expected_id であること。
     EXPECT_EQ(param.expected_id, from_config);
+
     // [確認_正常系 回数=PARAM] - service_ret が config_ret と一致すること。
     EXPECT_EQ(config_ret, service_ret);
+
     // [確認_正常系 回数=PARAM] - from_service が from_config と一致すること。
     EXPECT_EQ(from_config, from_service);
 }
@@ -172,6 +181,7 @@ TEST_F(unicastRawGroupConfigTest, opens_from_config_with_explicit_member_id)
 {
     // Arrange
     const uint16_t port = allocPort();
+
     // [状態] - 1 台に同居する固定のメンバー 1 と 2 を持つサービス 4101 の設定ファイルを用意する。
     ConfigFile config("open",
                       "{\"global\":{\"udp_health_interval\":\"100ms\",\"udp_health_timeout\":\"5s\"},"
@@ -191,6 +201,7 @@ TEST_F(unicastRawGroupConfigTest, opens_from_config_with_explicit_member_id)
     // Act
     // [手順] - potr_member_id_resolve_from_config() を呼び出す。
     const int resolve_ret = potr_member_id_resolve_from_config(path, kServiceId, &resolved);
+
     // [手順] - 送信役、受信役、メンバー ID 0、コールバックなしのそれぞれを指定して potr_service_open_from_config() を呼び出す。
     rejected_rets.push_back(potr_service_open_from_config(path, kServiceId, POTR_ROLE_SENDER, 1U, nullptr, 0U, nullptr,
                                                           0U, kCallbacks[2], &rejected));
@@ -200,13 +211,16 @@ TEST_F(unicastRawGroupConfigTest, opens_from_config_with_explicit_member_id)
                                                           0U, kCallbacks[2], &rejected));
     rejected_rets.push_back(potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr,
                                                           0U, nullptr, &rejected));
+
     // [手順] - メンバー ID 1 と 2 を明示して potr_service_open_from_config() を呼び出す。
     // [確認_正常系] - メンバー ID 1 の potr_service_open_from_config() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U,
                                                      kCallbacks[0], &ha));
+
     // [確認_正常系] - メンバー ID 2 の potr_service_open_from_config() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open_from_config(path, kServiceId, POTR_ROLE_MEMBER, 2U, nullptr, 0U, nullptr, 0U,
                                                      kCallbacks[1], &hb));
+
     // [手順] - 双方から全員へ potr_service_send() を呼び出す。
     const int from_a = potr_service_send(ha, POTR_PEER_ALL, "fromA", 5U, POTR_SEND_BLOCKING, nullptr);
     const int from_b = potr_service_send(hb, POTR_PEER_ALL, "fromB", 5U, POTR_SEND_BLOCKING, nullptr);
@@ -214,17 +228,22 @@ TEST_F(unicastRawGroupConfigTest, opens_from_config_with_explicit_member_id)
     // Assert
     // [確認_異常系] - resolve_ret が POTR_ERR_INVALID_CONFIG であること。(2 つのメンバーに一致したことの確認)
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, resolve_ret);
+
     // [確認_異常系] - rejected_rets の 4 件が、すべて POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(std::vector<int>(4U, POTR_ERR_INVALID_ARGUMENT), rejected_rets);
     EXPECT_EQ(nullptr, rejected); // [確認_異常系] - rejected が nullptr であること。
     EXPECT_EQ(POTR_OK, from_a);   // [確認_正常系] - from_a が POTR_OK であること。
     EXPECT_EQ(POTR_OK, from_b);   // [確認_正常系] - from_b が POTR_OK であること。
+
     // [確認_正常系] - "fromA" を待つ logs[1].waitForData() の戻り値が true であること。
     EXPECT_TRUE(logs[1].waitForData("fromA"));
+
     // [確認_正常系] - "fromB" を待つ logs[0].waitForData() の戻り値が true であること。
     EXPECT_TRUE(logs[0].waitForData("fromB"));
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
+
     // [確認_正常系] - hb を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(hb));
 }
@@ -247,6 +266,7 @@ TEST_F(unicastRawGroupConfigTest, open_rejects_incomplete_definitions)
     definitions[1].src_port = valid.port;
     definitions[2].port = 0U;
     definitions[3].health_interval = makeDisabled();
+
     // [状態] - 旧ポート項目の宛先、送信元、ポート 0、無効な監視の間隔、無効な監視の期限を 1 つずつ含む定義を用意する。
     definitions[4].health_timeout = makeDisabled();
     potr_context *handle = nullptr;
@@ -262,6 +282,7 @@ TEST_F(unicastRawGroupConfigTest, open_rejects_incomplete_definitions)
         definition_rets.push_back(potr_service_open(&g, &definition, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U,
                                                     kCallbacks[0], &handle, nullptr));
     }
+
     // [手順] - 正しい定義に、送信役、受信役、メンバー ID 0、コールバックなしを指定して potr_service_open() を呼び出す。
     argument_rets.push_back(
         potr_service_open(&g, &valid, POTR_ROLE_SENDER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &handle, nullptr));
@@ -275,6 +296,7 @@ TEST_F(unicastRawGroupConfigTest, open_rejects_incomplete_definitions)
     // Assert
     // [確認_異常系] - definition_rets の 5 件が、すべて POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(std::vector<int>(5U, POTR_ERR_INVALID_CONFIG), definition_rets);
+
     // [確認_異常系] - argument_rets の 4 件が、すべて POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(std::vector<int>(4U, POTR_ERR_INVALID_ARGUMENT), argument_rets);
     EXPECT_EQ(nullptr, handle); // [確認_異常系] - handle が nullptr であること。
@@ -300,6 +322,7 @@ TEST_F(unicastRawGroupConfigTest, two_local_addresses_in_range_need_bind_address
     potr_context *hr = nullptr;
     potr_peer_id second = POTR_PEER_NA;
     potr_peer_id first = POTR_PEER_NA;
+
     // [状態] - 固定のメンバー 1 のサービスを開き、ha に保持する。
     // [状態確認] - メンバー 1 を指定した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
@@ -311,13 +334,16 @@ TEST_F(unicastRawGroupConfigTest, two_local_addresses_in_range_need_bind_address
     // [手順] - bind するアドレスを渡さずに、範囲のメンバー 3 を指定して potr_service_open() を呼び出す。
     const int without_ret =
         potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, nullptr, 0U, nullptr, 0U, kCallbacks[1], &hr, nullptr);
+
     // [手順] - bind するアドレスに 127.0.31.2 を渡して、範囲のメンバー 3 を指定して potr_service_open() を呼び出す。
     // [確認_正常系] - bind するアドレスを渡した potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&g, &s, POTR_ROLE_MEMBER, 3U, bind_second, 1U, nullptr, 0U, kCallbacks[1], &hr,
                                          nullptr));
+
     // [手順] - 範囲の端局から全員へ potr_service_send() を呼び出す。
     const int send_ret = potr_service_send(hr, POTR_PEER_ALL, "range", 5U, POTR_SEND_BLOCKING, nullptr);
     const bool arrived = logs[0].waitForData("range");
+
     // [手順] - 自局のアドレス 2 つのそれぞれを指定して potr_peer_find_by_address() を呼び出す。
     const int second_ret = potr_peer_find_by_address(ha, "127.0.31.2", &second);
     const int first_ret = potr_peer_find_by_address(ha, "127.0.31.1", &first);
@@ -327,12 +353,16 @@ TEST_F(unicastRawGroupConfigTest, two_local_addresses_in_range_need_bind_address
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, without_ret);
     EXPECT_EQ(POTR_OK, send_ret); // [確認_正常系] - send_ret が POTR_OK であること。
     EXPECT_TRUE(arrived);         // [確認_正常系] - arrived が true であること。
+
     // [確認_正常系] - second_ret が POTR_OK であること。(渡したアドレスから送ったことの確認)
     EXPECT_EQ(POTR_OK, second_ret);
+
     // [確認_正常系] - first_ret が POTR_ERR_NOT_FOUND であること。(渡していないアドレスを使わないことの確認)
     EXPECT_EQ(POTR_ERR_NOT_FOUND, first_ret);
+
     // [確認_正常系] - hr を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(hr));
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }
@@ -351,6 +381,7 @@ TEST_F(unicastRawGroupConfigTest, auth_failure_threshold_follows_roster)
     members[2].member_id = 3U;
     members[2].addr[0] = "127.0.0.128/25";
     const potr_global_config g = makeGlobal();
+
     // [状態] - 固定の 2 局と 128 個のアドレスの範囲を持ち、事前共有鍵で暗号化するサービス定義を用意する。
     potr_service_def s = makeBaseGroupService(allocPort(), members, 3U);
     applyPsk(s);
@@ -364,6 +395,7 @@ TEST_F(unicastRawGroupConfigTest, auth_failure_threshold_follows_roster)
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK,
               potr_service_open(&g, &s, POTR_ROLE_MEMBER, 1U, nullptr, 0U, nullptr, 0U, kCallbacks[0], &ha, nullptr));
+
     {
         ContextAccess access(ha);
         ASSERT_NE(nullptr, access.ctx); // [状態確認] - access.ctx が nullptr 以外であること。
@@ -373,6 +405,7 @@ TEST_F(unicastRawGroupConfigTest, auth_failure_threshold_follows_roster)
     // Assert
     // [確認_正常系] - threshold が 2^44 であること。(130 局を 256 に切り上げ、2^52 を割った値であることの確認)
     EXPECT_EQ(UINT64_C(1) << 44, threshold);
+
     // [確認_正常系] - ha を指定した potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(ha));
 }

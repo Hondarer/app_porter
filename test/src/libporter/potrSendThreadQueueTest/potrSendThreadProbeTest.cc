@@ -43,6 +43,7 @@ std::vector<int64_t> every(int64_t first, int64_t step, int64_t last)
     {
         times.push_back(time_ms);
     }
+
     return times;
 }
 
@@ -63,6 +64,7 @@ class potrSendThreadProbeTest : public potrSendThreadQueueFixture
         is_confirmed_on_send_ = 0; // [状態] - 送った DATA が届いたことは、テストが知らせる。
         now_ns_ = kStartMs * kMs;
         note_packet(kStartMs - 2900); // [状態] - 相手からは、3 秒ごとの PING だけを、2.9 秒前に受けたものとする。
+
         // [状態] - 問い合わせを送った時刻を、DATA を送る時刻からの経過で残す。
         ON_CALL(mock_porter_, potr_internal_flow_control_send_query(_, _))
             .WillByDefault(
@@ -153,6 +155,7 @@ class potrSendThreadProbeSceneTest : public potrSendThreadProbeTest, public With
             {
                 times.push_back(time_ms);
             }
+
             return times;
         case ProbeScene::kAnswered:
             return every(100, 101, 1949);
@@ -178,24 +181,30 @@ TEST_P(potrSendThreadProbeSceneTest, queries_until_delivery_is_confirmed)
     const ProbeParam &param = GetParam();
     const int64_t end_ms = (param.scene == ProbeScene::kTrace) ? 380 : 1950;
     prepare_probe(param.type); // [サブ手順参照 名前=potrSendThreadProbeTest.prepare_probe 回数=PARAM]
+
     // [状態] - param.scene に応じて、DATA を送った後に起きることを予約する。
     if (param.scene == ProbeScene::kResumed)
     {
         after(1550, [this]() { note_packet(kStartMs + 1550); });
     }
+
     if (param.scene == ProbeScene::kConfirmed)
     {
         after(150, [this]() { delivery()->confirmed_seq = 1U; });
     }
+
     if (param.scene == ProbeScene::kMoreData || param.scene == ProbeScene::kTrace)
     {
         after(50, [this]() { push_data(); });
     }
+
     is_answered_ = (param.scene == ProbeScene::kAnswered);
+
     // [状態] - potr_internal_block_is_service_blocked() から、閉塞の場面の 50 から 250 ミリ秒だけ 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_block_is_service_blocked(_))
         .WillByDefault([this, &param](const potr_context *)
                        { return (param.scene == ProbeScene::kBlocked && is_within(50, 250)) ? 1 : 0; });
+
     // [状態] - potr_internal_trace_recorder_is_suppressing() から、通信記録の場面の 50 から 350 ミリ秒だけ 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_trace_recorder_is_suppressing(_))
         .WillByDefault([this, &param](const potr_internal_trace_recorder *)
@@ -264,6 +273,7 @@ TEST_F(potrSendThreadProbeTest, closing_service_does_not_query)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     prepare_probe(POTR_TYPE_UNICAST); // [サブ手順参照 名前=potrSendThreadProbeTest.prepare_probe]
+
     // [状態] - DATA を送った 50 ミリ秒後に、サービスを閉じ始める。
     after(50, [this]() { cplat_atomic_store_i32(&ctx_.close_requested, 1, CPLAT_MEMORY_ORDER_RELEASE); });
     stop_after(1950); // [状態] - 1.95 秒の時点で、送信スレッドを終わらせる。
@@ -297,6 +307,7 @@ TEST_P(potrSendThreadUnconfirmedTest, records_loss_at_half_sequence_space)
     after(50, [this]() { push_data(); });    // [状態] - 50 ミリ秒後に 2 個目を送る。
     stop_after(80);
     std::vector<uint32_t> reported;
+
     // [状態] - 未達を記録したときの次の通番を残す。
     ON_CALL(mock_porter_,
             potr_internal_report_undelivered(&ctx_, peer_id, POTR_UNDELIVERED_REASON_PEER_GONE, 0x80000002U, _))
@@ -311,6 +322,7 @@ TEST_P(potrSendThreadUnconfirmedTest, records_loss_at_half_sequence_space)
 
     // Assert
     EXPECT_EQ(2U, sent_.size()); // [確認_正常系 回数=PARAM] - DATA を 2 個送ること。
+
     // [確認_異常系 回数=PARAM] - 半周の直前は記録せず、半周に達した時点で未達を記録すること。
     EXPECT_EQ(std::vector<uint32_t>{2U}, reported);
 }

@@ -29,6 +29,7 @@ cplat_monotonic_time at_ms(int64_t milliseconds)
     cplat_monotonic_time t;
     t.tv_sec = 100 + milliseconds / 1000;
     t.tv_nsec = (milliseconds % 1000) * 1000000;
+
     return t;
 }
 
@@ -48,6 +49,7 @@ class TraceBufferTest : public Test
         part.data = data.data();
         part.size = data.size();
         cplat_monotonic_time now = at_ms(now_ms);
+
         return potr_internal_trace_buffer_push(&buffer, &part, 1U, &now, &stalled);
     }
 
@@ -61,6 +63,7 @@ class TraceBufferTest : public Test
     {
         size_t value = 0U;
         potr_internal_trace_buffer_get_state(&buffer, nullptr, &value, nullptr);
+
         return value;
     }
 
@@ -68,6 +71,7 @@ class TraceBufferTest : public Test
     {
         int value = -1;
         potr_internal_trace_buffer_get_state(&buffer, &value, nullptr, nullptr);
+
         return value;
     }
 
@@ -75,6 +79,7 @@ class TraceBufferTest : public Test
     {
         uint64_t value = 0U;
         potr_internal_trace_buffer_get_state(&buffer, nullptr, nullptr, &value);
+
         return value;
     }
 
@@ -95,14 +100,16 @@ TEST_F(TraceBufferTest, Init_InvalidArgument)
     // Act
     // [手順] - 上限に 0 を指定して potr_internal_trace_buffer_init() を呼び出す。
     int ret_zero = potr_internal_trace_buffer_init(&buffer, 0U, 1);
+
     // [手順] - buffer に nullptr を指定して potr_internal_trace_buffer_init() を呼び出す。
     int ret_null = potr_internal_trace_buffer_init(nullptr, 1000U, 1);
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_zero); // [確認_異常系] - 上限が 0 の場合に POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_null); // [確認_異常系] - buffer が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - 上限が 0 の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_zero);
+
+    // [確認_異常系] - buffer が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null);
 }
 
 // 記録を始めるまでは領域を確保せず、記録を受け付けないことを確認する。
@@ -114,6 +121,7 @@ TEST_F(TraceBufferTest, BeforeStart_IgnoresRecordsWithoutAllocation)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_malloc() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(0);
+
     // [Pre-Assert確認_正常系] - cplat_malloc_caller() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_malloc_caller(_, _, _, _)).Times(0);
 
@@ -124,9 +132,10 @@ TEST_F(TraceBufferTest, BeforeStart_IgnoresRecordsWithoutAllocation)
     int result = push_sized(100U, 0); // [手順] - 記録を始めずに、100 バイトの記録を積む。
 
     // Assert
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_IGNORED,
-              result);     // [確認_正常系] - 戻り値が POTR_TRACE_BUFFER_PUSH_IGNORED であること。
+    // [確認_正常系] - 戻り値が POTR_TRACE_BUFFER_PUSH_IGNORED であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_IGNORED, result);
     EXPECT_EQ(0U, used()); // [確認_正常系] - 使用量が 0 であること。
+
     // [確認_正常系] - 欠落として数えた件数が 0 であること。
     EXPECT_EQ(0U, potr_internal_trace_buffer_take_dropped(&buffer));
 }
@@ -139,6 +148,7 @@ TEST_F(TraceBufferTest, Suppress_StartsAtEightyPercent)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
@@ -150,6 +160,7 @@ TEST_F(TraceBufferTest, Suppress_StartsAtEightyPercent)
     {
         push_sized(100U, 0); // [手順] - 100 バイトの記録を 7 件積む (使用量 700)。
     }
+
     push_sized(99U, 0); // [手順] - 99 バイトの記録を 1 件積む (使用量 799、79.9%)。
     int suppressing_at_799 = potr_internal_trace_buffer_is_suppressing(&buffer);
     size_t used_at_799 = used();
@@ -174,12 +185,14 @@ TEST_F(TraceBufferTest, Suppress_KeptAboveFiftyPercentAndReleasedAtFifty)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
     push_sized(99U, 0);  // [状態] - 99 バイトの記録を 1 件積む。
     push_sized(100U, 0); // [状態] - 100 バイトの記録を 1 件積む。
     push_sized(101U, 0); // [状態] - 101 バイトの記録を 1 件積む。
+
     for (int i = 0; i < 5; i++)
     {
         push_sized(100U, 0); // [状態] - 100 バイトの記録を 5 件積む (使用量 800。抑制が始まる)。
@@ -203,6 +216,7 @@ TEST_F(TraceBufferTest, Suppress_KeptAboveFiftyPercentAndReleasedAtFifty)
     EXPECT_EQ(1, suppressing_at_701); // [確認_正常系] - 使用量 701 では、直前の抑制を維持していること。
     EXPECT_EQ(500U, used_at_release); // [確認_正常系] - 解除を確かめた時点の使用量が 500 であること。
     EXPECT_EQ(0, suppressing_at_500); // [確認_正常系] - 使用量 500 (50%) で抑制を解除していること。
+
     // [確認_正常系] - 解除の後に使用量が 700 へ戻っても、直前の状態 (抑制なし) を維持していること。
     EXPECT_EQ(0, suppressing_at_700_after_release);
 }
@@ -215,6 +229,7 @@ TEST_F(TraceBufferTest, Suppress_NotReleasedJustAboveFiftyPercent)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
@@ -240,9 +255,11 @@ TEST_F(TraceBufferTest, Overflow_CountsDropsAndKeepsStoredRecords)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 9; i++)
     {
         push_sized(100U, 0); // [状態] - 100 バイトの記録を 9 件積む (使用量 900)。
@@ -256,16 +273,20 @@ TEST_F(TraceBufferTest, Overflow_CountsDropsAndKeepsStoredRecords)
     int result_fit = push_sized(100U, 0);   // [手順] - 空きにちょうど収まる 100 バイトの記録を積む。
 
     // Assert
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED,
-              result_over); // [確認_正常系] - 101 バイトの記録の戻り値が DROPPED であること。
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED,
-              result_over2); // [確認_正常系] - 200 バイトの記録の戻り値が DROPPED であること。
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_ACCEPTED,
-              result_fit);    // [確認_正常系] - 100 バイトの記録の戻り値が ACCEPTED であること。
+    // [確認_正常系] - 101 バイトの記録の戻り値が DROPPED であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED, result_over);
+
+    // [確認_正常系] - 200 バイトの記録の戻り値が DROPPED であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED, result_over2);
+
+    // [確認_正常系] - 100 バイトの記録の戻り値が ACCEPTED であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_ACCEPTED, result_fit);
     EXPECT_EQ(10U, count());  // [確認_正常系] - 保持している記録が 10 件であること。
     EXPECT_EQ(1000U, used()); // [確認_正常系] - 使用量が 1000 であること。
+
     // [確認_正常系] - 欠落として数えた件数が 2 であること。
     EXPECT_EQ(2U, potr_internal_trace_buffer_take_dropped(&buffer));
+
     // [確認_正常系] - 取り出した後は、欠落として数えた件数が 0 に戻ること。
     EXPECT_EQ(0U, potr_internal_trace_buffer_take_dropped(&buffer));
 }
@@ -278,6 +299,7 @@ TEST_F(TraceBufferTest, NotSuppressCapable_NeverSuppressesAndCountsDrops)
     // [状態] - 上限 1000 バイト、抑制の対象でない指定で初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 0));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
@@ -289,15 +311,18 @@ TEST_F(TraceBufferTest, NotSuppressCapable_NeverSuppressesAndCountsDrops)
     {
         push_sized(100U, 0); // [手順] - 100 バイトの記録を 10 件積む (使用量 1000)。
     }
+
     int suppressing = potr_internal_trace_buffer_is_suppressing(&buffer);
     int result = push_sized(100U, 5000); // [手順] - 5 秒後に、100 バイトの記録を積む。
 
     // Assert
     EXPECT_EQ(0, suppressing); // [確認_正常系] - 使用率 100% でも抑制していないこと。
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED,
-              result);     // [確認_正常系] - 空きに収まらない記録の戻り値が DROPPED であること。
-    EXPECT_EQ(0, stalled); // [確認_正常系] - 停滞を検出していないこと。
+
+    // [確認_正常系] - 空きに収まらない記録の戻り値が DROPPED であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED, result);
+    EXPECT_EQ(0, stalled);                               // [確認_正常系] - 停滞を検出していないこと。
     EXPECT_EQ(POTR_TRACE_BUFFER_MODE_ACCEPTING, mode()); // [確認_正常系] - 受付の状態が ACCEPTING のままであること。
+
     // [確認_正常系] - 欠落として数えた件数が 1 であること。
     EXPECT_EQ(1U, potr_internal_trace_buffer_take_dropped(&buffer));
 }
@@ -310,9 +335,11 @@ TEST_F(TraceBufferTest, Closing_IgnoresSuppressionAndCountsDrops)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 8; i++)
     {
         push_sized(100U, 0); // [状態] - 100 バイトの記録を 8 件積む (使用量 800。抑制が始まる)。
@@ -333,9 +360,11 @@ TEST_F(TraceBufferTest, Closing_IgnoresSuppressionAndCountsDrops)
     EXPECT_EQ(0, suppressing_after_closing); // [確認_正常系] - 閉じる操作の開始で抑制を解除していること。
     EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_ACCEPTED, result_accept); // [確認_正常系] - 空きに収まる記録を受け付けること。
     EXPECT_EQ(0, suppressing_at_full);                         // [確認_正常系] - 使用率 100% でも抑制を始めないこと。
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED,
-              result_over);                              // [確認_正常系] - あふれた記録の戻り値が DROPPED であること。
+
+    // [確認_正常系] - あふれた記録の戻り値が DROPPED であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED, result_over);
     EXPECT_EQ(POTR_TRACE_BUFFER_MODE_ACCEPTING, mode()); // [確認_正常系] - 停滞として受付を止めていないこと。
+
     // [確認_正常系] - 欠落として数えた件数が 1 であること。
     EXPECT_EQ(1U, potr_internal_trace_buffer_take_dropped(&buffer));
 }
@@ -349,9 +378,11 @@ TEST_F(TraceBufferTest, Stall_DetectedAtOneSecondByPush)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 8; i++)
     {
         push_sized(100U, 0); // [状態] - 時刻 0 [ms] に 100 バイトの記録を 8 件積む (抑制が始まる)。
@@ -375,12 +406,15 @@ TEST_F(TraceBufferTest, Stall_DetectedAtOneSecondByPush)
     EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED, result_1000); // [確認_正常系] - 1000 [ms] の記録を欠落として数えること。
     EXPECT_EQ(1, stalled_1000);                             // [確認_正常系] - 1000 [ms] で停滞を検出すること。
     EXPECT_EQ(POTR_TRACE_BUFFER_MODE_HALTED, mode());       // [確認_正常系] - 受付の状態が HALTED であること。
+
     // [確認_正常系] - 抑制を解除していること。
     EXPECT_EQ(0, potr_internal_trace_buffer_is_suppressing(&buffer));
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED,
-              result_after);     // [確認_正常系] - 受付を止めた後の記録を欠落として数えること。
+
+    // [確認_正常系] - 受付を止めた後の記録を欠落として数えること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_DROPPED, result_after);
     EXPECT_EQ(0, stalled_after); // [確認_正常系] - 停滞の検出を 2 回伝えないこと。
     EXPECT_EQ(9U, count());      // [確認_正常系] - 受付済みの 9 件を保持していること。
+
     // [確認_正常系] - 欠落として数えた件数が 2 であること。
     EXPECT_EQ(2U, potr_internal_trace_buffer_take_dropped(&buffer));
 }
@@ -394,16 +428,20 @@ TEST_F(TraceBufferTest, Stall_DetectedAtOneSecondByPoll)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
     cplat_monotonic_time t_before = at_ms(5000);
+
     // [状態] - 抑制していない間に、5 秒後の時刻で potr_internal_trace_buffer_poll_stall() を呼び出しておく。
     int poll_not_suppressing = potr_internal_trace_buffer_poll_stall(&buffer, &t_before);
+
     for (int i = 0; i < 8; i++)
     {
         push_sized(100U, 10000); // [状態] - 時刻 10000 [ms] に 100 バイトの記録を 8 件積む (抑制が始まる)。
     }
+
     cplat_monotonic_time t_999 = at_ms(10999);
     cplat_monotonic_time t_1000 = at_ms(11000);
 
@@ -412,8 +450,10 @@ TEST_F(TraceBufferTest, Stall_DetectedAtOneSecondByPoll)
     // Act
     // [手順] - 抑制の開始から 999 [ms] 後の時刻で potr_internal_trace_buffer_poll_stall() を呼び出す。
     int poll_999 = potr_internal_trace_buffer_poll_stall(&buffer, &t_999);
+
     // [手順] - 抑制の開始から 1000 [ms] 後の時刻で potr_internal_trace_buffer_poll_stall() を呼び出す。
     int poll_1000 = potr_internal_trace_buffer_poll_stall(&buffer, &t_1000);
+
     // [手順] - 同じ時刻でもう一度 potr_internal_trace_buffer_poll_stall() を呼び出す。
     int poll_again = potr_internal_trace_buffer_poll_stall(&buffer, &t_1000);
 
@@ -423,6 +463,7 @@ TEST_F(TraceBufferTest, Stall_DetectedAtOneSecondByPoll)
     EXPECT_EQ(1, poll_1000);                          // [確認_正常系] - 1000 [ms] で 1 を返すこと。
     EXPECT_EQ(0, poll_again);                         // [確認_正常系] - 検出の後は 0 を返すこと。
     EXPECT_EQ(POTR_TRACE_BUFFER_MODE_HALTED, mode()); // [確認_正常系] - 受付の状態が HALTED であること。
+
     // [確認_正常系] - 抑制を解除していること。
     EXPECT_EQ(0, potr_internal_trace_buffer_is_suppressing(&buffer));
     EXPECT_EQ(8U, count()); // [確認_正常系] - 受付済みの 8 件を保持していること。
@@ -436,13 +477,16 @@ TEST_F(TraceBufferTest, Stall_TimerRestartsOnProgress)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 9; i++)
     {
         push_sized(100U, 0); // [状態] - 時刻 0 [ms] に 100 バイトの記録を 9 件積む (8 件目で抑制が始まる)。
     }
+
     cplat_monotonic_time t_1599 = at_ms(1599);
     cplat_monotonic_time t_1600 = at_ms(1600);
 
@@ -451,8 +495,10 @@ TEST_F(TraceBufferTest, Stall_TimerRestartsOnProgress)
     // Act
     consume(1U, 600); // [手順] - 時刻 600 [ms] に 1 件を取り除く (使用量 800。抑制は続く)。
     int suppressing_after_progress = potr_internal_trace_buffer_is_suppressing(&buffer);
+
     // [手順] - 時刻 1599 [ms] (進捗から 999 [ms]) で potr_internal_trace_buffer_poll_stall() を呼び出す。
     int poll_1599 = potr_internal_trace_buffer_poll_stall(&buffer, &t_1599);
+
     // [手順] - 時刻 1600 [ms] (進捗から 1000 [ms]) で potr_internal_trace_buffer_poll_stall() を呼び出す。
     int poll_1600 = potr_internal_trace_buffer_poll_stall(&buffer, &t_1600);
 
@@ -471,18 +517,23 @@ TEST_F(TraceBufferTest, Halted_KeepsAcceptedRecordsReadable)
     size_t bytes = 0U;
     uint64_t records = 0U;
     uint32_t generation = 0U;
+
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 8; i++)
     {
         // [状態] - 時刻 0 [ms] に、値 1 から 8 で埋めた 100 バイトの記録を 8 件積む。
         push_sized(100U, 0, static_cast<uint8_t>(i + 1));
     }
+
     cplat_monotonic_time t_1000 = at_ms(1000);
+
     // [状態] - 時刻 1000 [ms] に停滞を検出させる。
     // [状態確認] - potr_internal_trace_buffer_poll_stall() の戻り値が 1 であること。
     ASSERT_EQ(1, potr_internal_trace_buffer_poll_stall(&buffer, &t_1000));
@@ -501,8 +552,9 @@ TEST_F(TraceBufferTest, Halted_KeepsAcceptedRecordsReadable)
     EXPECT_EQ(1U, out[0]);   // [確認_正常系] - 先頭が最も古い記録 (値 1) であること。
     EXPECT_EQ(8U, out[735]); // [確認_正常系] - 末尾が最も新しい記録 (値 8) であること。
     EXPECT_EQ(0U, count());  // [確認_正常系] - 取り除いた後の件数が 0 であること。
-    EXPECT_EQ(POTR_TRACE_BUFFER_MODE_HALTED,
-              mode()); // [確認_正常系] - 取り除いた後も、受付の状態が HALTED のままであること。
+
+    // [確認_正常系] - 取り除いた後も、受付の状態が HALTED のままであること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_MODE_HALTED, mode());
 }
 
 // 停滞で受付を止めたことを、受付を終えた後も返し、次に受付を始めると返さなくなることを確認する。
@@ -513,6 +565,7 @@ TEST_F(TraceBufferTest, WasHalted_KeptAfterStopUntilNextStart)
     // [状態] - 上限 1000 バイトで初期化し、記録を始める。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
     push_sized(800U, 0); // [状態] - 時刻 0 [ms] に、使用率が 80% になる記録を積み、抑制を始めさせる。
@@ -522,6 +575,7 @@ TEST_F(TraceBufferTest, WasHalted_KeptAfterStopUntilNextStart)
 
     // Act
     int halted_before_stall = potr_internal_trace_buffer_was_halted(&buffer);
+
     // [手順] - 時刻 1000 [ms] に potr_internal_trace_buffer_poll_stall() を呼び出し、停滞を検出させる。
     int detected = potr_internal_trace_buffer_poll_stall(&buffer, &t_1000);
     int halted_after_stall = potr_internal_trace_buffer_was_halted(&buffer);
@@ -535,8 +589,9 @@ TEST_F(TraceBufferTest, WasHalted_KeptAfterStopUntilNextStart)
     EXPECT_EQ(0, halted_before_stall); // [確認_正常系] - 停滞の前は、戻り値が 0 であること。
     EXPECT_EQ(1, detected);            // [確認_正常系] - 停滞を検出すること。
     EXPECT_EQ(1, halted_after_stall);  // [確認_正常系] - 停滞の後は、戻り値が 1 であること。
-    EXPECT_EQ(POTR_TRACE_BUFFER_MODE_OFF,
-              mode_after_stop);      // [確認_正常系] - 受付を終えると、受付の状態が OFF になること。
+
+    // [確認_正常系] - 受付を終えると、受付の状態が OFF になること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_MODE_OFF, mode_after_stop);
     EXPECT_EQ(1, halted_after_stop); // [確認_正常系] - 受付を終えた後も、戻り値が 1 のままであること。
     EXPECT_EQ(POTR_OK, start_ret); // [確認_正常系] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     EXPECT_EQ(0, halted_after_start); // [確認_正常系] - 受付を始め直した後は、戻り値が 0 に戻ること。
@@ -550,12 +605,15 @@ TEST_F(TraceBufferTest, Peek_BatchesUpToSoftLimit)
     size_t bytes = 0U;
     uint64_t records = 0U;
     uint32_t generation = 0U;
+
     // [状態] - 上限 4000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 4000U, 0));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 5; i++)
     {
         push_sized(108U, 0); // [状態] - 内容が 100 バイトの記録を 5 件積む。
@@ -567,16 +625,20 @@ TEST_F(TraceBufferTest, Peek_BatchesUpToSoftLimit)
     // [手順] - まとめる大きさ 299 で potr_internal_trace_buffer_peek() を呼び出す。
     potr_internal_trace_buffer_peek(&buffer, out, sizeof(out), 299U, &bytes, &records, &generation);
     uint64_t records_299 = records;
+
     // [手順] - まとめる大きさ 300 で potr_internal_trace_buffer_peek() を呼び出す。
     potr_internal_trace_buffer_peek(&buffer, out, sizeof(out), 300U, &bytes, &records, &generation);
     uint64_t records_300 = records;
     size_t bytes_300 = bytes;
+
     // [手順] - まとめる大きさ 301 で potr_internal_trace_buffer_peek() を呼び出す。
     potr_internal_trace_buffer_peek(&buffer, out, sizeof(out), 301U, &bytes, &records, &generation);
     uint64_t records_301 = records;
+
     // [手順] - まとめる大きさ 50 (1 件より小さい) で potr_internal_trace_buffer_peek() を呼び出す。
     int ret_small = potr_internal_trace_buffer_peek(&buffer, out, sizeof(out), 50U, &bytes, &records, &generation);
     uint64_t records_small = records;
+
     // [手順] - 複製先の長さ 99 (1 件より小さい) で potr_internal_trace_buffer_peek() を呼び出す。
     int ret_full = potr_internal_trace_buffer_peek(&buffer, out, 99U, 1000U, &bytes, &records, &generation);
 
@@ -602,18 +664,21 @@ TEST_F(TraceBufferTest, Peek_SplitsAtGenerationBoundary)
     size_t bytes = 0U;
     uint64_t records = 0U;
     uint32_t generation = 0U;
+
     // [状態] - 上限 4000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 4000U, 0));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
     uint32_t generation_1 = potr_internal_trace_buffer_advance_generation(&buffer); // [状態] - 設定の世代を進める。
     push_sized(108U, 0, 1U); // [状態] - 値 1 で埋めた記録を 2 件積む。
     push_sized(108U, 0, 1U);
-    uint32_t generation_2 =
-        potr_internal_trace_buffer_advance_generation(&buffer); // [状態] - 設定の世代をもう一度進める。
-    push_sized(108U, 0, 2U);                                    // [状態] - 値 2 で埋めた記録を 1 件積む。
+
+    // [状態] - 設定の世代をもう一度進める。
+    uint32_t generation_2 = potr_internal_trace_buffer_advance_generation(&buffer);
+    push_sized(108U, 0, 2U); // [状態] - 値 2 で埋めた記録を 1 件積む。
 
     // Pre-Assert
     ASSERT_NE(generation_1, generation_2); // [Pre-Assert確認_正常系] - 2 つの世代の値が異なること。
@@ -625,6 +690,7 @@ TEST_F(TraceBufferTest, Peek_SplitsAtGenerationBoundary)
     uint32_t generation_first = generation;
     uint8_t value_first = out[0];
     consume(records, 0);
+
     // [手順] - もう一度 potr_internal_trace_buffer_peek() を呼び出す。
     potr_internal_trace_buffer_peek(&buffer, out, sizeof(out), 1000U, &bytes, &records, &generation);
 
@@ -645,9 +711,11 @@ TEST_F(TraceBufferTest, Ring_WrapsAround)
     size_t bytes = 0U;
     uint64_t records = 0U;
     uint32_t generation = 0U;
+
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 0));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
@@ -665,6 +733,7 @@ TEST_F(TraceBufferTest, Ring_WrapsAround)
     // Act
     // [手順] - 300 バイトと 392 バイトの 2 つの領域からなる記録 (使用量 700) を積む。位置 600 から始まり、末尾をまたぐ。
     int result = potr_internal_trace_buffer_push(&buffer, parts, 2U, &now, &stalled);
+
     // [手順] - potr_internal_trace_buffer_peek() を呼び出す。
     int ret = potr_internal_trace_buffer_peek(&buffer, out, sizeof(out), 1000U, &bytes, &records, &generation);
 
@@ -686,9 +755,11 @@ TEST_F(TraceBufferTest, DiscardAll_ReturnsCountAndReleasesSuppression)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 8; i++)
     {
         push_sized(100U, 0); // [状態] - 100 バイトの記録を 8 件積む (抑制が始まる)。
@@ -704,6 +775,7 @@ TEST_F(TraceBufferTest, DiscardAll_ReturnsCountAndReleasesSuppression)
     EXPECT_EQ(8U, discarded); // [確認_正常系] - 捨てた件数が 8 であること。
     EXPECT_EQ(0U, used());    // [確認_正常系] - 使用量が 0 であること。
     EXPECT_EQ(0U, count());   // [確認_正常系] - 保持している件数が 0 であること。
+
     // [確認_正常系] - 抑制を解除していること。
     EXPECT_EQ(0, potr_internal_trace_buffer_is_suppressing(&buffer));
 }
@@ -716,9 +788,11 @@ TEST_F(TraceBufferTest, Stop_KeepsAcceptedRecordsAndIgnoresNewOnes)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
+
     for (int i = 0; i < 8; i++)
     {
         push_sized(100U, 0); // [状態] - 100 バイトの記録を 8 件積む (抑制が始まる)。
@@ -731,11 +805,13 @@ TEST_F(TraceBufferTest, Stop_KeepsAcceptedRecordsAndIgnoresNewOnes)
     int result = push_sized(100U, 0);         // [手順] - 100 バイトの記録を積む。
 
     // Assert
-    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_IGNORED,
-              result);      // [確認_正常系] - 戻り値が POTR_TRACE_BUFFER_PUSH_IGNORED であること。
+    // [確認_正常系] - 戻り値が POTR_TRACE_BUFFER_PUSH_IGNORED であること。
+    EXPECT_EQ(POTR_TRACE_BUFFER_PUSH_IGNORED, result);
     EXPECT_EQ(8U, count()); // [確認_正常系] - 受付済みの 8 件を保持していること。
+
     // [確認_正常系] - 抑制を解除していること。
     EXPECT_EQ(0, potr_internal_trace_buffer_is_suppressing(&buffer));
+
     // [確認_正常系] - 欠落として数えた件数が 0 であること。
     EXPECT_EQ(0U, potr_internal_trace_buffer_take_dropped(&buffer));
 }
@@ -747,8 +823,10 @@ TEST_F(TraceBufferTest, Start_OutOfMemory)
     // [状態] - 上限 1000 バイトで初期化する。
     // [状態確認] - potr_internal_trace_buffer_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_init(&buffer, 1000U, 1));
+
     // [状態] - cplat_malloc() から nullptr を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc(_)).WillByDefault(Return(nullptr));
+
     // [状態] - cplat_malloc_caller() から nullptr を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc_caller(_, _, _, _)).WillByDefault(Return(nullptr));
 

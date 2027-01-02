@@ -316,10 +316,12 @@ inline int send_datagram(cplat_socket_watch *watch, const void *data, size_t siz
         if ((packet_flags(data, size, &seq) & POTR_FLAG_DATA) != 0U)
         {
             DataObserver observe;
+
             {
                 std::lock_guard<std::mutex> lock(s_mutex);
                 observe = s_on_data;
             }
+
             if (observe)
             {
                 observe(seq, endpoint);

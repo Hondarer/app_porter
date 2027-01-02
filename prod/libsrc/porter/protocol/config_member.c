@@ -79,6 +79,7 @@ int potr_internal_ipv4_range_parse(const char *text, potr_internal_ipv4_range *r
     }
 
     addr_hbo = cplat_ntoh32(addr_nbo);
+
     if (prefix_len == 0U)
     {
         mask = 0U;
@@ -315,6 +316,7 @@ int potr_internal_member_id_resolve(const potr_service_def *service, uint32_t *m
         {
             match_count++;
             matched_id = service->members[i].member_id;
+
             if (match_count > 1U)
             {
                 break;

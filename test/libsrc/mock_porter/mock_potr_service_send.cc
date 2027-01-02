@@ -34,6 +34,7 @@ MOCK_WEAK_IMPL(int, potr_service_send, potr_context *handle, potr_peer_id peer_i
     {
         printf("  > %s %p, %" PRIu64 ", %p, %zu, %d, %p", __func__, (void *)handle, peer_id, data, size, flags,
                (void *)results);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

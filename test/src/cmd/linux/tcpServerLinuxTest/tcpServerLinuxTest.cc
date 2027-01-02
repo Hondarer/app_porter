@@ -61,23 +61,30 @@ TEST(tcpServerLinuxTest, worker_closes_connection_when_write_fails)
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
+
     // [状態] - bind() でループバックの空きポートへ割り当てる。
     // [状態確認] - bind() の戻り値が 0 であること。
     ASSERT_EQ(0, bind(server_fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)));
+
     // [状態] - 待ち受けを開始する。
     // [状態確認] - listen() の戻り値が 0 であること。
     ASSERT_EQ(0, listen(server_fd, 1));
+
     // [状態] - 割り当てられたポートを取得する。
     // [状態確認] - getsockname() の戻り値が 0 であること。
     ASSERT_EQ(0, getsockname(server_fd, reinterpret_cast<struct sockaddr *>(&addr), &addr_len));
     int client_fd = socket(AF_INET, SOCK_STREAM, 0); // [状態] - クライアントのソケットを作成する。
     ASSERT_GE(client_fd, 0);                         // [状態確認] - socket() の戻り値が 0 以上であること。
+
     // [状態] - ワーカーの待ち受けへ接続する。
     // [状態確認] - connect() の戻り値が 0 であること。
     ASSERT_EQ(0, connect(client_fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)));
+
     // [状態] - ワーカーがエコーするデータを送る。
     // [状態確認] - send() の戻り値が 5 であること。
     ASSERT_EQ(5, send(client_fd, "hello", 5, 0));
+
+    // [状態] - write() から、ワーカーのループの継続フラグを 0 にして、errno に EPIPE を設定して -1 を返すように既定動作を設定する。
     ON_CALL(mock_unistd, write(_, _, _, _, _, 5U))
         .WillByDefault(
             [](const char *, const int, const char *, int, const void *, size_t) -> ssize_t
@@ -85,7 +92,7 @@ TEST(tcpServerLinuxTest, worker_closes_connection_when_write_fails)
                 errno = EPIPE;
                 tcpserver_test_stop_running();
                 return -1;
-            }); // [状態] - write() から、ワーカーのループの継続フラグを 0 にして、errno に EPIPE を設定して -1 を返すように既定動作を設定する。
+            });
 
     // Pre-Assert
 

@@ -11,10 +11,12 @@ MOCK_WEAK_IMPL(int, potr_internal_send_queue_push_wait_epoch, potr_internal_send
                cplat_atomic_i32 *running)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_send_queue_push_wait_epoch(q, peer_id, peer_drop_epoch, flags, payload,
                                                                        payload_size, running);
     }
+
     return mock_ret;
 }

@@ -73,14 +73,17 @@ class potrSendThreadEmissionTest : public Test
         {
             return POTR_ERR_INVALID_ARGUMENT;
         }
+
         const size_t slot = win->next_seq % win->window_size;
         payloads[slot].assign(packet->payload, packet->payload + cplat_ntoh16(packet->payload_size));
         packets[slot] = *packet;
         packets[slot].payload = payloads[slot].data();
+
         if (++win->next_seq - win->base_seq > win->window_size)
         {
             ++win->base_seq;
         }
+
         return POTR_OK;
     }
 
@@ -90,7 +93,9 @@ class potrSendThreadEmissionTest : public Test
         {
             return POTR_ERR_NOT_FOUND;
         }
+
         *packet = packets[seq % win->window_size];
+
         return POTR_OK;
     }
 
@@ -101,6 +106,7 @@ class potrSendThreadEmissionTest : public Test
         {
             return POTR_OK;
         }
+
         potr_packet ping = {};
         potr_internal_packet_session_hdr identity = {};
         uint8_t health[POTR_MAX_PATH] = {};
@@ -111,11 +117,14 @@ class potrSendThreadEmissionTest : public Test
         {
             ret = potr_internal_packet_seal_for_context(ctx, &ctx->tx_session, &ping, wire, &size);
         }
+
         if (ret == POTR_OK)
         {
             ret = potr_internal_tcp_send_all_locked(ctx, path, wire, size, nullptr, nullptr);
         }
+
         announced[path] = ret == POTR_OK;
+
         return ret;
     }
 };
@@ -141,12 +150,16 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
     ctx.crypto_buf_size = sizeof(sealed);
     packed[POTR_PACKET_HEADER_SIZE] = 7;
     packed[POTR_PACKET_HEADER_SIZE + 1] = 8;
+
     // [状態確認] - グループ状態のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
+
     // [状態確認] - 送信ウィンドウのロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+
     // [状態確認] - 平文を保持する送信ウィンドウを作成できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
+
     // [状態] - 各送出の単調増加時計を進める。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
@@ -157,6 +170,7 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
                 monotonic += 100;
                 return CPLAT_OK;
             });
+
     // [状態] - 各送出の実時刻を進める。
     ON_CALL(mock_cplat, cplat_utc_time_now(_))
         .WillByDefault(
@@ -167,9 +181,11 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
                 return CPLAT_OK;
             });
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - 共有の送信セッションで通番 1 までを使用済みにする。
     ctx.tx_session.next_counter_hi = 0U;
     ctx.tx_session.next_counter_lo = 2U;
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 各経路への送出に対応して暗号化を 2 回呼ぶこと。
     // [Pre-Assert手順] - nonce を収集し暗号化へ委譲する。
@@ -184,6 +200,7 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
                 nonces.insert(saved);
                 return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
             });
+
     // [Pre-Assert確認_正常系] - DATA を 2 経路へ計 2 回送出すること。
     // [Pre-Assert手順] - ワイヤーを保存して送信成功を返す。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _))
@@ -195,35 +212,45 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
                 emitted.emplace_back(bytes, bytes + size);
                 return POTR_OK;
             });
+
     // Act
     int actual_ret = test_flush_packed(&ctx, 2);
+
     // [手順] - DATA を 2 経路へ送出する。
     potr_packet retained = {};
+
     // [状態確認] - 保持された DATA を取り出せること。
     ASSERT_EQ(POTR_OK, potr_internal_window_send_get(&ctx.send_window, 0, &retained));
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                     // [確認_正常系] - DATA の送出が成功すること。
     EXPECT_EQ(2U, nonces.size());                       // [確認_正常系] - すべての nonce が異なること。
     ASSERT_EQ(2U, emitted.size());                      // [確認_正常系] - 全経路への送出を捕捉できること。
     EXPECT_EQ(2U, cplat_ntoh16(retained.payload_size)); // [確認_正常系] - ウィンドウは認証タグを保持しないこと。
+
     // [確認_正常系] - ウィンドウは暗号化フラグを保持しないこと。
     EXPECT_EQ(POTR_FLAG_DATA, cplat_ntoh16(retained.flags));
+
     // [確認_正常系] - 再送用の平文が元の DATA と一致すること。
     EXPECT_EQ(0, std::memcmp(retained.payload, packed + POTR_PACKET_HEADER_SIZE, 2));
     const std::array<int64_t, 2> expected_elapsed_nsec = {200, 300};
+
     for (size_t i = 0; i < emitted.size(); i++)
     {
         potr_packet packet = {};
+
         // [確認_正常系 回数=2] - 各送出ワイヤーが解析可能であること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
         EXPECT_EQ(2U + i, packet.tx_counter);                      // [確認_正常系 回数=2] - 経路複製でも採番すること。
         EXPECT_EQ(10 + static_cast<int64_t>(i), packet.tx_tv_sec); // [確認_正常系 回数=2] - 実時刻を取得し直すこと。
+
         // [確認_正常系 回数=2] - packet.time_state が POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID と一致すること。
         EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, packet.time_state);
         EXPECT_EQ(0, packet.elapsed_sec); // [確認_正常系 回数=2] - packet.elapsed_sec が 0 であること。
         EXPECT_EQ(expected_elapsed_nsec[i], packet.elapsed_nsec); // [確認_正常系 回数=2] - 経過時間を取得し直すこと。
         EXPECT_EQ(0U, packet.seq_num);                            // [確認_正常系 回数=2] - DATA の通番を保持すること。
     }
+
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
@@ -249,18 +276,23 @@ TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
     ctx.crypto_buf_size = sizeof(sealed);
     ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
     ctx.tcp_conn_fd[1] = static_cast<cplat_socket>(8);
+
     // [状態確認] - TCP の保持ウィンドウを作成できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 2, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態確認] - グループ状態のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
+
     // [状態確認] - 送信ウィンドウのロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+
     for (size_t i = 0; i < 2; i++)
     {
         // [状態確認] - 経路ごとのロックを作成できること。
         ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
     }
+
     ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
         .WillByDefault(
             [&](cplat_local_lock *lock, cplat_timespan timeout)
@@ -276,12 +308,15 @@ TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
                 locked.erase(lock);
                 return delegate_real_cplat_local_lock_unlock(lock);
             }); // [状態] - ロック解除を記録する。
+
     // [状態] - 2 経路とも書き込み可能とする。
     ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - 共有の送信セッションで通番 3 までを使用済みにする。
     ctx.tx_session.next_counter_hi = 0U;
     ctx.tx_session.next_counter_lo = 4U;
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - PING、DATA をそれぞれ 2 経路で暗号化すること。
     // [Pre-Assert手順] - ロック保持を確認して暗号化へ委譲する。
@@ -295,6 +330,7 @@ TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
                 // [Pre-Assert確認_正常系 回数=4] - 暗号化時に送信経路のロックを保持すること。
                 return delegate_real_cplat_crypto_encrypt(out, dst_size, input, src_size, key, nonce, aad, aad_size);
             });
+
     // [Pre-Assert確認_正常系] - 各封緘の直後に TCP へ計 4 回書き込むこと。
     // [Pre-Assert手順] - ワイヤーの送出通番を収集する。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))
@@ -311,23 +347,30 @@ TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
                 counters.push_back(packet.tx_counter);
                 return POTR_OK;
             });
+
     // Act
     // [手順] - PING、DATA を各経路へ書き込む。
     int actual_ret_data = test_flush_packed(&ctx, 2);
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_data); // [確認_正常系] - DATA の送出が成功すること。
     ASSERT_EQ(4U, counters.size());      // [確認_正常系] - 4 回の書き込みを捕捉すること。
+
     for (size_t i = 0; i < counters.size(); i++)
     {
         EXPECT_EQ(4U + i, counters[i]); // [確認_正常系 回数=4] - 経路内で採番順と書き込み順が一致すること。
     }
+
     EXPECT_TRUE(locked.empty()); // [確認_正常系] - 送出終了時にロックを解除すること。
+
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
+
     for (size_t i = 0; i < 2; i++)
     {
         delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[i]);
     }
+
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }
@@ -354,24 +397,31 @@ TEST_F(potrSendThreadEmissionTest, selected_data_paths)
     ctx.send_wire_buf = packed;
     ctx.crypto_buf = sealed;
     ctx.crypto_buf_size = sizeof(sealed);
+
     // [状態確認] - グループ状態のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
+
     // [状態確認] - ウィンドウのロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+
     // [状態確認] - 送信ウィンドウを初期化できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
+
+    // [状態] - cplat_monotonic_time_now() から、出力に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            }); // [状態] - cplat_monotonic_time_now() から、出力に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
     ctx.started_at = cplat_monotonic_time{1, 0};
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - 共有の送信セッションで通番 0 までを使用済みにする。
     ctx.tx_session.next_counter_hi = 0U;
     ctx.tx_session.next_counter_lo = 1U;
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - DATA を 1 経路に 1 回送ること。
     // [Pre-Assert手順] - 種別ごとの送出経路を記録する。
@@ -392,15 +442,20 @@ TEST_F(potrSendThreadEmissionTest, selected_data_paths)
                 }
                 return POTR_OK;
             });
+
     // Act
     // [手順] - 起動直後の DATA を送る。
     int actual_ret = test_flush_packed(&ctx, 2);
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - DATA の送信が成功すること。
+
     // [確認_正常系] - DATA は最優先グループだけに送ること。
     EXPECT_EQ((std::vector<cplat_socket>{7}), data_paths);
+
     // [確認_正常系] - 共有の送信セッションの次の通番から順に採番すること。
     EXPECT_EQ((std::vector<uint64_t>{1}), counters);
+
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
@@ -432,21 +487,26 @@ TEST_F(potrSendThreadEmissionTest, tcp_failover_replays_retained_window_before_n
     ctx.tcp_conn_fd[1] = static_cast<cplat_socket>(8);
     ctx.path_logical_alive[0] = ctx.path_logical_alive[1] = 1;
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 2, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態確認] - グループ状態のロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.callback_mutex));
+
     // [状態確認] - 送信ウィンドウのロックを作成できること。
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
+
     for (size_t i = 0; i < 2; i++)
     {
         // [状態確認] - TCP 経路ごとのロックを作成できること。
         ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.tcp_send_mutex[i]));
     }
+
     // [状態確認] - 直近 3 通番のウィンドウを用意できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 3, 128));
-    ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _))
-        .WillByDefault(Return(
-            POTR_OK)); // [状態] - potr_internal_tcp_check_writable() から POTR_OK を返すように既定動作を設定する。
+
+    // [状態] - potr_internal_tcp_check_writable() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_tcp_check_writable(_, _)).WillByDefault(Return(POTR_OK));
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 旧経路の PING と DATA 5 件、新経路の PING と DATA 4 件の計 11 回書くこと。
     // [Pre-Assert手順] - DATA の通番と経路を保存する。
@@ -467,31 +527,39 @@ TEST_F(potrSendThreadEmissionTest, tcp_failover_replays_retained_window_before_n
                 }
                 return POTR_OK;
             });
+
     // Act
     // [手順] - 5 通番を送った後に旧グループを不達にして次の DATA を送る。
     for (size_t i = 0; i < 5; i++)
     {
         actual_ret_initial[i] = test_flush_packed(&ctx, 2);
     }
+
     ctx.path_logical_alive[0] = 0;
     selection.selected_paths = selection.data_paths = 0x02;
     selection.tcp_resend = 1;
     int actual_ret_switch = test_flush_packed(&ctx, 2);
+
     // Assert
     for (size_t i = 0; i < 5; i++)
     {
         EXPECT_EQ(POTR_OK, actual_ret_initial[i]); // [確認_正常系 回数=5] - 旧グループへの送信が成功すること。
     }
+
     EXPECT_EQ(POTR_OK, actual_ret_switch); // [確認_正常系] - 切り替え後の送信が成功すること。
+
     // [確認_正常系] - 直近 3 通番を古い順に送り直してから新しい通番を書くこと。
     EXPECT_EQ((std::vector<uint32_t>{2, 3, 4, 5}), replayed);
+
     // [確認_正常系] - DATA を選択したグループだけに送ること。
     EXPECT_EQ((std::vector<cplat_socket>{7, 7, 7, 7, 7, 8, 8, 8, 8}), emitted_paths);
     EXPECT_EQ(6U, ctx.send_window.next_seq); // [確認_正常系] - 送り直しでは DATA 通番を消費しないこと。
+
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
+
     for (size_t i = 0; i < 2; i++)
     {
         delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[i]);

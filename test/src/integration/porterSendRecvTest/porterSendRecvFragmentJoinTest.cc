@@ -90,11 +90,13 @@ class raw_sender
         source.port = cplat_hton16(src_port);
         destination_.address = cplat_hton32(0x7F000001U);
         destination_.port = cplat_hton16(dst_port);
+
         if (is_tcp)
         {
             return cplat_socket_open(CPLAT_SOCKET_TCP, &socket_, nullptr) == CPLAT_OK &&
                    cplat_socket_connect(socket_, &destination_, nullptr) == CPLAT_OK;
         }
+
         return cplat_socket_open(CPLAT_SOCKET_UDP, &socket_, nullptr) == CPLAT_OK &&
                cplat_socket_bind(socket_, &source, nullptr) == CPLAT_OK;
     }
@@ -114,10 +116,12 @@ class raw_sender
         put_be(packet, POTR_PKT_OFF_PROTOCOL_VERSION, POTR_PROTOCOL_VERSION, POTR_PKT_SIZE_PROTOCOL_VERSION);
         put_be(packet, POTR_PKT_OFF_TX_COUNTER, next_counter_++, POTR_PKT_SIZE_TX_COUNTER);
         packet.insert(packet.end(), payload.begin(), payload.end());
+
         if (is_tcp_ != 0)
         {
             return cplat_socket_send_all(socket_, packet.data(), packet.size(), nullptr) == CPLAT_OK;
         }
+
         return cplat_socket_sendto(socket_, packet.data(), packet.size(), &destination_, &sent, nullptr) == CPLAT_OK;
     }
 
@@ -155,13 +159,16 @@ TEST_P(porterSendRecvFragmentJoinTest, notifies_only_messages_received_from_thei
         std::lock_guard<std::mutex> lock(s_mutex);
         s_received.clear();
     }
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
     porter_test_init_global_time_settings(global);
+
     // [状態] - 相手が FIN に応答しないため、閉じる期限を 0 秒とする。
     global.close_timeout = porter_test_time_setting_ms(0U);
     porter_test_init_service_time_settings(service);
@@ -174,15 +181,18 @@ TEST_P(porterSendRecvFragmentJoinTest, notifies_only_messages_received_from_thei
     service.max_peers = 4U;
     service.dst_port = ports[0];
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+
     if (param.type != POTR_TYPE_UNICAST_BIDIR_N1)
     {
         service.src_port = is_tcp ? static_cast<uint16_t>(0U) : ports[1];
         cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     }
+
     // [状態] - param の種別の受信側を開く。
     // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          record_event, &receiver, nullptr));
+
     // [状態] - 相手を演じる送信側を用意する。
     // [状態確認] - sender.open() の戻り値が true であること。
     ASSERT_TRUE(sender.open(is_tcp, ports[1], ports[0]));
@@ -194,19 +204,24 @@ TEST_P(porterSendRecvFragmentJoinTest, notifies_only_messages_received_from_thei
     // [状態確認] - PING の sender.send() の戻り値が true であること。
     ASSERT_TRUE(
         sender.send(POTR_FLAG_PING, param.first_seq, std::vector<uint8_t>(POTR_MAX_PATH, POTR_PING_STATE_NORMAL)));
+
     for (uint32_t i = 0U; i < elements.size(); i++)
     {
         std::vector<uint8_t> payload(POTR_PAYLOAD_ELEM_HDR_SIZE, 0U);
         put_be(payload, 0U, elements[i].first, 2U);
         put_be(payload, POTR_ELEM_HDR_PLEN_OFF, elements[i].second.size(), 4U);
         payload.insert(payload.end(), elements[i].second.begin(), elements[i].second.end());
+
         // [手順] - 途中の断片 (通番 param.first_seq)、最後の断片、分割しない "X"、2 個に分割した "YZ" を順に送信する。
         // [状態確認] - DATA の sender.send() の戻り値が true であること。
         ASSERT_TRUE(sender.send(POTR_FLAG_DATA, param.first_seq + i, payload));
     }
+
     std::vector<std::string> received;
+
     {
         std::unique_lock<std::mutex> lock(s_mutex);
+
         // [手順] - "YZ" が通知されるまで待機する。
         s_changed.wait_for(lock, std::chrono::seconds(10),
                            [] { return !s_received.empty() && s_received.back() == "YZ"; });

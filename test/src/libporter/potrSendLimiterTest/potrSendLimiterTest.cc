@@ -90,10 +90,13 @@ TEST_F(potrSendLimiterTest, starts_full)
     // Act
     // [手順] - 8,000 bit/s と集中許容量 2,944 バイトを指定して potr_internal_send_limiter_init() を呼び出す。
     const int init_ret = potr_internal_send_limiter_init(&limiter_, 8000U, 2944U);
+
     // [手順] - 時刻を進めずに、2,944 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int full_ret = potr_internal_send_limiter_check(&limiter_, 2944U, &available_full, &wait_full);
+
     // [手順] - 2,944 バイトを指定して potr_internal_send_limiter_consume() を呼び出す。
     const int consume_ret = potr_internal_send_limiter_consume(&limiter_, 2944U);
+
     // [手順] - 時刻を進めずに、1 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int empty_ret = potr_internal_send_limiter_check(&limiter_, 1U, &available_empty, &wait_empty);
 
@@ -107,6 +110,7 @@ TEST_F(potrSendLimiterTest, starts_full)
     EXPECT_EQ(POTR_OK, empty_ret);    // [確認_正常系] - 2 回目の確かめる操作の戻り値が POTR_OK であること。
     EXPECT_EQ(0U, available_empty);   // [確認_正常系] - available_empty が 0 であること。
     EXPECT_EQ(0, wait_empty.tv_sec);  // [確認_正常系] - wait_empty.tv_sec が 0 であること。
+
     // [確認_正常系] - wait_empty.tv_nsec が 1000000 であること。(8 ビットがたまるまでの時間であることの確認)
     EXPECT_EQ(1000000, wait_empty.tv_nsec);
 }
@@ -124,10 +128,13 @@ TEST_F(potrSendLimiterTest, init_rejects_invalid_values)
     // Act
     // [手順] - limiter に nullptr を指定して potr_internal_send_limiter_init() を呼び出す。
     const int null_ret = potr_internal_send_limiter_init(nullptr, 8000U, 1472U);
+
     // [手順] - 速度に 0 を指定して potr_internal_send_limiter_init() を呼び出す。
     const int zero_rate_ret = potr_internal_send_limiter_init(&limiter_, 0U, 1472U);
+
     // [手順] - 速度に上限を 1 超える値を指定して potr_internal_send_limiter_init() を呼び出す。
     const int over_rate_ret = potr_internal_send_limiter_init(&limiter_, POTR_INTERNAL_SEND_RATE_MAX + 1U, 1472U);
+
     // [手順] - 集中許容量に 0 を指定して potr_internal_send_limiter_init() を呼び出す。
     const int zero_burst_ret = potr_internal_send_limiter_init(&limiter_, 8000U, 0U);
     potr_internal_send_limiter_dispose(&limiter_); // [手順] - 失敗した状態を破棄する。
@@ -136,10 +143,13 @@ TEST_F(potrSendLimiterTest, init_rejects_invalid_values)
     // Assert
     // [確認_異常系] - limiter が nullptr の場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_ret);
+
     // [確認_異常系] - 速度が 0 の場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, zero_rate_ret);
+
     // [確認_異常系] - 速度が上限を超える場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, over_rate_ret);
+
     // [確認_異常系] - 集中許容量が 0 の場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, zero_burst_ret);
     EXPECT_EQ(nullptr, limiter_.mutex); // [確認_異常系] - limiter_.mutex が nullptr であること。
@@ -161,12 +171,14 @@ TEST_F(potrSendLimiterTest, init_reports_resource_failure)
     // [手順] - 時計を取得できない状態で potr_internal_send_limiter_init() を呼び出す。
     const int clock_ret = potr_internal_send_limiter_init(&limiter_, 8000U, 1472U);
     clock_result_ = CPLAT_OK; // [手順] - 時計を元に戻す。
+
     // [手順] - ロックを生成できない状態で potr_internal_send_limiter_init() を呼び出す。
     const int lock_ret = potr_internal_send_limiter_init(&limiter_, 8000U, 1472U);
 
     // Assert
     // [確認_異常系] - 時計を取得できない場合の戻り値が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, clock_ret);
+
     // [確認_異常系] - ロックを生成できない場合の戻り値が POTR_ERR_UNKNOWN であること。
     EXPECT_EQ(POTR_ERR_UNKNOWN, lock_ret);
     EXPECT_EQ(nullptr, limiter_.mutex); // [確認_異常系] - limiter_.mutex が nullptr であること。
@@ -179,6 +191,7 @@ TEST_F(potrSendLimiterTest, check_rejects_invalid_arguments)
     // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available = 77U;
     cplat_timespan wait = {5, 6};
+
     // [状態] - 集中許容量を 1,472 バイトとする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, 8000U, 1472U));
@@ -190,20 +203,26 @@ TEST_F(potrSendLimiterTest, check_rejects_invalid_arguments)
     const int null_limiter_ret = potr_internal_send_limiter_check(nullptr, 1U, &available, &wait);
     const int null_available_ret = potr_internal_send_limiter_check(&limiter_, 1U, nullptr, &wait);
     const int null_wait_ret = potr_internal_send_limiter_check(&limiter_, 1U, &available, nullptr);
+
     // [手順] - 集中許容量を 1 バイト超える長さを指定して potr_internal_send_limiter_check() を呼び出す。
     const int over_ret = potr_internal_send_limiter_check(&limiter_, 1473U, &available, &wait);
+
     // [手順] - limiter に nullptr を指定して potr_internal_send_limiter_consume() を呼び出す。
     const int null_consume_ret = potr_internal_send_limiter_consume(nullptr, 1U);
 
     // Assert
     // [確認_異常系] - limiter が nullptr の場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_limiter_ret);
+
     // [確認_異常系] - available_out が nullptr の場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_available_ret);
+
     // [確認_異常系] - wait_out が nullptr の場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_wait_ret);
+
     // [確認_異常系] - 集中許容量を超える場合の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, over_ret);
+
     // [確認_異常系] - limiter が nullptr の場合の差し引く操作の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, null_consume_ret);
     EXPECT_EQ(77U, available);  // [確認_異常系] - available が 77 であること。(出力先を変えないことの確認)
@@ -248,9 +267,11 @@ TEST_P(potrSendLimiterWaitTest, wait_is_the_shortest_time)
     cplat_timespan first = {0, 0};
     cplat_timespan before = {0, 0};
     cplat_timespan after = {1, 1};
+
     // [状態] - 速度を param.rate、集中許容量を param.size とする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, param.rate, param.size));
+
     // [状態] - 集中許容量をすべて差し引き、残量を 0 にする。
     // [状態確認] - potr_internal_send_limiter_consume() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_consume(&limiter_, param.size));
@@ -260,8 +281,9 @@ TEST_P(potrSendLimiterWaitTest, wait_is_the_shortest_time)
     // Act
     // [手順] - param.size を指定して potr_internal_send_limiter_check() を呼び出す。
     const int first_ret = potr_internal_send_limiter_check(&limiter_, param.size, &available, &first);
-    Advance(first.tv_sec - 1,
-            first.tv_nsec + kNanosecondsPerSecond - 1); // [手順] - 返された時間より 1 ナノ秒短く進める。
+
+    // [手順] - 返された時間より 1 ナノ秒短く進める。
+    Advance(first.tv_sec - 1, first.tv_nsec + kNanosecondsPerSecond - 1);
     const int before_ret = potr_internal_send_limiter_check(&limiter_, param.size, &available, &before);
     Advance(0, 1); // [手順] - さらに 1 ナノ秒進める。
     const int after_ret = potr_internal_send_limiter_check(&limiter_, param.size, &available, &after);
@@ -271,8 +293,10 @@ TEST_P(potrSendLimiterWaitTest, wait_is_the_shortest_time)
     EXPECT_EQ(POTR_OK, before_ret);              // [確認_正常系] - 2 回目の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, after_ret);               // [確認_正常系] - 3 回目の戻り値が POTR_OK であること。
     EXPECT_EQ(param.expected_sec, first.tv_sec); // [確認_正常系] - first.tv_sec が param.expected_sec と一致すること。
-    EXPECT_EQ(param.expected_nsec,
-              first.tv_nsec); // [確認_正常系] - first.tv_nsec が param.expected_nsec と一致すること。
+
+    // [確認_正常系] - first.tv_nsec が param.expected_nsec と一致すること。
+    EXPECT_EQ(param.expected_nsec, first.tv_nsec);
+
     // [確認_正常系] - before が 0 以外であること。(1 ナノ秒前には、まだ足りないことの確認)
     EXPECT_TRUE(before.tv_sec != 0 || before.tv_nsec != 0);
     EXPECT_EQ(0, after.tv_sec);               // [確認_正常系] - after.tv_sec が 0 であること。
@@ -304,9 +328,11 @@ TEST_F(potrSendLimiterTest, carries_fraction_over)
     cplat_timespan wait_before = {0, 0};
     cplat_timespan wait_after = {1, 1};
     int failures = 0;
+
     // [状態] - 速度を 800 bit/s とする。1 ミリ秒で増える量は 0.8 ビットである。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, 800U, 100U));
+
     // [状態] - 残量を 0 にする。
     // [状態確認] - potr_internal_send_limiter_consume() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_consume(&limiter_, 100U));
@@ -320,17 +346,21 @@ TEST_F(potrSendLimiterTest, carries_fraction_over)
         failures +=
             (potr_internal_send_limiter_check(&limiter_, 1U, &available_before, &wait_before) != POTR_OK) ? 1 : 0;
     }
+
     Advance(0, 1000000); // [手順] - 10 回目の 1 ミリ秒を進める。
     failures += (potr_internal_send_limiter_check(&limiter_, 1U, &available_after, &wait_after) != POTR_OK) ? 1 : 0;
 
     // Assert
     EXPECT_EQ(0, failures); // [確認_正常系] - 10 回の確かめる操作が、すべて POTR_OK を返すこと。
-    EXPECT_EQ(0U,
-              available_before); // [確認_正常系] - available_before が 0 であること。(7.2 ビットでは足りないことの確認)
+
+    // [確認_正常系] - available_before が 0 であること。(7.2 ビットでは足りないことの確認)
+    EXPECT_EQ(0U, available_before);
+
     // [確認_正常系] - wait_before.tv_nsec が 1000000 であること。(端数の分を除いた、残りの 0.8 ビット分であることの確認)
     EXPECT_EQ(1000000, wait_before.tv_nsec);
-    EXPECT_EQ(
-        1U, available_after); // [確認_正常系] - available_after が 1 であること。(ちょうど 8 ビットたまったことの確認)
+
+    // [確認_正常系] - available_after が 1 であること。(ちょうど 8 ビットたまったことの確認)
+    EXPECT_EQ(1U, available_after);
     EXPECT_EQ(0, wait_after.tv_nsec); // [確認_正常系] - wait_after.tv_nsec が 0 であること。
 }
 
@@ -340,11 +370,13 @@ TEST_F(potrSendLimiterTest, long_pause_stops_at_burst_size)
     // Arrange
     // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     const uint64_t rate = UINT64_C(1) << 39;
+
     /* 2 件目は、速度との積が 2^64 になり、uint64_t では 0 に戻る秒数 (約 388 日) である。 */
     const int64_t pauses[] = {3600, INT64_C(1) << 25, INT64_C(4000000000000000000)};
     std::vector<size_t> available;
     std::vector<int64_t> waits;
     int failures = 0;
+
     // [状態] - 2^39 bit/s の速度と、最大の集中許容量を使う。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, rate, UINT32_MAX));
@@ -362,6 +394,7 @@ TEST_F(potrSendLimiterTest, long_pause_stops_at_burst_size)
         {
             failures += (potr_internal_send_limiter_consume(&limiter_, UINT32_MAX) != POTR_OK) ? 1 : 0;
         }
+
         Advance(pause, 0);
         failures += (potr_internal_send_limiter_check(&limiter_, UINT32_MAX, &after, &wait) != POTR_OK) ? 1 : 0;
         available.push_back(after);
@@ -370,6 +403,7 @@ TEST_F(potrSendLimiterTest, long_pause_stops_at_burst_size)
 
     // Assert
     EXPECT_EQ(0, failures); // [確認_正常系] - すべての操作が POTR_OK を返すこと。
+
     // [確認_正常系] - available の 3 件が、すべて UINT32_MAX であること。
     EXPECT_THAT(available, ElementsAre(UINT32_MAX, UINT32_MAX, UINT32_MAX));
     EXPECT_THAT(waits, Each(0)); // [確認_正常系] - waits の 3 件が、すべて 0 であること。
@@ -382,6 +416,7 @@ TEST_F(potrSendLimiterTest, consume_after_pause_is_not_refunded)
     // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available = 0U;
     cplat_timespan wait = {0, 0};
+
     // [状態] - 速度を 8,000 bit/s、集中許容量を 1,472 バイトとし、満杯のままにする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, 8000U, 1472U));
@@ -390,8 +425,10 @@ TEST_F(potrSendLimiterTest, consume_after_pause_is_not_refunded)
 
     // Act
     Advance(3600, 0); // [手順] - 1 時間進める。
+
     // [手順] - 残量を確かめずに、112 バイトを指定して potr_internal_send_limiter_consume() を呼び出す。
     const int consume_ret = potr_internal_send_limiter_consume(&limiter_, 112U);
+
     // [手順] - 時刻を進めずに、1,472 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int check_ret = potr_internal_send_limiter_check(&limiter_, 1472U, &available, &wait);
 
@@ -400,6 +437,7 @@ TEST_F(potrSendLimiterTest, consume_after_pause_is_not_refunded)
     EXPECT_EQ(POTR_OK, check_ret);   // [確認_正常系] - 確かめる操作の戻り値が POTR_OK であること。
     EXPECT_EQ(1360U, available);     // [確認_正常系] - available が 1360 であること。(112 バイトを数えたことの確認)
     EXPECT_EQ(0, wait.tv_sec);       // [確認_正常系] - wait.tv_sec が 0 であること。
+
     // [確認_正常系] - wait.tv_nsec が 112000000 であること。(112 バイトがたまる時間であることの確認)
     EXPECT_EQ(112000000, wait.tv_nsec);
 }
@@ -413,6 +451,7 @@ TEST_F(potrSendLimiterTest, negative_balance_extends_wait)
     size_t available_recovered = 0U;
     cplat_timespan wait_negative = {0, 0};
     cplat_timespan wait_recovered = {1, 1};
+
     // [状態] - 速度を 8,000 bit/s (1 ミリ秒に 1 バイト)、集中許容量を 1,000 バイトとする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, 8000U, 1000U));
@@ -422,9 +461,11 @@ TEST_F(potrSendLimiterTest, negative_balance_extends_wait)
     // Act
     // [手順] - 残量より 500 バイト多い 1,500 バイトを差し引く。
     const int consume_ret = potr_internal_send_limiter_consume(&limiter_, 1500U);
+
     // [手順] - 700 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int negative_ret = potr_internal_send_limiter_check(&limiter_, 700U, &available_negative, &wait_negative);
     Advance(1, 200000000); // [手順] - 1.2 秒進める。
+
     // [手順] - もう一度 700 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int recovered_ret = potr_internal_send_limiter_check(&limiter_, 700U, &available_recovered, &wait_recovered);
 
@@ -432,6 +473,7 @@ TEST_F(potrSendLimiterTest, negative_balance_extends_wait)
     EXPECT_EQ(POTR_OK, consume_ret);   // [確認_正常系] - 差し引く操作の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, negative_ret);  // [確認_正常系] - 残量が負のときの戻り値が POTR_OK であること。
     EXPECT_EQ(0U, available_negative); // [確認_正常系] - available_negative が 0 であること。
+
     // [確認_正常系] - wait_negative.tv_sec が 1 であること。(超えた 500 バイトと、必要な 700 バイトの分であることの確認)
     EXPECT_EQ(1, wait_negative.tv_sec);
     EXPECT_EQ(200000000, wait_negative.tv_nsec); // [確認_正常系] - wait_negative.tv_nsec が 200000000 であること。
@@ -448,6 +490,7 @@ TEST_F(potrSendLimiterTest, huge_consumption_does_not_wrap)
     // [サブ手順参照 名前=potrSendLimiterTest.SetUp]
     size_t available = 1U;
     cplat_timespan wait = {0, 0};
+
     // [状態] - 最大の速度を使う。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, POTR_INTERNAL_SEND_RATE_MAX, 1472U));
@@ -458,6 +501,7 @@ TEST_F(potrSendLimiterTest, huge_consumption_does_not_wrap)
     // [手順] - SIZE_MAX を指定して potr_internal_send_limiter_consume() を 2 回呼び出す。
     const int first_ret = potr_internal_send_limiter_consume(&limiter_, SIZE_MAX);
     const int second_ret = potr_internal_send_limiter_consume(&limiter_, SIZE_MAX);
+
     // [手順] - 1 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int check_ret = potr_internal_send_limiter_check(&limiter_, 1U, &available, &wait);
 
@@ -466,6 +510,7 @@ TEST_F(potrSendLimiterTest, huge_consumption_does_not_wrap)
     EXPECT_EQ(POTR_OK, second_ret); // [確認_正常系] - 2 回目の差し引く操作の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, check_ret);  // [確認_正常系] - 確かめる操作の戻り値が POTR_OK であること。
     EXPECT_EQ(0U, available);       // [確認_正常系] - available が 0 であること。
+
     // [確認_正常系] - wait.tv_sec が INT64_MAX / 2 / 10^12 であること。(下限で止まり、待つ時間を求められることの確認)
     EXPECT_EQ(INT64_MAX / 2 / INT64_C(1000000000000), wait.tv_sec);
 }
@@ -479,9 +524,11 @@ TEST_F(potrSendLimiterTest, clock_failure_is_reported)
     size_t available_after = 0U;
     cplat_timespan wait = {5, 6};
     cplat_timespan wait_after = {1, 1};
+
     // [状態] - 速度を 8,000 bit/s (1 ミリ秒に 1 バイト)、集中許容量を 1,000 バイトとし、残量を 0 にする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, 8000U, 1000U));
+
     // [状態確認] - potr_internal_send_limiter_consume() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_consume(&limiter_, 1000U));
 
@@ -490,11 +537,14 @@ TEST_F(potrSendLimiterTest, clock_failure_is_reported)
     // Act
     Advance(0, 300000000);             // [手順] - 300 ミリ秒進める。
     clock_result_ = CPLAT_ERR_UNKNOWN; // [手順] - 時計の取得を失敗させる。
+
     // [手順] - 1 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int check_ret = potr_internal_send_limiter_check(&limiter_, 1U, &available, &wait);
+
     // [手順] - 100 バイトを指定して potr_internal_send_limiter_consume() を呼び出す。
     const int consume_ret = potr_internal_send_limiter_consume(&limiter_, 100U);
     clock_result_ = CPLAT_OK; // [手順] - 時計を元に戻す。
+
     // [手順] - 200 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int after_ret = potr_internal_send_limiter_check(&limiter_, 200U, &available_after, &wait_after);
 
@@ -505,6 +555,7 @@ TEST_F(potrSendLimiterTest, clock_failure_is_reported)
     EXPECT_EQ(5, wait.tv_sec);           // [確認_異常系] - wait.tv_sec が 5 であること。(出力先を変えないことの確認)
     EXPECT_EQ(6, wait.tv_nsec);          // [確認_異常系] - wait.tv_nsec が 6 であること。(出力先を変えないことの確認)
     EXPECT_EQ(POTR_OK, after_ret);       // [確認_正常系] - 時計を戻した後の戻り値が POTR_OK であること。
+
     // [確認_正常系] - available_after が 200 であること。(300 バイト増え、100 バイトを差し引いたことの確認)
     EXPECT_EQ(200U, available_after);
     EXPECT_EQ(0, wait_after.tv_nsec); // [確認_正常系] - wait_after.tv_nsec が 0 であること。
@@ -518,9 +569,11 @@ TEST_F(potrSendLimiterTest, earlier_time_does_not_refill)
     size_t available_earlier = 1U;
     size_t available_later = 0U;
     cplat_timespan wait = {0, 0};
+
     // [状態] - 速度を 8,000 bit/s (1 ミリ秒に 1 バイト)、集中許容量を 1,000 バイトとし、残量を 0 にする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, 8000U, 1000U));
+
     // [状態確認] - potr_internal_send_limiter_consume() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_consume(&limiter_, 1000U));
 
@@ -536,8 +589,9 @@ TEST_F(potrSendLimiterTest, earlier_time_does_not_refill)
     EXPECT_EQ(POTR_OK, earlier_ret);  // [確認_正常系] - 時刻を戻したときの戻り値が POTR_OK であること。
     EXPECT_EQ(0U, available_earlier); // [確認_正常系] - available_earlier が 0 であること。
     EXPECT_EQ(POTR_OK, later_ret);    // [確認_正常系] - 時刻を進めた後の戻り値が POTR_OK であること。
-    EXPECT_EQ(100U,
-              available_later); // [確認_正常系] - available_later が 100 であること。(0.1 秒分だけ増えたことの確認)
+
+    // [確認_正常系] - available_later が 100 であること。(0.1 秒分だけ増えたことの確認)
+    EXPECT_EQ(100U, available_later);
 }
 
 namespace
@@ -578,6 +632,7 @@ TEST_P(potrSendLimiterBoundTest, any_interval_stays_within_limit)
     int failures = 0;
     int premature = 0;
     int violations = 0;
+
     // [状態] - 速度を param.rate、集中許容量を param.burst_size とする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, param.rate, param.burst_size));
@@ -639,9 +694,11 @@ TEST_P(potrSendLimiterBoundTest, any_interval_stays_within_limit)
             violations += (total_bits > earned_bits + (uint64_t)param.burst_size * 8U) ? 1 : 0;
         }
     }
+
     EXPECT_EQ(0, failures);       // [確認_正常系] - すべての操作が POTR_OK を返すこと。
     EXPECT_EQ(0, premature);      // [確認_正常系] - 返された時間だけ待った後は、必ず必要な量がたまっていること。
     EXPECT_LT(200U, sent.size()); // [確認_正常系] - sent.size() の戻り値が 200 より大きいこと。
+
     // [確認_正常系] - violations が 0 であること。(送った時刻を両端とするすべての区間で、上限の式を満たすことの確認)
     EXPECT_EQ(0, violations);
 }
@@ -663,6 +720,7 @@ TEST_F(potrSendLimiterTest, concurrent_consumption_is_counted)
     std::vector<std::thread> threads;
     size_t available = 1U;
     cplat_timespan wait = {0, 0};
+
     // [状態] - 速度を 8,000 bit/s、集中許容量を 8,001 バイトとする。
     // [状態確認] - potr_internal_send_limiter_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_limiter_init(&limiter_, 8000U, 8001U));
@@ -682,10 +740,12 @@ TEST_F(potrSendLimiterTest, concurrent_consumption_is_counted)
                 }
             });
     }
+
     for (std::thread &thread : threads)
     {
         thread.join();
     }
+
     // [手順] - すべてのスレッドの終了後に、1 バイトを指定して potr_internal_send_limiter_check() を呼び出す。
     const int check_ret = potr_internal_send_limiter_check(&limiter_, 1U, &available, &wait);
 

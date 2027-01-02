@@ -56,19 +56,23 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
     NiceMock<Mock_openssl> mock_openssl;
     potr_global_config global = global_configuration();
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
     certificate_configuration sender(param.type, 0, "server", "client", ports[0], ports[1]);
     certificate_configuration receiver(param.type, 0, "client", "server", ports[0], ports[1]);
     potr_service_def &limited = (param.is_receiver_limited != 0) ? receiver.definition : sender.definition;
+
     if (param.type == POTR_TYPE_UNICAST_BIDIR_N1)
     {
         sender.definition.type = POTR_TYPE_UNICAST_BIDIR;
     }
+
     // [状態] - 片方の局に、毎秒 80 ビット、集中許容量を下限の 1,496 バイトとする上限を設定する。
     limited.send_rate_limit = 80U;
     limited.send_burst_size = 96U + global.max_payload;
@@ -78,6 +82,7 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
     service_handle sending;
     delivered.store(0U);
     connected_peer.store(UINT64_MAX);
+
     // [状態確認] - 受け付ける側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver.definition, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr,
                                          0U, receive_data, &receiving.value, nullptr));
@@ -86,14 +91,17 @@ TEST_P(certificateRateLimitTest, handshake_is_not_delayed_by_limit)
 
     // Act
     const auto started = std::chrono::steady_clock::now();
+
     // [手順] - 接続する側のサービスを開き、受け付ける側への接続の通知を待つ。
     // [状態確認] - 接続する側のサービスが開くこと。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender.definition, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          is_bidirectional ? count_data : nullptr, &sending.value, nullptr));
+
     for (int i = 0; i < 1000 && connected_peer.load() == UINT64_MAX; i++)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+
     const bool connected = connected_peer.load() != UINT64_MAX;
     const auto connected_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();

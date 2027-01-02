@@ -1363,6 +1363,7 @@ class porterResendTimeoutTailTest : public porterResendTimeoutTest
         // [サブ手順参照 名前=porterResendTimeoutTailTest.receiveLimit]
         // [状態確認] - receiveLimit() で致命的な失敗が発生しないこと。
         ASSERT_NO_FATAL_FAILURE(receiveLimit());
+
         // [状態] - 両方の局が渡すパケットを、すべて失わせる。(何も届かない kSender が、範囲を破棄して送り続けるようにするため)
         setCut(1, 1);
 

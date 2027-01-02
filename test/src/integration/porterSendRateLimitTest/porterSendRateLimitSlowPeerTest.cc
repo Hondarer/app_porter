@@ -26,6 +26,7 @@ namespace
 {
 
 constexpr size_t kMessageSize = 400U;
+
 /* 16 個の断片に分かれる大きさ。受け付けた後は、相手が止まっても、残りの断片が送信キューに入り続ける。 */
 constexpr size_t kLargeMessageSize = 8000U;
 
@@ -48,6 +49,7 @@ void server_callback(int64_t, potr_peer_id peer_id, potr_event event, const void
     {
         s_disconnected.push_back(peer_id);
     }
+
     s_changed.notify_all();
 }
 
@@ -132,6 +134,7 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     std::vector<uint16_t> ports;
     const std::vector<uint8_t> message(kMessageSize, 0x5AU);
     const std::vector<uint8_t> large_message(kLargeMessageSize, 0xA5U);
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_connected.clear();
@@ -139,9 +142,11 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
         s_healthy_received = 0U;
         s_blocked = true;
     }
+
     // [状態] - サーバーが使うポートを allocateTestPorts() で 1 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(1U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -149,8 +154,10 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     global.max_payload = 512;
     global.max_message_size = (uint32_t)kLargeMessageSize;
     global.send_queue_depth = 64; // [状態] - 送信キューを 64 件分とする。
+
     // [状態] - 通知キューの容量を 40,000 バイトとする。止まるクライアントは、約 64 個のパケットを受けた時点で送出を止めさせる。
     global.flow_control_capacity = 40000;
+
     // [状態] - 1 台までは、ほかのピアを 200 ミリ秒妨げた時点で切断するものとする。
     global.flow_control_grace = porter_test_time_setting_ms(200U);
     global.flow_control_excluded_receiver_count = 1U;
@@ -161,6 +168,7 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     server_service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     server_service.dst_port = ports[0];
     server_service.max_peers = 4;
+
     // [状態] - サーバーの送信の速さを毎秒 4 Mbit (メッセージで毎秒約 1,000 件)、集中許容量を 2,000 バイトとする。
     server_service.send_rate_limit = 4000000U;
     server_service.send_burst_size = 2000U;
@@ -172,18 +180,23 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     client_service.dst_port = ports[0];
     cplat_strcpy(client_service.src_addr[0], sizeof(client_service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(client_service.dst_addr[0], sizeof(client_service.dst_addr[0]), "127.0.0.1");
+
     // [状態] - サーバー、最初のメッセージでコールバックが止まるクライアント、止まらないクライアントの順に開く。
     // [状態確認] - サーバーの potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &server_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          server_callback, &server, nullptr));
+
     // [状態確認] - 止まるクライアントの potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          slow_callback, &slow, nullptr));
+
     // [状態確認] - サーバーが、止まるクライアントの接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_connected.size() == 1U; }));
+
     // [状態確認] - 止まらないクライアントの potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &client_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          healthy_callback, &healthy, nullptr));
+
     // [状態確認] - サーバーが、止まらないクライアントの接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_connected.size() == 2U; }));
 
@@ -193,6 +206,7 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     const potr_peer_id slow_id = s_connected[0];
     const potr_peer_id healthy_id = s_connected[1];
     std::vector<std::thread> slow_senders;
+
     for (uint32_t i = 0U; i < param.slow_messages; i++)
     {
         // [手順] - 止まるクライアントへ、8,000 バイトのメッセージを param.slow_messages 件、別々のスレッドから、待ち合わせを指定して送る。
@@ -203,20 +217,25 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
                                         nullptr);
             });
     }
+
     bool was_deferred = false;
     for (int i = 0; i < 1000 && !was_deferred; i++)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         const int deferred = deferred_entries(server, slow_id);
         std::lock_guard<std::mutex> lock(s_mutex);
+
         // 保留で送信キューが満ちると、切断して保留を捨てる。確かめる前に切断していた場合も、保留されたものとする。
         was_deferred = deferred > 0 || !s_disconnected.empty();
     } // [手順] - 止まるクライアント宛の断片が、送信スレッドに 1 個以上保留されるまで、最長 10 秒待つ。
+
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     size_t failed = 0U;
+
     for (uint32_t i = 0U; i < param.healthy_messages; i++)
     {
         int result = POTR_ERR_FULL;
+
         // [手順] - 止まらないクライアントへ、400 バイトのメッセージを param.healthy_messages 件、満杯の間は 1 ミリ秒の間隔で送り直す。
         while (result == POTR_ERR_FULL && std::chrono::steady_clock::now() < deadline)
         {
@@ -226,11 +245,14 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         }
+
         failed += (result == POTR_OK) ? 0U : 1U;
     }
+
     const bool delivered = wait_for([&param] { return s_healthy_received == param.healthy_messages; });
     std::vector<potr_peer_id> expected;
     std::vector<potr_peer_id> disconnected;
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         disconnected = s_disconnected;
@@ -241,6 +263,7 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
     EXPECT_TRUE(was_deferred); // [確認_正常系] - 止まらないクライアントへ送る前に、保留が 1 個以上になっていたこと。
     EXPECT_EQ(0U, failed);     // [確認_正常系] - 止まらないクライアントへの送信が、すべて成功すること。
     EXPECT_TRUE(delivered);    // [確認_正常系] - 止まらないクライアントに、すべてのメッセージが届くこと。
+
     // [確認_正常系] - 止まっているクライアントの切断の通知の数が、param.expected_disconnected であること。
     EXPECT_EQ(expected, disconnected);
 
@@ -249,11 +272,14 @@ TEST_P(porterSendRateLimitSlowPeerTest, slow_peer_is_disconnected_only_when_it_f
         std::lock_guard<std::mutex> lock(s_mutex);
         s_blocked = false;
     }
+
     s_changed.notify_all();
+
     for (std::thread &sender : slow_senders)
     {
         sender.join();
     }
+
     (void)potr_service_close(healthy);
     (void)potr_service_close(slow);
     (void)potr_service_close(server);

@@ -127,6 +127,7 @@ class TracePointTest : public Test
         const uint8_t octets[4] = {192U, 0U, 2U, last_octet};
         memcpy(&endpoint.address, octets, sizeof(octets));
         endpoint.port = cplat_hton16(port);
+
         return endpoint;
     }
 
@@ -161,17 +162,21 @@ TEST_F(TracePointTest, Send_RecordsIdentityPeerAndResult)
     // Act
     // [手順] - 経路 1 への送出の成功として、記録点を呼び出す。
     potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
+
     // [手順] - 同じパケットの送出の失敗 (POTR_ERR_IO) として、記録点を呼び出す。
     potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, &endpoint, POTR_ERR_IO, 0);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。
     const potr_internal_trace_record &sent = records[0].record;
+
     // [確認_正常系] - 方向が送信であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_DIRECTION_SEND), sent.direction);
     EXPECT_EQ(1U, sent.path_index); // [確認_正常系] - 経路の番号が 1 であること。
+
     // [確認_正常系] - 結果が成功であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_RESULT_OK), sent.result);
+
     // [確認_正常系] - パケット種別、セッション、両通番、相手のすべてが有効であること。
     EXPECT_EQ(POTR_TRACE_RECORD_VALID_PACKET_FLAGS | POTR_TRACE_RECORD_VALID_SESSION | POTR_TRACE_RECORD_VALID_SEQ_NUM |
                   POTR_TRACE_RECORD_VALID_TX_COUNTER | POTR_TRACE_RECORD_VALID_PEER,
@@ -186,10 +191,13 @@ TEST_F(TracePointTest, Send_RecordsIdentityPeerAndResult)
     EXPECT_EQ(192U, sent.peer_ipv4[0]);           // [確認_正常系] - 相手のアドレスの第 1 オクテットが 192 であること。
     EXPECT_EQ(10U, sent.peer_ipv4[3]);            // [確認_正常系] - 相手のアドレスの第 4 オクテットが 10 であること。
     EXPECT_EQ(49001U, sent.peer_port);            // [確認_正常系] - 相手のポートが 49001 であること。
+
     // [確認_正常系] - 本文の種別が DATA であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_BODY_KIND_DATA), sent.body_kind);
+
     // [確認_正常系] - 本文が通信時の表現のペイロードであること。
     EXPECT_EQ(std::vector<uint8_t>(wire + POTR_PACKET_HEADER_SIZE, wire + wire_size), records[0].body);
+
     // [確認_異常系] - 送出に失敗した記録の結果が、送信の失敗であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_RESULT_SEND_FAILED), records[1].record.result);
 }
@@ -209,6 +217,7 @@ TEST_F(TracePointTest, Send_MarksRetransmitOnlyForData)
     memcpy(data_wire, wire, wire_size);
     data_wire_size = wire_size;
     data_plain = plain;
+
     // [状態] - 通番 3 を要求する NACK を組み立てる。
     // [状態確認] - potr_internal_packet_build_nack() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_nack(&plain, &shdr, 3U, nack_payload, 0U, 0U, bitmap));
@@ -219,22 +228,28 @@ TEST_F(TracePointTest, Send_MarksRetransmitOnlyForData)
     // Act
     // [手順] - DATA を、再送の指定なしで記録する (複数の経路への初回の送出に当たる)。
     potr_internal_trace_point_send(ctx, 0, &data_plain, data_wire, data_wire_size, &endpoint, POTR_OK, 0);
+
     // [手順] - 同じ DATA を、再送の指定ありで記録する。
     potr_internal_trace_point_send(ctx, 1, &data_plain, data_wire, data_wire_size, &endpoint, POTR_OK, 1);
+
     // [手順] - NACK を、再送の指定ありで記録する。
     potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 1);
 
     // Assert
     ASSERT_EQ(3U, records.size()); // [確認_正常系] - recorder へ 3 件渡されること。
+
     // [確認_正常系] - 再送の指定がない DATA に、再送の印が付かないこと。
     EXPECT_EQ(0U, records[0].record.record_flags & POTR_TRACE_RECORD_FLAG_RETRANSMIT);
+
     // [確認_正常系] - 再送の指定がある DATA に、再送の印が付くこと。
     EXPECT_EQ(POTR_TRACE_RECORD_FLAG_RETRANSMIT, records[1].record.record_flags & POTR_TRACE_RECORD_FLAG_RETRANSMIT);
     EXPECT_EQ(3U, records[1].record.seq_num); // [確認_正常系] - 再送の記録のパケット通番が、初回と同じ 3 であること。
+
     // [確認_正常系] - NACK には、再送の指定があっても再送の印が付かないこと。
     EXPECT_EQ(0U, records[2].record.record_flags & POTR_TRACE_RECORD_FLAG_RETRANSMIT);
-    EXPECT_EQ(POTR_FLAG_NACK,
-              records[2].record.packet_flags); // [確認_正常系] - 3 件目のパケット種別が NACK であること。
+
+    // [確認_正常系] - 3 件目のパケット種別が NACK であること。
+    EXPECT_EQ(POTR_FLAG_NACK, records[2].record.packet_flags);
 }
 
 // 暗号化した DATA と PING の本文が、平文の指定がある場合だけ封緘の前の表現になることを確認する。
@@ -262,21 +277,26 @@ TEST_F(TracePointTest, Send_UsesPlaintextBodyOnlyWhenRequested)
 
     // Assert
     ASSERT_EQ(3U, records.size()); // [確認_正常系] - recorder へ 3 件渡されること。
-    EXPECT_EQ(
-        cipher,
-        records[0].body); // [確認_正常系] - 平文の指定がない場合の本文が、通信時の表現 (暗号文と認証タグ) であること。
+
+    // [確認_正常系] - 平文の指定がない場合の本文が、通信時の表現 (暗号文と認証タグ) であること。
+    EXPECT_EQ(cipher, records[0].body);
+
     // [確認_正常系] - 平文の指定がない場合に、平文の印が付かないこと。
     EXPECT_EQ(0U, records[0].record.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
+
     // [確認_正常系] - パケット種別に、暗号化のフラグが残ること。
     EXPECT_EQ(POTR_FLAG_DATA | POTR_FLAG_ENCRYPTED, records[0].record.packet_flags);
     EXPECT_EQ(plain_body, records[1].body); // [確認_正常系] - 平文の指定がある場合の本文が、封緘の前の表現であること。
+
     // [確認_正常系] - 平文の指定がある場合に、平文の印が付くこと。
     EXPECT_EQ(POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT,
               records[1].record.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
+
     // [確認_正常系] - PING の本文の種別が PING であること (保存の可否は recorder が種別ごとの許可で決める)。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_BODY_KIND_PING), records[2].record.body_kind);
-    EXPECT_EQ(plain_body,
-              records[2].body); // [確認_正常系] - 平文の指定がある場合の PING の本文が、封緘の前の表現であること。
+
+    // [確認_正常系] - 平文の指定がある場合の PING の本文が、封緘の前の表現であること。
+    EXPECT_EQ(plain_body, records[2].body);
 }
 
 // HANDSHAKE が平文の指定によらず通信時の表現で渡され、KEY が本文を残さない種別で渡されることを確認する。
@@ -296,21 +316,27 @@ TEST_F(TracePointTest, Send_HandshakeUsesWireAndKeyKeepsNoBody)
     potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     seal_with_flags(POTR_FLAG_KEY, true); // [手順] - 暗号化した KEY を封緘し、送出を記録する。
     potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
+
     // [手順] - 種別が不明なパケット (フラグが 0) を封緘し、送出を記録する。
     seal_with_flags(0U, false);
     potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
 
     // Assert
     ASSERT_EQ(3U, records.size()); // [確認_正常系] - recorder へ 3 件渡されること。
+
     // [確認_正常系] - HANDSHAKE の本文の種別が HANDSHAKE であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_BODY_KIND_HANDSHAKE), records[0].record.body_kind);
     EXPECT_EQ(handshake_wire_body, records[0].body); // [確認_正常系] - HANDSHAKE の本文が通信時の表現であること。
+
     // [確認_正常系] - HANDSHAKE に、平文の印が付かないこと。
     EXPECT_EQ(0U, records[0].record.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
+
     // [確認_正常系] - KEY の本文の種別が、本文を残さない種別であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_BODY_KIND_NONE), records[1].record.body_kind);
+
     // [確認_正常系] - KEY に、平文の印が付かないこと (鍵の平文を渡さない)。
     EXPECT_EQ(0U, records[1].record.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
+
     // [確認_正常系] - 種別が不明なパケットの本文の種別が、本文を残さない種別であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_BODY_KIND_NONE), records[2].record.body_kind);
 }
@@ -326,9 +352,11 @@ TEST_F(TracePointTest, Recv_AcceptedRecordCarriesIdentityAndOpenedBody)
     potr_packet parsed;
     seal_data(5U, true); // [状態] - 通番 5 の DATA を、暗号化して封緘する (受信した入力とする)。
     std::vector<uint8_t> cipher(wire + POTR_PACKET_HEADER_SIZE, wire + wire_size);
+
     // [状態] - 解析する。
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
+
     // [状態] - 開封する。
     // [状態確認] - potr_internal_packet_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_open(&parsed, wire, key, opened, sizeof(opened)));
@@ -344,11 +372,14 @@ TEST_F(TracePointTest, Recv_AcceptedRecordCarriesIdentityAndOpenedBody)
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。
     const potr_internal_trace_record &received = records[0].record;
+
     // [確認_正常系] - 方向が受信であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_DIRECTION_RECV), received.direction);
     EXPECT_EQ(1U, received.path_index); // [確認_正常系] - 経路の番号が 1 であること。
+
     // [確認_正常系] - 結果が受け入れであること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_RESULT_OK), received.result);
+
     // [確認_正常系] - パケット種別が、通信時の表現のフラグ (DATA と暗号化) であること。
     EXPECT_EQ(POTR_FLAG_DATA | POTR_FLAG_ENCRYPTED, received.packet_flags);
     EXPECT_EQ(5U, received.seq_num);             // [確認_正常系] - パケット通番が 5 であること。
@@ -357,8 +388,10 @@ TEST_F(TracePointTest, Recv_AcceptedRecordCarriesIdentityAndOpenedBody)
     EXPECT_EQ(20U, received.peer_ipv4[3]);       // [確認_正常系] - 相手のアドレスの第 4 オクテットが 20 であること。
     EXPECT_EQ(49002U, received.peer_port);       // [確認_正常系] - 相手のポートが 49002 であること。
     EXPECT_EQ(cipher, records[0].body); // [確認_正常系] - 平文の指定がない場合の本文が、通信時の表現であること。
+
     // [確認_正常系] - 平文の指定がある場合の本文が、開封の後の表現 (ペイロード エレメントの列) であること。
     EXPECT_EQ(std::vector<uint8_t>(payload, payload + sizeof(payload)), records[1].body);
+
     // [確認_正常系] - 平文の指定がある場合に、平文の印が付くこと。
     EXPECT_EQ(POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT,
               records[1].record.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
@@ -374,6 +407,7 @@ TEST_F(TracePointTest, Recv_DiscardedRecordKeepsReasonWithoutBody)
     potr_packet parsed;
     capture.plaintext = 1; // [状態] - 平文で記録する指定がある状態にする。
     seal_data(9U, true);   // [状態] - 通番 9 の DATA を、暗号化して封緘する (受信した入力とする)。
+
     // [状態] - 解析する (開封はしない)。
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
@@ -383,20 +417,26 @@ TEST_F(TracePointTest, Recv_DiscardedRecordKeepsReasonWithoutBody)
     // Act
     // [手順] - 認証の失敗による破棄として記録する。
     potr_internal_trace_point_recv(ctx, 0, wire, wire_size, &parsed, &endpoint, POTR_TRACE_DISCARD_AUTHENTICATION);
+
     // [手順] - リプレイの検査による破棄として記録する。
     potr_internal_trace_point_recv(ctx, 0, wire, wire_size, &parsed, &endpoint, POTR_TRACE_DISCARD_REPLAY);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。
+
     // [確認_異常系] - 1 件目の結果が、認証の失敗による破棄であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_DISCARD_AUTHENTICATION), records[0].record.result);
+
     // [確認_異常系] - 2 件目の結果が、リプレイの検査による破棄であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_DISCARD_REPLAY), records[1].record.result);
+
     // [確認_異常系] - 破棄の理由が、受信した入力を破棄した理由の先頭の値以上であること。
     EXPECT_GE(records[0].record.result, static_cast<uint8_t>(POTR_TRACE_RESULT_RECV_DISCARD_BASE));
+
     // [確認_異常系] - 破棄した入力の本文の種別が、本文を残さない種別であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_BODY_KIND_NONE), records[0].record.body_kind);
     EXPECT_TRUE(records[0].body.empty()); // [確認_異常系] - 破棄した入力の本文を渡さないこと。
+
     // [確認_異常系] - 破棄した入力に、平文の印が付かないこと。
     EXPECT_EQ(0U, records[0].record.record_flags & POTR_TRACE_RECORD_FLAG_BODY_PLAINTEXT);
     EXPECT_EQ(9U, records[0].record.seq_num); // [確認_正常系] - 解析できた入力のパケット通番 (9) が残ること。
@@ -411,8 +451,10 @@ TEST_F(TracePointTest, Recv_DiscardedSessionKeepsIdentityWithoutBody)
     potr_packet parsed = {};
     capture.plaintext = 1;
     seal_data(9U, true); // [状態] - 本文を平文で記録する設定で、暗号化した DATA を用意する。
+
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
+
     // [状態確認] - potr_internal_packet_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_open(&parsed, wire, key, opened, sizeof(opened)));
 
@@ -425,15 +467,18 @@ TEST_F(TracePointTest, Recv_DiscardedSessionKeepsIdentityWithoutBody)
     // Assert
     ASSERT_EQ(1U, records.size()); // [確認_異常系] - records.size() の戻り値が 1 であること。
     const auto &record = records[0].record;
+
     // [確認_異常系] - record.result が POTR_TRACE_DISCARD_SESSION であること。
     EXPECT_EQ(POTR_TRACE_DISCARD_SESSION, record.result);
+
     // [確認_異常系] - record.valid_fields & POTR_TRACE_RECORD_VALID_SESSION が 0 以外であること。
     EXPECT_NE(0U, record.valid_fields & POTR_TRACE_RECORD_VALID_SESSION);
     EXPECT_EQ(1700000000, record.session_utc_sec); // [確認_異常系] - record.session_utc_sec が 1700000000 であること。
     EXPECT_EQ(123456789, record.session_utc_nsec); // [確認_異常系] - record.session_utc_nsec が 123456789 であること。
     EXPECT_EQ(0x11223344U, record.session_id);     // [確認_異常系] - record.session_id が 0x11223344U であること。
-    EXPECT_EQ(POTR_TRACE_BODY_KIND_NONE,
-              record.body_kind);          // [確認_異常系] - record.body_kind が POTR_TRACE_BODY_KIND_NONE であること。
+
+    // [確認_異常系] - record.body_kind が POTR_TRACE_BODY_KIND_NONE であること。
+    EXPECT_EQ(POTR_TRACE_BODY_KIND_NONE, record.body_kind);
     EXPECT_TRUE(records[0].body.empty()); // [確認_異常系] - records[0].body.empty() の戻り値が true であること。
 }
 
@@ -449,6 +494,7 @@ TEST_F(TracePointTest, SendAndRecv_RecordSenderMemberId)
     seal_data(11U, false); // [状態] - 送信者のメンバー ID が 7 の DATA を封緘する。
     const uint32_t counter_high = cplat_hton32(5U);
     memcpy(wire + POTR_PKT_OFF_TX_COUNTER_HIGH, &counter_high, sizeof(counter_high));
+
     // [状態] - ヘッダーの送出通番の上位を 5 にする。
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed, wire, wire_size));
@@ -458,20 +504,25 @@ TEST_F(TracePointTest, SendAndRecv_RecordSenderMemberId)
     // Act
     // [手順] - 送出の成功として、送信の記録点を呼び出す。
     potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
+
     // [手順] - 接続できる相手の数の上限による破棄として、受信の記録点を呼び出す。
     potr_internal_trace_point_recv(ctx, 0, wire, wire_size, &parsed, &endpoint, POTR_TRACE_DISCARD_PEER_LIMIT);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - records.size() の戻り値が 2 であること。
+
     for (const captured_record &captured : records)
     {
         // [確認_正常系 回数=2] - captured.record.valid_fields の POTR_TRACE_RECORD_VALID_MEMBER のビットが立っていること。
         EXPECT_NE(0U, captured.record.valid_fields & POTR_TRACE_RECORD_VALID_MEMBER);
+
         // [確認_正常系 回数=2] - captured.record.member_id が 7 であること。
         EXPECT_EQ(7U, captured.record.member_id);
+
         // [確認_正常系 回数=2] - captured.record.tx_counter_high が 5 であること。
         EXPECT_EQ(5U, captured.record.tx_counter_high);
     }
+
     // [確認_正常系] - records[1].record.result が POTR_TRACE_DISCARD_PEER_LIMIT であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_DISCARD_PEER_LIMIT), records[1].record.result);
 }
@@ -493,8 +544,10 @@ TEST_F(TracePointTest, Recv_UnparsedInputHasNoIdentity)
 
     // Assert
     ASSERT_EQ(1U, records.size()); // [確認_正常系] - recorder へ 1 件渡されること。
+
     // [確認_異常系] - 結果が、解析できない入力の破棄であること。
     EXPECT_EQ(static_cast<uint8_t>(POTR_TRACE_DISCARD_MALFORMED), records[0].record.result);
+
     // [確認_異常系] - 有効な項目が相手だけで、パケット種別、セッション、両通番を有効にしないこと。
     EXPECT_EQ(POTR_TRACE_RECORD_VALID_PEER, records[0].record.valid_fields);
     EXPECT_EQ(0U, records[0].record.packet_flags); // [確認_異常系] - パケット種別の値が 0 であること。
@@ -516,6 +569,7 @@ TEST_F(TracePointTest, NotRecording_PassesNothingToRecorder)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_trace_recorder_record() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_trace_recorder_record(_, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - potr_internal_trace_recorder_get_capture() が 2 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_recorder_get_capture(_, _)).Times(2);
 
@@ -523,8 +577,9 @@ TEST_F(TracePointTest, NotRecording_PassesNothingToRecorder)
     capture.recording = 0; // [手順] - recorder が記録を受け付けていない状態で、送信と受信の記録点を呼び出す。
     potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     potr_internal_trace_point_recv(ctx, 0, wire, wire_size, nullptr, &endpoint, POTR_TRACE_DISCARD_MALFORMED);
-    ctx->trace_recorder =
-        nullptr; // [手順] - recorder がない (専用ファイルのパスがない) 状態で、送信と受信の記録点を呼び出す。
+
+    // [手順] - recorder がない (専用ファイルのパスがない) 状態で、送信と受信の記録点を呼び出す。
+    ctx->trace_recorder = nullptr;
     potr_internal_trace_point_send(ctx, 0, &plain, wire, wire_size, &endpoint, POTR_OK, 0);
     potr_internal_trace_point_recv(ctx, 0, wire, wire_size, nullptr, &endpoint, POTR_TRACE_DISCARD_MALFORMED);
 
@@ -545,19 +600,24 @@ TEST_F(TracePointTest, TcpPeer_UsesEndpointStoredForPath)
     // Act
     // [手順] - 接続の相手を保持する前に、エンドポイントに nullptr を指定して経路 1 の送出を記録する。
     potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, nullptr, POTR_OK, 0);
+
     // [手順] - 経路 1 の接続の相手として 192.0.2.30:49003 を保持する。
     potr_internal_trace_point_set_tcp_peer(ctx, 1, &endpoint);
+
     // [手順] - エンドポイントに nullptr を指定して、経路 1 の送出を記録する。
     potr_internal_trace_point_send(ctx, 1, &plain, wire, wire_size, nullptr, POTR_OK, 0);
 
     // Assert
     ASSERT_EQ(2U, records.size()); // [確認_正常系] - recorder へ 2 件渡されること。
+
     // [確認_正常系] - 接続の相手を保持する前の記録では、相手を有効にしないこと。
     EXPECT_EQ(0U, records[0].record.valid_fields & POTR_TRACE_RECORD_VALID_PEER);
+
     // [確認_正常系] - 接続の相手を保持した後の記録では、相手が有効であること。
     EXPECT_EQ(POTR_TRACE_RECORD_VALID_PEER, records[1].record.valid_fields & POTR_TRACE_RECORD_VALID_PEER);
-    EXPECT_EQ(192U,
-              records[1].record.peer_ipv4[0]); // [確認_正常系] - 相手のアドレスの第 1 オクテットが 192 であること。
+
+    // [確認_正常系] - 相手のアドレスの第 1 オクテットが 192 であること。
+    EXPECT_EQ(192U, records[1].record.peer_ipv4[0]);
     EXPECT_EQ(30U, records[1].record.peer_ipv4[3]); // [確認_正常系] - 相手のアドレスの第 4 オクテットが 30 であること。
     EXPECT_EQ(49003U, records[1].record.peer_port); // [確認_正常系] - 相手のポートが 49003 であること。
 }

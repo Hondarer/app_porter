@@ -35,8 +35,10 @@ TEST(threadConnectPrepareTest, session_unknown)
     pkt.session_tv_sec = 1;
     pkt.session_tv_nsec = 0;
     pkt.session_id = 0;
+
     // [確認_正常系] - 受け入れ済みのセッションがない状態の thread_connect_session_compare() の戻り値が TCP_SESSION_NEW であること。
     EXPECT_EQ(TCP_SESSION_NEW, thread_connect_session_compare(&ctx, &pkt));
+
     // [確認_正常系] - ctx.tcp_accepted_session_id が 5 であること。(判定が受け入れ済みのセッションを変更しないことの確認)
     EXPECT_EQ(5u, ctx.tcp_accepted_session_id);
 }
@@ -52,32 +54,39 @@ TEST(threadConnectPrepareTest, session_new_and_old_and_same)
 
     potr_packet pkt = {};
     pkt.session_tv_sec = 11;
+
     // [確認_正常系] - 受け入れ済みのセッション (秒 10、ナノ秒 1、ID 5) に対して、秒が 11 のパケットを指定した thread_connect_session_compare() の戻り値が TCP_SESSION_NEW であること。
     EXPECT_EQ(TCP_SESSION_NEW, thread_connect_session_compare(&ctx, &pkt));
 
     pkt.session_tv_sec = 9;
+
     // [確認_正常系] - 受け入れ済みのセッション (秒 10、ナノ秒 1、ID 5) に対して、秒が 9 のパケットを指定した thread_connect_session_compare() の戻り値が TCP_SESSION_OLD であること。
     EXPECT_EQ(TCP_SESSION_OLD, thread_connect_session_compare(&ctx, &pkt));
 
     pkt.session_tv_sec = 10;
     pkt.session_tv_nsec = 2;
+
     // [確認_正常系] - 受け入れ済みのセッション (秒 10、ナノ秒 1、ID 5) に対して、秒が 10 でナノ秒が 2 のパケットを指定した thread_connect_session_compare() の戻り値が TCP_SESSION_NEW であること。
     EXPECT_EQ(TCP_SESSION_NEW, thread_connect_session_compare(&ctx, &pkt));
 
     pkt.session_tv_nsec = 0;
+
     // [確認_正常系] - 受け入れ済みのセッション (秒 10、ナノ秒 1、ID 5) に対して、秒が 10 でナノ秒が 0 のパケットを指定した thread_connect_session_compare() の戻り値が TCP_SESSION_OLD であること。
     EXPECT_EQ(TCP_SESSION_OLD, thread_connect_session_compare(&ctx, &pkt));
 
     pkt.session_tv_nsec = 1;
     pkt.session_id = 6;
+
     // [確認_正常系] - 受け入れ済みのセッション (秒 10、ナノ秒 1、ID 5) に対して、秒が 10、ナノ秒が 1、ID が 6 のパケットを指定した thread_connect_session_compare() の戻り値が TCP_SESSION_NEW であること。
     EXPECT_EQ(TCP_SESSION_NEW, thread_connect_session_compare(&ctx, &pkt));
 
     pkt.session_id = 4;
+
     // [確認_正常系] - 受け入れ済みのセッション (秒 10、ナノ秒 1、ID 5) に対して、秒が 10、ナノ秒が 1、ID が 4 のパケットを指定した thread_connect_session_compare() の戻り値が TCP_SESSION_OLD であること。
     EXPECT_EQ(TCP_SESSION_OLD, thread_connect_session_compare(&ctx, &pkt));
 
     pkt.session_id = 5;
+
     // [確認_正常系] - 受け入れ済みのセッション (秒 10、ナノ秒 1、ID 5) に対して、秒が 10、ナノ秒が 1、ID が 5 のパケットを指定した thread_connect_session_compare() の戻り値が TCP_SESSION_SAME であること。
     EXPECT_EQ(TCP_SESSION_SAME, thread_connect_session_compare(&ctx, &pkt));
 }
@@ -109,6 +118,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
     // Pre-Assert
     {
         InSequence seq;
+
         // [Pre-Assert確認_正常系] - 1U と cancel を指定して cplat_socket_watch_wait_readable_multi() が 1 回呼び出されること。(版 prefix の受信前の待機)
         // [Pre-Assert手順] - cplat_socket_watch_wait_readable_multi() から、待機の期限を wait_timeouts_ns に記録し、now を 40 [ms] 進め、ready[0] に 1 を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
@@ -123,6 +133,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
                     ready[0] = 1U;
                     return CPLAT_OK;
                 });
+
         // [Pre-Assert確認_正常系] - ソケット 7 を指定して cplat_socket_recv() が 1 回呼び出されること。(版 prefix の受信)
         // [Pre-Assert手順] - cplat_socket_recv() から、プロトコル バージョンと payload_size 4 を設定した版 prefix を出力し、CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(static_cast<cplat_socket>(7), _, _, _, _))
@@ -138,6 +149,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
                     *recv_len = POTR_PACKET_VERSION_PREFIX_SIZE;
                     return CPLAT_OK;
                 });
+
         // [Pre-Assert確認_正常系] - 1U と cancel を指定して cplat_socket_watch_wait_readable_multi() が 1 回呼び出されること。(残りのヘッダーの受信前の待機)
         // [Pre-Assert手順] - cplat_socket_watch_wait_readable_multi() から、待機の期限を wait_timeouts_ns に記録し、now を 30 [ms] 進め、ready[0] に 1 を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
@@ -152,6 +164,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
                     ready[0] = 1U;
                     return CPLAT_OK;
                 });
+
         // [Pre-Assert確認_正常系] - ソケット 7 を指定して cplat_socket_recv() が 1 回呼び出されること。(残りのヘッダーの受信)
         // [Pre-Assert手順] - cplat_socket_recv() から、残りのヘッダーを 0 で埋めて出力し、CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(static_cast<cplat_socket>(7), _, _, _, _))
@@ -162,6 +175,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
                     *recv_len = POTR_PACKET_HEADER_SIZE - POTR_PACKET_VERSION_PREFIX_SIZE;
                     return CPLAT_OK;
                 });
+
         // [Pre-Assert確認_正常系] - 1U と cancel を指定して cplat_socket_watch_wait_readable_multi() が 1 回呼び出されること。(ペイロードの受信前の待機)
         // [Pre-Assert手順] - cplat_socket_watch_wait_readable_multi() から、待機の期限を wait_timeouts_ns に記録し、ready[0] に 1 を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
@@ -175,6 +189,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
                     ready[0] = 1U;
                     return CPLAT_OK;
                 });
+
         // [Pre-Assert確認_正常系] - ソケット 7 を指定して cplat_socket_recv() が 1 回呼び出されること。(ペイロードの受信)
         // [Pre-Assert手順] - cplat_socket_recv() から、ペイロード 4 バイトを 0x5A で埋めて出力し、CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_recv(static_cast<cplat_socket>(7), _, _, _, _))
@@ -194,6 +209,7 @@ TEST(threadConnectPrepareTest, first_packet_single_deadline_across_header_and_pa
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                                   // [確認_正常系] - 先読みに成功すること。
     EXPECT_EQ(static_cast<size_t>(POTR_PACKET_HEADER_SIZE + 4), len); // [確認_正常系] - 受信長が一致すること。
+
     // [確認_正常系] - 版 prefix と残りのヘッダー後も期限が延長されないこと。
     EXPECT_EQ((std::vector<int64_t>{100000000, 60000000, 30000000}), wait_timeouts_ns);
 }
@@ -252,15 +268,19 @@ TEST(threadConnectPrepareTest, first_packet_timeout_cancel_eof_version_mismatch)
     // [確認_異常系] - 待機が期限超過になる状態の thread_connect_read_first_packet() の戻り値が POTR_ERR_TIMEOUT であること。
     EXPECT_EQ(POTR_ERR_TIMEOUT, thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf,
                                                                  sizeof(buf), &len, test_timespan(0, 100000000)));
+
     // [確認_異常系] - 待機が解除される状態の thread_connect_read_first_packet() の戻り値が POTR_ERR_CANCELED であること。
     EXPECT_EQ(POTR_ERR_CANCELED, thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf,
                                                                   sizeof(buf), &len, test_timespan(0, 100000000)));
+
     // [確認_異常系] - 受信が EOF になる状態の thread_connect_read_first_packet() の戻り値が POTR_ERR_EOF であること。
     EXPECT_EQ(POTR_ERR_EOF, thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf,
                                                              sizeof(buf), &len, test_timespan(0, 100000000)));
+
     // [確認_異常系] - 版が異なる状態の thread_connect_read_first_packet() の戻り値が POTR_ERR_PROTOCOL であること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, thread_connect_read_first_packet(static_cast<cplat_socket>(7), watch, cancel, buf,
                                                                   sizeof(buf), &len, test_timespan(0, 100000000)));
+
     // [確認_異常系] - len が、読み取れた長さの POTR_PACKET_VERSION_PREFIX_SIZE であること。
     EXPECT_EQ(static_cast<size_t>(POTR_PACKET_VERSION_PREFIX_SIZE), len);
 }
@@ -281,9 +301,11 @@ TEST(threadConnectPrepareTest, first_packet_reports_header_length_when_payload_e
     // [状態] - cplat_monotonic_time_now() から、1 秒を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、ready[0] に 1 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, cancel, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<4>(static_cast<unsigned char>(1U)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_recv() から、版が一致し、ペイロード長が 5 のヘッダーを、要求された長さだけ順に出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_recv(_, _, _, _, _))
         .WillByDefault(
@@ -308,6 +330,7 @@ TEST(threadConnectPrepareTest, first_packet_reports_header_length_when_payload_e
 
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret); // [確認_異常系] - 戻り値が POTR_ERR_PROTOCOL であること。
+
     // [確認_異常系] - len が POTR_PACKET_HEADER_SIZE であること。(ヘッダーを読み終えて、ペイロード長で拒否したことの確認)
     EXPECT_EQ(static_cast<size_t>(POTR_PACKET_HEADER_SIZE), len);
 }
@@ -329,16 +352,19 @@ TEST(threadConnectPrepareTest, connect_os_default_timeout_uses_wait_forever)
     // [状態] - cplat_socket_open() から、出力引数にソケット 7 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_TCP, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(7)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_set_nodelay() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_nodelay(_, 1, _)).WillByDefault(Return(CPLAT_OK));
 
     // Pre-Assert
     {
         InSequence seq;
+
         // [Pre-Assert確認_正常系] - ソケット 7 を指定して cplat_socket_watch_attach() が 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_attach() から、出力引数に expected_watch を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
             .WillOnce(DoAll(SetArgPointee<1>(expected_watch), Return(CPLAT_OK)));
+
         // [Pre-Assert確認_正常系] - expected_watch、cancel、tv_sec が 0 で tv_nsec が -1 の期限を指定して cplat_socket_watch_connect() が 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_connect() から CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat,
@@ -347,8 +373,10 @@ TEST(threadConnectPrepareTest, connect_os_default_timeout_uses_wait_forever)
                         Truly([](cplat_timespan timeout) { return timeout.tv_sec == 0 && timeout.tv_nsec == -1; }), _))
             .WillOnce(Return(CPLAT_OK));
     }
+
     // [Pre-Assert確認_正常系] - cplat_socket_watch_detach() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(_)).Times(0);
+
     // [Pre-Assert確認_正常系] - cplat_socket_close() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(_)).Times(0);
 
@@ -382,16 +410,19 @@ TEST(threadConnectPrepareTest, connect_timeout_cancel_refused_detach_then_close)
         // [状態] - cplat_socket_open() から、出力引数にソケット 7 を設定して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_TCP, _, _))
             .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(7)), Return(CPLAT_OK)));
+
         // [状態] - cplat_socket_set_nodelay() から CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_set_nodelay(_, 1, _)).WillByDefault(Return(CPLAT_OK));
 
         // Pre-Assert
         {
             InSequence seq;
+
             // [Pre-Assert確認_異常系 回数=3] - ソケット 7 を指定して cplat_socket_watch_attach() が 1 回呼び出されること。
             // [Pre-Assert手順] - cplat_socket_watch_attach() から、出力引数に expected_watch を設定して CPLAT_OK を返す。
             EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
                 .WillOnce(DoAll(SetArgPointee<1>(expected_watch), Return(CPLAT_OK)));
+
             // [Pre-Assert確認_異常系 回数=3] - expected_watch、cancel、tv_sec が 0 で tv_nsec が 250000000 の期限を指定して cplat_socket_watch_connect() が 1 回呼び出されること。
             // [Pre-Assert手順] - cplat_socket_watch_connect() から、繰り返しごとに results[i] (CPLAT_ERR_TIMEOUT、CPLAT_ERR_CANCELED、CPLAT_ERR_UNKNOWN のいずれか) を返す。
             EXPECT_CALL(mock_cplat, cplat_socket_watch_connect(
@@ -400,9 +431,11 @@ TEST(threadConnectPrepareTest, connect_timeout_cancel_refused_detach_then_close)
                                               { return timeout.tv_sec == 0 && timeout.tv_nsec == 250000000; }),
                                         _))
                 .WillOnce(Return(results[i]));
+
             // [Pre-Assert確認_異常系 回数=3] - expected_watch を指定して cplat_socket_watch_detach() が 1 回呼び出されること。
             // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
             EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(expected_watch)).WillOnce(Return());
+
             // [Pre-Assert確認_異常系 回数=3] - ソケット 7 を指定して cplat_socket_close() が 1 回呼び出されること。
             // [Pre-Assert手順] - cplat_socket_close() から戻る。
             EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(7))).WillOnce(Return());
@@ -450,14 +483,17 @@ TEST(threadConnectPrepareTest, connect_nodelay_failure_continues)
     // Pre-Assert
     {
         InSequence order;
+
         // [Pre-Assert確認_正常系] - ソケット 7 と 1 を指定して cplat_socket_set_nodelay() が 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_set_nodelay() から、出力引数に nodelay_failure を設定して CPLAT_ERR_UNKNOWN を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_set_nodelay(static_cast<cplat_socket>(7), 1, _))
             .WillOnce(DoAll(SetArgPointee<2>(nodelay_failure), Return(CPLAT_ERR_UNKNOWN)));
+
         // [Pre-Assert確認_正常系] - ソケット 7 を指定して cplat_socket_watch_attach() が 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_attach() から、出力引数に expected_watch を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
             .WillOnce(DoAll(SetArgPointee<1>(expected_watch), Return(CPLAT_OK)));
+
         // [Pre-Assert確認_正常系] - expected_watch、cancel、tv_sec が 0 で tv_nsec が -1 の期限を指定して cplat_socket_watch_connect() が 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_connect() から CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat,
@@ -466,6 +502,7 @@ TEST(threadConnectPrepareTest, connect_nodelay_failure_continues)
                         Truly([](cplat_timespan timeout) { return timeout.tv_sec == 0 && timeout.tv_nsec == -1; }), _))
             .WillOnce(Return(CPLAT_OK));
     }
+
     // [Pre-Assert確認_正常系] - cplat_socket_close() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(_)).Times(0);
 
@@ -493,13 +530,17 @@ TEST(threadConnectPrepareTest, connect_reuse_address_follows_src_port)
     // [状態] - cplat_socket_open() から、出力引数にソケット 7 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_open(CPLAT_SOCKET_TCP, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(static_cast<cplat_socket>(7)), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_bind() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_bind(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_set_nodelay() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_nodelay(_, 1, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_watch_attach() から、出力引数に expected_watch を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(expected_watch), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_connect() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_connect(_, _, _, _, _)).WillByDefault(Return(CPLAT_OK));
 
@@ -518,6 +559,7 @@ TEST(threadConnectPrepareTest, connect_reuse_address_follows_src_port)
     // Act & Assert
     // [確認_正常系] - src_port が 0 のコンテキストを指定した thread_connect_with_timeout() の戻り値が 7 であること。
     EXPECT_EQ(static_cast<cplat_socket>(7), thread_connect_with_timeout(&ctx_ephemeral, 0, cancel, &watch_out));
+
     // [確認_正常系] - src_port が 40100 のコンテキストを指定した thread_connect_with_timeout() の戻り値が 7 であること。
     EXPECT_EQ(static_cast<cplat_socket>(7), thread_connect_with_timeout(&ctx_fixed, 0, cancel, &watch_out));
 }
@@ -530,6 +572,7 @@ TEST(threadConnectPrepareTest, source_filter_cases)
     cplat_ipv4_endpoint peer = {};
     peer.address = 2;
     peer.port = delegate_real_cplat_hton16(200);
+
     // [確認_正常系] - 送信元アドレスを指定していないコンテキストと、アドレス 2、ポート 200 の peer を指定した thread_connect_peer_allowed() の戻り値が 1 であること。
     EXPECT_EQ(1, thread_connect_peer_allowed(&ctx, 0, &peer));
 
@@ -537,15 +580,18 @@ TEST(threadConnectPrepareTest, source_filter_cases)
     ctx.service.src_port = 123;
     peer.address = 42;
     peer.port = delegate_real_cplat_hton16(123);
+
     // [確認_正常系] - 送信元アドレス 42、ポート 123 に一致する peer を指定した thread_connect_peer_allowed() の戻り値が 1 であること。
     EXPECT_EQ(1, thread_connect_peer_allowed(&ctx, 0, &peer));
 
     peer.address = 9;
+
     // [確認_異常系] - 送信元アドレスと一致しないアドレス 9 の peer を指定した thread_connect_peer_allowed() の戻り値が 0 であること。
     EXPECT_EQ(0, thread_connect_peer_allowed(&ctx, 0, &peer));
 
     peer.address = 42;
     peer.port = delegate_real_cplat_hton16(200);
+
     // [確認_異常系] - 送信元ポートと一致しないポート 200 の peer を指定した thread_connect_peer_allowed() の戻り値が 0 であること。
     EXPECT_EQ(0, thread_connect_peer_allowed(&ctx, 0, &peer));
 }

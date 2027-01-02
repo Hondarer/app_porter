@@ -27,6 +27,7 @@ struct porter_test_trace_packet
     uint16_t peer_port;      /* 相手のポート */
     uint8_t direction;       /* 送受信の方向 */
     uint8_t result;          /* 結果 */
+
     /* 保存した本文 */
     std::vector<uint8_t> body;
 };
@@ -72,6 +73,7 @@ inline std::vector<porter_test_trace_packet> porter_test_read_trace_packets(cons
     }
 
     EXPECT_EQ(1U, files.size());
+
     if (files.size() != 1U)
     {
         return entries;
@@ -125,6 +127,7 @@ inline std::vector<porter_test_trace_packet> porter_test_read_trace_packets(cons
                 ok = false;
                 break;
             }
+
             e.body.assign(block + body_offset, block + body_offset + e.saved);
             entries.push_back(e);
         }
@@ -133,6 +136,7 @@ inline std::vector<porter_test_trace_packet> porter_test_read_trace_packets(cons
     }
 
     EXPECT_TRUE(ok);
+
     return entries;
 }
 

@@ -9,9 +9,11 @@
 MOCK_WEAK_IMPL(int, potr_internal_certificate_initialize, potr_context *ctx, const potr_service_def *service)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_certificate_initialize(ctx, service);
     }
+
     return mock_ret;
 }

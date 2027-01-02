@@ -27,8 +27,10 @@ class potrSocketIoRateTest : public Test
         ctx_.tcp_conn_fd[0] = static_cast<cplat_socket>(20);
         ctx_.tcp_conn_watch[0] = reinterpret_cast<cplat_socket_watch *>(&tcp_token_);
         ctx_.tcp_conn_generation[0] = 1U;
+
         // [状態] - 残量を持つサービスとする。
         ctx_.send_limiter.mutex = reinterpret_cast<cplat_local_lock *>(&limiter_token_);
+
         for (size_t i = 0U; i < 3U; i++)
         {
             datagrams_[i].buf = payload_;
@@ -91,6 +93,7 @@ TEST_F(potrSocketIoRateTest, only_sent_datagrams_of_batch_are_counted)
     // [状態] - cplat_socket_watch_sendto_multi() から、1 個だけを送れたことを返すように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_socket_watch_sendto_multi(_, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(1U), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_sendto() が、20 バイトは失敗し、30 バイトは送るように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_socket_watch_sendto(_, _, _, _, _, _))
         .WillByDefault(
@@ -129,6 +132,7 @@ TEST_F(potrSocketIoRateTest, written_part_of_tcp_is_counted)
         .WillOnce(DoAll(SetArgPointee<3>(20U), Return(CPLAT_OK)))
         .WillOnce(DoAll(SetArgPointee<3>(15U), Return(CPLAT_OK)))
         .WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
     // [Pre-Assert確認_異常系] - potr_internal_send_limiter_consume() が、書き込めた 35 を指定して 1 回だけ呼び出されること。
     EXPECT_CALL(mock_porter_, potr_internal_send_limiter_consume(&ctx_.send_limiter, 35U)).Times(1);
 
@@ -147,6 +151,7 @@ TEST_F(potrSocketIoRateTest, unlimited_service_does_not_count)
     // Arrange
     // [サブ手順参照 名前=potrSocketIoRateTest.SetUp]
     ctx_.send_limiter.mutex = nullptr; // [状態] - 残量を持たないサービスとする。
+
     // [状態] - cplat_socket_watch_sendto() から、全量を送れたことを返すように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_socket_watch_sendto(_, _, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<4>(30U), Return(CPLAT_OK)));
@@ -171,6 +176,7 @@ TEST_F(potrSocketIoRateTest, count_failure_ends_service)
     // [状態] - cplat_socket_watch_sendto() から、全量を送れたことを返すように既定動作を設定する。
     ON_CALL(mock_cplat_, cplat_socket_watch_sendto(_, _, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<4>(30U), Return(CPLAT_OK)));
+
     // [状態] - potr_internal_send_limiter_consume() から POTR_ERR_IO を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_send_limiter_consume(_, _)).WillByDefault(Return(POTR_ERR_IO));
 
@@ -184,6 +190,7 @@ TEST_F(potrSocketIoRateTest, count_failure_ends_service)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - actual_ret が POTR_OK であること。(パケットは送れたことの確認)
+
     // [確認_異常系] - ctx_.fatal_error が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx_.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
 }

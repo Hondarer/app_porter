@@ -281,6 +281,7 @@ TEST_F(potrSendThreadRefusalTest, messages_packed_after_wait_fail_together)
     // [状態] - 30 ミリ秒のパッキングの待ち合わせを使う broadcast_raw とする。
     ctx_.service.pack_wait = potr_time_setting{cplat_timespan{0, 30 * kMs}, POTR_TIME_CONTROL_VALUE, 0U};
     send_result_ = [](const SentPacket &) { return POTR_ERR_IO; }; // [状態] - すべての送出を拒む。
+
     // [状態] - 1 個のパケットに詰まる 2 件を登録する。
     push_waited(50U);
     push_waited(50U);

@@ -30,6 +30,7 @@ void wait_until(const std::function<bool()> &condition, const char *message)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+
     require(condition(), message);
 }
 
@@ -67,18 +68,22 @@ class server_session
         {
             TerminateJobObject(job.value, 0);
         }
+
         if (process.value != nullptr)
         {
             WaitForSingleObject(process.value, 10000);
         }
+
         for (SOCKET client : clients)
         {
             closesocket(client);
         }
+
         if (state != nullptr)
         {
             UnmapViewOfFile(state);
         }
+
         if (winsock_started)
         {
             WSACleanup();
@@ -98,6 +103,7 @@ class server_session
 
         wchar_t executable[4096] = {};
         std::wstring key;
+
         if (instrumented)
         {
             DWORD count = GetModuleFileNameW(nullptr, executable, 4096);
@@ -120,17 +126,20 @@ class server_session
         {
             DWORD count = GetEnvironmentVariableW(L"POTR_TCPSERVER_TEST_EXE", executable, 4096);
             require(count < 4096, "normal executable path length");
+
             if (count == 0)
             {
                 wcscpy_s(executable, L"../../../../prod/cbin/tcpServer.exe");
             }
         }
+
         std::wstring command = L"\"" + std::wstring(executable) + L"\"" + (instrumented ? L" --probe" : L"") +
                                L" --mode prefork --port " + std::to_wstring(ntohs(endpoint.sin_port)) +
                                L" --workers 2 --conns-per-worker " + std::to_wstring(capacity);
         job.value = CreateJobObjectW(nullptr, nullptr);
         require(job.value != nullptr, "create job");
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+
         // 子の起動前に Job へ登録し、ワーカーも同じ Job で回収する。
         // see: https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -139,37 +148,45 @@ class server_session
         wchar_t previous_key[4096] = {};
         DWORD previous_count = GetEnvironmentVariableW(L"POTR_PREFORK_PROBE_KEY", previous_key, 4096);
         require(previous_count < 4096, "previous control key length");
+
         if (instrumented)
         {
             require(SetEnvironmentVariableW(L"POTR_PREFORK_PROBE_KEY", key.c_str()) != 0, "set control key");
         }
+
         STARTUPINFOW startup = {};
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION information = {};
         BOOL created = CreateProcessW(nullptr, &command[0], nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr,
                                       &startup, &information);
         DWORD create_error = GetLastError();
+
         if (instrumented)
         {
             SetEnvironmentVariableW(L"POTR_PREFORK_PROBE_KEY", previous_count == 0 ? nullptr : previous_key);
         }
+
         SetLastError(create_error);
         require(created != 0, "create server process");
         process.value = information.hProcess;
         handle_owner thread;
         thread.value = information.hThread;
+
         if (!AssignProcessToJobObject(job.value, process.value))
         {
             TerminateProcess(process.value, 98);
             require(false, "assign server job");
         }
+
         require(ResumeThread(thread.value) != static_cast<DWORD>(-1), "resume server");
         SOCKET ready = INVALID_SOCKET;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+
         do
         {
             SOCKET candidate = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
             require(candidate != INVALID_SOCKET, "ready client socket");
+
             if (connect(candidate, reinterpret_cast<sockaddr *>(&endpoint), sizeof(endpoint)) == 0)
             {
                 ready = candidate;
@@ -181,16 +198,19 @@ class server_session
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         } while (ready == INVALID_SOCKET && std::chrono::steady_clock::now() < deadline);
+
         require(ready != INVALID_SOCKET, "server startup deadline");
         clients.push_back(ready);
         set_timeout(ready, 10000);
         echo(ready);
         finish(ready);
+
         if (state != nullptr)
         {
             wait_until([&] { return count_trace("done") >= 1; }, "initial DONE");
             wait_until([&] { return count_trace("parent_close") >= 1; }, "initial parent close record");
         }
+
         GetProcessHandleCount(process.value, &handles_before);
     }
 
@@ -211,6 +231,7 @@ class server_session
         clients.push_back(client);
         set_timeout(client, 10000);
         require(connect(client, reinterpret_cast<sockaddr *>(&endpoint), sizeof(endpoint)) == 0, "client connect");
+
         return client;
     }
 
@@ -235,6 +256,7 @@ class server_session
             require(part > 0, "receive complete echo");
             count += part;
         }
+
         require(std::memcmp(received, s_message, sizeof(received)) == 0, "echo payload equality");
     }
 
@@ -273,6 +295,7 @@ class server_session
         LONG found = 0;
         std::string prefix = std::string(stage) + " ";
         std::string worker = "worker=" + std::to_string(worker_pid) + " ";
+
         for (int index = 0; index < PREFORK_PROBE_RECORDS; ++index)
         {
             prefork_probe_record &record = state->records[index];
@@ -285,6 +308,7 @@ class server_session
                 ++found;
             }
         }
+
         return found;
     }
 
@@ -367,22 +391,26 @@ std::string capacity_observation(const int capacity)
         server_session server;
         server.start(capacity, PREFORK_PROBE_OBSERVE, false);
         std::vector<SOCKET> occupied;
+
         for (int index = 0; index < capacity * 2; ++index)
         {
             SOCKET client = server.open_client();
             occupied.push_back(client);
             server.echo(client);
         }
+
         SOCKET pending = server.open_client();
         server.send_message(pending);
         server.no_reply(pending);
         server.finish(occupied[0]);
         server.read_echo(pending);
         server.finish(pending);
+
         for (size_t index = 1; index < occupied.size(); ++index)
         {
             server.finish(occupied[index]);
         }
+
         server.close_and_verify();
         return {};
     }
@@ -407,12 +435,14 @@ std::string ack_fault_observation(const int scenario)
         server.send_message(faulted);
         server.wait_hook();
         DWORD target = server.target_pid();
+
         if (scenario != PREFORK_PROBE_RESTORE_FAIL)
         {
             server.wait_trace("ack_wait", wait_before + 1);
             server.no_reply(faulted);
             require(server.count_trace("parent_close") == closed_before, "parent must retain socket until ACK");
         }
+
         if (scenario == PREFORK_PROBE_WORKER_EXIT)
         {
             server.terminate_worker(target);
@@ -430,26 +460,32 @@ std::string ack_fault_observation(const int scenario)
             server.read_echo(faulted);
             server.finish(faulted);
         }
+
         if (scenario != PREFORK_PROBE_HOLD_ACK)
         {
             server.disconnected(faulted, true);
         }
+
         server.wait_trace("parent_close", 1, target, "result=0");
         server.wait_trace("parent_close", closed_before + 1);
+
         if (scenario == PREFORK_PROBE_RESTORE_FAIL)
         {
             require(InterlockedCompareExchange(&server.state->restored_socket_created, 0, 0) == 1,
                     "restore fault must consume and close the duplicated socket");
             server.wait_trace("ack", 1, target, "result=0");
         }
+
         SOCKET next = server.open_client();
         server.echo(next);
         server.finish(next);
+
         if (scenario == PREFORK_PROBE_PIPE_BREAK)
         {
             server.worker_alive(target);
             server.wait_trace("monitor_dead", 1, target);
         }
+
         server.verify_records();
         server.close_and_verify();
         return {};
@@ -580,6 +616,7 @@ std::string capacity_fault_observation(const bool lose_all)
         server.terminate_worker(first_pid);
         server.wait_trace("monitor_dead", 1, first_pid);
         server.disconnected(first, true);
+
         if (lose_all)
         {
             server.terminate_worker(second_pid);
@@ -595,6 +632,7 @@ std::string capacity_fault_observation(const bool lose_all)
             server.read_echo(pending);
             server.finish(pending);
         }
+
         server.verify_records();
         server.close_and_verify();
         return {};
@@ -614,6 +652,7 @@ TEST(tcpServerPreforkObservationTest, reuses_sequential_capacity_after_eof)
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.capacity_observation]
     std::string error = capacity_observation(1);
+
     // Assert
     EXPECT_TRUE(error.empty()) << error; // [確認_正常系] - 全枠占有中の通信が 1 枠解放後に完了し、EOF を受信すること。
 }
@@ -625,6 +664,7 @@ TEST(tcpServerPreforkObservationTest, reuses_multiplex_capacity_after_eof)
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.capacity_observation]
     std::string error = capacity_observation(3);
+
     // Assert
     EXPECT_TRUE(error.empty()) << error; // [確認_正常系] - 多重処理の全枠占有後に 1 枠を再利用し、EOF を受信すること。
 }
@@ -636,6 +676,7 @@ TEST(tcpServerPreforkObservationTest, releases_ack_wait_when_worker_exits)
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_WORKER_EXIT);
+
     // Assert
     // [確認_異常系] - ワーカー終了で ACK 待機を解除し、接続切断と後続通信が成立すること。
     EXPECT_TRUE(error.empty()) << error;
@@ -648,6 +689,7 @@ TEST(tcpServerPreforkObservationTest, releases_ack_wait_on_pipe_failure_with_wor
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_PIPE_BREAK);
+
     // Assert
     // [確認_異常系] - ワーカーを終了せずパイプ障害で ACK 待機を解除し、後続通信が成立すること。
     EXPECT_TRUE(error.empty()) << error;
@@ -660,6 +702,7 @@ TEST(tcpServerPreforkObservationTest, releases_ack_wait_when_socket_restore_fail
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_RESTORE_FAIL);
+
     // Assert
     // [確認_異常系] - 復元戻り値の異常注入で ACK 不受理を確認し、後続通信が成立すること。
     EXPECT_TRUE(error.empty()) << error;
@@ -672,6 +715,7 @@ TEST(tcpServerPreforkObservationTest, retains_parent_socket_until_ack_is_release
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.ack_fault_observation]
     std::string error = ack_fault_observation(PREFORK_PROBE_HOLD_ACK);
+
     // Assert
     // [確認_正常系] - ACK 保留中は親参照を保持し、解除後に通信と EOF が成立すること。
     EXPECT_TRUE(error.empty()) << error;
@@ -684,6 +728,7 @@ TEST(tcpServerPreforkObservationTest, accepts_ack_signaled_before_wait_begins)
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.early_ack_observation]
     std::string error = early_ack_observation();
+
     // Assert
     // [確認_正常系] - 待機開始前に到着した ACK を失わず、親参照の解放と EOF が成立すること。
     EXPECT_TRUE(error.empty()) << error;
@@ -696,6 +741,7 @@ TEST(tcpServerPreforkObservationTest, detects_omitted_parent_close_by_missing_eo
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.leak_sensitivity]
     std::string error = leak_sensitivity();
+
     // Assert
     // [確認_異常系] - 親の閉鎖省略で EOF が期限切れになり、回収後に EOF を受信すること。
     EXPECT_TRUE(error.empty()) << error;
@@ -708,6 +754,7 @@ TEST(tcpServerPreforkObservationTest, retains_capacity_until_done_is_released)
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.done_sensitivity]
     std::string error = done_sensitivity();
+
     // Assert
     // [確認_正常系] - DONE 保留中は満杯のままで、解除後に追加接続の通信が完了すること。
     EXPECT_TRUE(error.empty()) << error;
@@ -720,6 +767,7 @@ TEST(tcpServerPreforkObservationTest, releases_capacity_wait_after_worker_loss)
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.capacity_fault_observation]
     std::string error = capacity_fault_observation(false);
+
     // Assert
     // [確認_異常系] - 空き待機中のワーカー終了後に、生存ワーカーの枠を再利用できること。
     EXPECT_TRUE(error.empty()) << error;
@@ -732,6 +780,7 @@ TEST(tcpServerPreforkObservationTest, rejects_connections_and_continues_after_al
     // Act
     // [サブ手順参照 名前=tcpServerPreforkObservationTest.capacity_fault_observation]
     std::string error = capacity_fault_observation(true);
+
     // Assert
     // [確認_異常系] - 全ワーカー喪失で接続を閉じ、親が次の接続も受理して閉じること。
     EXPECT_TRUE(error.empty()) << error;

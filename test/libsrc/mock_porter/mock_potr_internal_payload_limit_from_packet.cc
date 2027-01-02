@@ -9,9 +9,11 @@ MOCK_WEAK_IMPL(uint32_t, potr_internal_payload_limit_from_packet, const potr_int
                const potr_packet *packet, const uint8_t *wire_header)
 {
     uint32_t mock_ret = 0U;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_payload_limit_from_packet(window, packet, wire_header);
     }
+
     return mock_ret;
 }

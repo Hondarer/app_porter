@@ -92,10 +92,13 @@ TEST(configDocumentTest, handlesArgumentAndIoErrorsSafely)
     // [Pre-Assert手順] - cplat_file_open() から CPLAT_ERR_NOT_FOUND を返す。
     EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq("missing.jsonc"), CPLAT_FILE_OPEN_READ, _))
         .WillOnce(Return(CPLAT_ERR_NOT_FOUND));
+
     // [Pre-Assert確認_異常系] - 開けなかったファイルを読まないこと。
     EXPECT_CALL(mock_cplat, cplat_file_read(_, _, _, _, _)).Times(0);
+
     // Act_2
     int ret_open = potr_internal_config_document_load("missing.jsonc", &reporter, &root);
+
     // Assert_2
     // [確認_異常系] - mock_cplat に対する Mock::VerifyAndClearExpectations() の戻り値が true であること。
     ASSERT_TRUE(Mock::VerifyAndClearExpectations(&mock_cplat));
@@ -104,14 +107,18 @@ TEST(configDocumentTest, handlesArgumentAndIoErrorsSafely)
     // Arrange_3
     ConfigLineStream s_first("{}");
     setup_binary_stream(mock_cplat, s_first, "first.jsonc");
+
     // Pre-Assert_3
     // [Pre-Assert確認_異常系] - cplat_file_read() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_file_read() から CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_file_read(_, _, _, _, _)).WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
     // [Pre-Assert確認_異常系] - 失敗しても cplat_file_close() が 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_file_close(_, _)).Times(1);
+
     // Act_3
     int ret_first = potr_internal_config_document_load("first.jsonc", &reporter, &root);
+
     // Assert_3
     // [確認_異常系] - mock_cplat に対する Mock::VerifyAndClearExpectations() の戻り値が true であること。
     ASSERT_TRUE(Mock::VerifyAndClearExpectations(&mock_cplat));
@@ -121,14 +128,18 @@ TEST(configDocumentTest, handlesArgumentAndIoErrorsSafely)
     ConfigLineStream s_mid("{\"services\":{}}");
     s_mid.setChunkLimit(4U);
     setup_binary_stream(mock_cplat, s_mid, "middle.jsonc");
+
     // Pre-Assert_4
     // [Pre-Assert確認_異常系] - 途中の失敗では解析へ進まないこと。
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_ParseJSONCWithLengthOpts(_, _, _, _, _, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - cplat_file_read() が 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_file_read() から、1 回目は先頭の 4 バイトを返し、2 回目は CPLAT_ERR_UNKNOWN を返す。
     EXPECT_CALL(mock_cplat, cplat_file_read(_, _, _, _, _)).WillOnce(DoDefault()).WillOnce(Return(CPLAT_ERR_UNKNOWN));
+
     // [Pre-Assert確認_異常系] - 失敗しても cplat_file_close() が 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_file_close(_, _)).Times(1);
+
     // Act_4
     int ret_middle = potr_internal_config_document_load("middle.jsonc", &reporter, &root);
 
@@ -150,23 +161,27 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_cjson> mock_cjson;
     std::string large = "{\"global\":{\"window_size\":16},\"services\":{";
+
     for (int i = 0; i < 160; i++)
     {
         large += (i == 0 ? "" : ",") + std::string("\"") + std::to_string(1000 + i) + "\":{\"type\":\"unicast\"}";
     }
+
     large += "}}";
     ASSERT_GT(large.size(), 4096U); // [状態確認] - large.size() の戻り値が 4096 より大きいこと。
 
     ConfigLineStream stream(large);
     setup_binary_stream(mock_cplat, stream, "large.jsonc");
     std::vector<std::pair<void *, size_t>> zeroed_calls;
+
+    // [状態] - cplat_secure_zero() から、呼び出しの引数を記録して領域をゼロ消去して戻るように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_secure_zero(_, _))
         .WillByDefault(
             [&](void *ptr, size_t size)
             {
                 zeroed_calls.emplace_back(ptr, size);
                 std::memset(ptr, 0, size);
-            }); // [状態] - cplat_secure_zero() から、呼び出しの引数を記録して領域をゼロ消去して戻るように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_realloc(_, _, _))
         .WillByDefault(
             [](void *, size_t, size_t) -> void *
@@ -183,6 +198,7 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_realloc() を呼ばないこと。
     EXPECT_CALL(mock_cplat, cplat_realloc(_, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 拡張前バッファーと最終読込バッファーの容量全体をゼロ消去すること。
     EXPECT_CALL(mock_cplat, cplat_secure_zero(_, Ge(4096U))).Times(AtLeast(2));
 
@@ -200,20 +216,24 @@ TEST(configDocumentTest, growsWithoutReallocSecureZeroesAllBuffersAndHandlesOom)
     // Arrange_2
     ConfigLineStream stream_oom1("{\"a\":1}");
     setup_binary_stream(mock_cplat, stream_oom1, "oom1.jsonc");
+
     // Pre-Assert_2
     // [Pre-Assert確認_異常系] - cplat_malloc() が 1 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(Return(nullptr));
+
     // Act_2
     int ret_oom_init = potr_internal_config_document_load("oom1.jsonc", &reporter, &root);
 
     // Arrange_3
     ConfigLineStream stream_oom2(large);
     setup_binary_stream(mock_cplat, stream_oom2, "oom2.jsonc");
+
     // Pre-Assert_3
     // [Pre-Assert確認_異常系] - cplat_malloc() が 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から 1 回目は製品 (prod) の処理へ委譲し、2 回目は nullptr を返す。
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(delegate_real_cplat_malloc).WillOnce(Return(nullptr));
+
     // Act_3
     int ret_oom_grow = potr_internal_config_document_load("oom2.jsonc", &reporter, &root);
 
@@ -260,13 +280,16 @@ TEST(configDocumentTest, rejectsRawNulAndStringU0000WhileAllowingCommentsAndEsca
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_nul); // [確認_異常系] - 生 NUL で POTR_ERR_INVALID_CONFIG。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_u0);  // [確認_異常系] - 文字列内 \u0000 で POTR_ERR_INVALID_CONFIG。
     ASSERT_EQ(2U, issues.size());                // [確認_異常系] - NUL 系の 2 件だけ報告されること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_SYNTAX であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX, issues[0].kind);
     EXPECT_EQ(2U, issues[0].line);   // [確認_異常系] - issues[0].line が 2 であること。
     EXPECT_EQ(5U, issues[0].column); // [確認_異常系] - CRLF 後の生 NUL 位置が 2 行目 5 桁目であること。
+
     // [確認_異常系] - issues[1].kind が POTR_CONFIG_ISSUE_SYNTAX であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX, issues[1].kind);
     EXPECT_EQ(3U, issues[1].line); // [確認_異常系] - issues[1].line が 3 であること。
+
     // [確認_異常系] - コメントを飛ばし文字列内 \u0000 の開始 '\' (3 行目 8 桁目) を指すこと。
     EXPECT_EQ(8U, issues[1].column);
     ASSERT_EQ(POTR_OK, ret_ok); // [確認_正常系] - コメント・\\u0000・0x1A を含む設定を受理すること。
@@ -288,9 +311,11 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
     // 1) ラッパーからの SYNTAX (2 行目の末尾) と CJSON_GetErrorPtr 非呼出
     ConfigLineStream s1("{\n  }");
     setup_binary_stream(mock_cplat, s1, "syn.jsonc");
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 非スレッドセーフな cJSON_GetErrorPtr() を呼ばないこと。
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_GetErrorPtr(_, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - cjson_app_cJSON_ParseJSONCWithLengthOpts() が 1 回呼び出されること。
     // [Pre-Assert手順] - cjson_app_cJSON_ParseJSONCWithLengthOpts() から、status に CJSON_APP_JSONC_SYNTAX_ERROR、offset に入力長を設定して nullptr を返す。
     EXPECT_CALL(mock_cjson, cjson_app_cJSON_ParseJSONCWithLengthOpts(_, _, _, _, _, _, _))
@@ -302,6 +327,7 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
                 *offset = len; // EOF 位置の境界確認
                 return nullptr;
             });
+
     // Act
     int ret_syn = potr_internal_config_document_load("syn.jsonc", &reporter, &root);
 
@@ -309,6 +335,7 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
     // Arrange_2
     ConfigLineStream s2("{\"a\":1}");
     setup_binary_stream(mock_cplat, s2, "oom_wrap.jsonc");
+
     // Pre-Assert_2
     // [Pre-Assert確認_異常系] - cjson_app_cJSON_ParseJSONCWithLengthOpts() が 1 回呼び出されること。
     // [Pre-Assert手順] - cjson_app_cJSON_ParseJSONCWithLengthOpts() から、status に CJSON_APP_JSONC_OUT_OF_MEMORY、offset に 0 を設定して nullptr を返す。
@@ -321,12 +348,14 @@ TEST(configDocumentTest, mapsJsoncWrapperStatusAndLineColumnPositions)
                 *offset = 0U;
                 return nullptr;
             });
+
     // Act_2
     int ret_oom = potr_internal_config_document_load("oom_wrap.jsonc", &reporter, &root);
 
     // Assert_2
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_syn); // [確認_異常系] - SYNTAX_ERROR で POTR_ERR_INVALID_CONFIG。
     ASSERT_EQ(1U, issues.size());                // [確認_異常系] - SYNTAX 誤りが 1 件通知されること。
+
     // [確認_異常系] - issues[0].kind が POTR_CONFIG_ISSUE_SYNTAX であること。
     EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX, issues[0].kind);
     EXPECT_EQ(2U, issues[0].line);              // [確認_異常系] - EOF オフセットでも 2 行目になること。
@@ -356,34 +385,40 @@ TEST(configDocumentTest, parsesInMemoryContentWithSameRulesAsLoad)
     // [手順] - buf に nullptr を指定して potr_internal_config_document_parse() を呼び出す。
     int ret_null_buf = potr_internal_config_document_parse(nullptr, 0U, &reporter, &root);
     cJSON *root_after_null_buf = root;
+
     // [手順] - root_out に nullptr を指定して potr_internal_config_document_parse() を呼び出す。
     int ret_null_out = potr_internal_config_document_parse(ok_text.c_str(), ok_text.size(), &reporter, nullptr);
+
     // [手順] - コメントを含む正しい JSONC を指定して potr_internal_config_document_parse() を呼び出す。
     cJSON *ok_root = nullptr;
     int ret_ok = potr_internal_config_document_parse(ok_text.c_str(), ok_text.size(), &reporter, &ok_root);
     size_t issues_after_ok = issues.size();
+
     // [手順] - 2 行目に構文の誤りがある内容を指定して potr_internal_config_document_parse() を呼び出す。
     cJSON *bad_root = reinterpret_cast<cJSON *>(&issues);
     int ret_bad = potr_internal_config_document_parse(bad_text.c_str(), bad_text.size(), &reporter, &bad_root);
     size_t issues_after_bad = issues.size();
+
     // [手順] - 生の NUL を含む 3 バイトの内容を指定して potr_internal_config_document_parse() を呼び出す。
     cJSON *nul_root = reinterpret_cast<cJSON *>(&issues);
     int ret_nul = potr_internal_config_document_parse(nul_text, 3U, &reporter, &nul_root);
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_null_buf); // [確認_異常系] - buf が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - buf が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null_buf);
     EXPECT_EQ(nullptr, root_after_null_buf); // [確認_異常系] - 失敗時に *root_out が nullptr になること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              ret_null_out);     // [確認_異常系] - root_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_OK, ret_ok);  // [確認_正常系] - 正しい JSONC で POTR_OK であること。
-    EXPECT_NE(nullptr, ok_root); // [確認_正常系] - 解析した JSON ツリーを返すこと。
+
+    // [確認_異常系] - root_out が nullptr の場合に POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null_out);
+    EXPECT_EQ(POTR_OK, ret_ok);                  // [確認_正常系] - 正しい JSONC で POTR_OK であること。
+    EXPECT_NE(nullptr, ok_root);                 // [確認_正常系] - 解析した JSON ツリーを返すこと。
     EXPECT_EQ(0U, issues_after_ok);              // [確認_正常系] - 正しい JSONC で誤りの報告がないこと。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_bad); // [確認_異常系] - 構文の誤りで POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(nullptr, bad_root);                // [確認_異常系] - 構文の誤りで *root_out が nullptr になること。
     ASSERT_EQ(1U, issues_after_bad);             // [確認_異常系] - 構文の誤りを 1 件報告すること。
-    EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX,
-              issues[0].kind);                   // [確認_異常系] - 誤りの種類が POTR_CONFIG_ISSUE_SYNTAX であること。
+
+    // [確認_異常系] - 誤りの種類が POTR_CONFIG_ISSUE_SYNTAX であること。
+    EXPECT_EQ(POTR_CONFIG_ISSUE_SYNTAX, issues[0].kind);
     EXPECT_EQ(2U, issues[0].line);               // [確認_異常系] - 誤りの位置が 2 行目であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret_nul); // [確認_異常系] - 生の NUL で POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(nullptr, nul_root);                // [確認_異常系] - 生の NUL で *root_out が nullptr になること。

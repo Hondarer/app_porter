@@ -164,6 +164,7 @@ TEST_P(porterCloseDeliveryTest, sending_resumes_before_next_ping_when_end_of_ran
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     setHealth(10000, 30000); // [状態] - PING の間隔を 10 秒、監視の期限を 30 秒とする。
     disableExclusion();      // [状態] - 遅い受信側を待つのをやめない設定にする。
+
     // [状態] - 両端の window_size を 16 とする。
     global.window_size = 16U;
     receiver_global.window_size = 16U;
@@ -245,12 +246,14 @@ TEST_P(porterCloseDeliveryTest, late_request_for_received_data_is_not_undelivere
 
     // [手順] - 保留した要求を取り出し、OS への送出が終わるまで待つ。
     const bool replayed = wait_for([] { return s_held.empty() && !s_replayed_sizes.empty(); }, kSilenceMaxMs);
+
     // [手順] - 送る局が、再送の要求を処理するまで待つ。処理したことは通知されないため、状態では待てない。
     sleep_ms(kReportedMs);
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
     set_filter(nullptr);                      // [手順] - 失わせるのをやめる。
 
     std::vector<size_t> replayed_sizes;
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         replayed_sizes = s_replayed_sizes;
@@ -260,6 +263,7 @@ TEST_P(porterCloseDeliveryTest, late_request_for_received_data_is_not_undelivere
     EXPECT_EQ(0, failures);   // [確認_正常系 回数=PARAM] - 200 件の送信をすべて受け付けたこと。
     EXPECT_TRUE(received);    // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
     EXPECT_EQ(1, held_count); // [確認_正常系 回数=PARAM] - 局 1 の再送の要求を 1 個残したこと。
+
     // [確認_正常系 回数=PARAM] - 再投入の送出が 1 回成功し、要求の全バイトを OS が受け付けたこと。
     EXPECT_EQ(std::vector<size_t>{held_size}, replayed_sizes);
     EXPECT_TRUE(replayed);          // [確認_正常系 回数=PARAM] - 残しておいた再送の要求を送ったこと。
@@ -306,6 +310,7 @@ struct Outstanding
         {
             return; /* 再送や別経路の同じ DATA は数えない。 */
         }
+
         next = seq + 1U;
         uint32_t &peak = is_closing ? closing : sending;
         peak = (std::max)(peak, next - confirmed);
@@ -348,10 +353,12 @@ struct WindowObservation
     void snapshot(cplat_local_lock *mtx)
     {
         std::lock_guard<std::mutex> lock(mutex);
+
         if (mtx != guard || sender == nullptr)
         {
             return;
         }
+
         if (is_server != 0)
         {
             for (int i = 0; i < sender->max_peers; i++)
@@ -372,6 +379,7 @@ struct WindowObservation
         else if (logs.size() == 1U)
         {
             logs.front().confirmed = sender->delivery.confirmed_seq;
+
             if (sender->service.type == POTR_TYPE_UNICAST && sender->receivers != nullptr)
             {
                 logs.front().confirmed = confirmed_by(*sender->receivers, sender->delivery.confirmed_seq);
@@ -398,6 +406,7 @@ struct WindowObservation
     void sent(uint32_t seq, const cplat_ipv4_endpoint *endpoint)
     {
         std::unique_lock<std::mutex> lock(mutex);
+
         /* N 対 1 は全員宛の受付にも peers_mutex が要るため、最後の 1 件だけを残す。 */
         if (sender != nullptr && seq == (is_server != 0 ? 1000U : 800U))
         {
@@ -408,11 +417,13 @@ struct WindowObservation
             {
                 std::this_thread::yield();
             }
+
             lock.lock();
         }
 
         const bool closing =
             sender != nullptr && cplat_atomic_load_i32(&sender->close_requested, CPLAT_MEMORY_ORDER_ACQUIRE) != 0;
+
         for (size_t i = 0U; i < logs.size(); i++)
         {
             if (is_server == 0 || (endpoint != nullptr && endpoint->port == destinations[i]))
@@ -436,6 +447,7 @@ TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
     // Arrange
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     const Route &route = GetParam().route;
+
     // [状態] - 両端の window_size を違う値にする。
     global.window_size = GetParam().sender_window;
     receiver_global.window_size = GetParam().receiver_window;
@@ -443,6 +455,7 @@ TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
     disableExclusion(); // [状態] - 遅い受信者も最後まで待つ。
     const auto observation = std::make_shared<WindowObservation>(
         route, ports, (std::min)(GetParam().sender_window, GetParam().receiver_window));
+
     // [状態] - 送る局が受理した確認番号を、保護するロックを解く直前に記録する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(
@@ -453,6 +466,7 @@ TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
             });
     {
         std::lock_guard<std::mutex> lock(s_mutex);
+
         // [状態] - 初回の送信から局別に未確認数を数え、終盤の DATA は閉じ始めてから OS へ渡す。
         s_on_data = [observation](uint32_t seq, const cplat_ipv4_endpoint *endpoint)
         { observation->sent(seq, endpoint); };
@@ -463,17 +477,21 @@ TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
     ASSERT_NO_FATAL_FAILURE(connect(route));
 
     potr_context *ctx = nullptr;
+
     // [状態確認] - 送る局の内部状態を参照できること。
     ASSERT_EQ(POTR_OK, potr_internal_handle_acquire(handles.values[kSender], &ctx));
     cplat_local_lock *guard = is_from_server(route) ? ctx->peers_mutex : ctx->callback_mutex;
+
     {
         std::lock_guard<std::mutex> lock(observation->mutex);
         observation->sender = ctx;
         observation->guard = guard;
     }
+
     // [状態] - 初回の送信に対する通知がすでに届いていれば、その確認番号も写す。
     (void)cplat_local_lock_lock(guard, cplat_timespan_infinity());
     cplat_local_lock_unlock(guard);
+
     // 以後は送る局のスレッドが動いている間だけ、その局の状態を参照する。
     potr_internal_handle_release(ctx);
 
@@ -482,11 +500,13 @@ TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
     // Act
     const int failures = sendNumbers(1000);   // [手順] - 1,000 件を続けて送る。
     const CloseResult closed = closeSender(); // [手順] - すぐに送る局を閉じる。
+
     {
         std::lock_guard<std::mutex> lock(observation->mutex);
         observation->sender = nullptr;
         observation->guard = nullptr;
     }
+
     const bool received = waitReceived(1, route.receiver_count); // [手順] - 最後の番号の通知を待つ。
 
     // Assert
@@ -495,6 +515,7 @@ TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
     EXPECT_TRUE(received);          // [確認_正常系 回数=PARAM] - 受け取る局のすべてに、最後の番号が届くこと。
 
     const uint32_t limit = (std::min)(GetParam().sender_window, GetParam().receiver_window);
+
     for (const Outstanding &log : observation->logs)
     {
         EXPECT_EQ(next_number, log.next); // [確認_正常系 回数=PARAM] - 各局宛に最後の DATA まで送出したこと。

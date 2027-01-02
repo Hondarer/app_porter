@@ -34,12 +34,14 @@ struct auth_configuration
         pinned = data_path(std::string(peer_identity) + ".pem");
         config.cert_file = certificate.c_str();
         config.key_file = key.c_str();
+
         if (mode != 1)
         {
             config.ca_file = authority.c_str();
             config.peer_names = k_peer_names;
             config.peer_name_count = 2;
         }
+
         if (mode != 0)
         {
             pin_paths[0] = pinned.c_str();
@@ -77,16 +79,19 @@ struct auth_pair
         {
             actual_ret = potr_internal_auth_credentials_create(&server_config, transport, &server_credentials);
         }
+
         if (actual_ret == POTR_OK)
         {
             actual_ret =
                 potr_internal_auth_session_create(client_credentials, POTR_INTERNAL_AUTH_ROLE_CLIENT, maximum, &client);
         }
+
         if (actual_ret == POTR_OK)
         {
             actual_ret =
                 potr_internal_auth_session_create(server_credentials, POTR_INTERNAL_AUTH_ROLE_SERVER, maximum, &server);
         }
+
         return actual_ret;
     }
 
@@ -96,6 +101,7 @@ struct auth_pair
     void transfer(potr_internal_auth_session *from, potr_internal_auth_session *to, potr_internal_auth_state &state)
     {
         std::array<uint8_t, 65536> output = {};
+
         for (size_t message = 0; message < 1000; ++message)
         {
             size_t output_size = 0;
@@ -104,6 +110,7 @@ struct auth_pair
             {
                 return;
             }
+
             // windows.h の関数形式マクロ max に展開されないよう、関数名を括弧で囲む。
             report.largest_output = (std::max)(report.largest_output, output_size);
             ++report.delivered;
@@ -113,6 +120,7 @@ struct auth_pair
                 return;
             }
         }
+
         report.result = POTR_ERR_FULL;
     }
 
@@ -124,15 +132,19 @@ struct auth_pair
         {
             return;
         }
+
         for (size_t round = 0; round < 100; ++round)
         {
             size_t previous = report.delivered;
             transfer(client, server, report.server_state);
+
             if (report.result != POTR_OK || report.server_state == POTR_INTERNAL_AUTH_STATE_FAILED)
             {
                 return;
             }
+
             transfer(server, client, report.client_state);
+
             if (report.result != POTR_OK || report.client_state == POTR_INTERNAL_AUTH_STATE_FAILED ||
                 previous == report.delivered ||
                 (report.client_state == POTR_INTERNAL_AUTH_STATE_ESTABLISHED &&
@@ -141,6 +153,7 @@ struct auth_pair
                 return;
             }
         }
+
         report.result = POTR_ERR_TIMEOUT;
     }
 

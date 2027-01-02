@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_certificate_key, potr_context *ctx, const potr
                const potr_packet *packet, int sending, uint8_t *key, uint8_t *key_number_out)
 {
     int mock_ret = POTR_ERR_DISCONNECTED;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_certificate_key(ctx, session, packet, sending, key, key_number_out);
     }
+
     return mock_ret;
 }

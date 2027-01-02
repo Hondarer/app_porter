@@ -53,10 +53,12 @@ TEST_P(porterSendRecvTcpPathStartTest, every_message_arrives_in_any_connect_orde
     // Arrange
     const path_start_case param = GetParam();
     std::vector<uint16_t> ports;
+
     // [状態] - 中継役と受信役の待ち受けに使うポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
     porter_test_tcp_pair pair(param.type, ports[0], ports[1]);
+
     // [状態] - 2 経路の受信役と送信役を開く。どの経路も、まだつながらない。
     // [状態確認] - pair.open() の戻り値が true であること。
     ASSERT_TRUE(pair.open());
@@ -67,6 +69,7 @@ TEST_P(porterSendRecvTcpPathStartTest, every_message_arrives_in_any_connect_orde
 
     // Act
     bool started; // [手順] - 最初の経路 (both_paths の場合は 2 経路) をつなぐ。
+
     if (param.first_path == both_paths)
     {
         started = pair.relay().start(1) && pair.relay().start(0);
@@ -75,6 +78,7 @@ TEST_P(porterSendRecvTcpPathStartTest, every_message_arrives_in_any_connect_orde
     {
         started = pair.relay().start(param.first_path);
     }
+
     // [手順] - つながった経路だけで、メッセージを送る。
     const bool first_delivered = started && pair.wait_until_deliverable() && pair.exchange(messages_per_step);
     if (first_delivered && param.added_path != no_path)
@@ -82,24 +86,31 @@ TEST_P(porterSendRecvTcpPathStartTest, every_message_arrives_in_any_connect_orde
         // [手順] - 残りの経路をつなぎ、その経路も DATA を運び始めるまで、メッセージを送る。
         added_delivered = pair.relay().start(param.added_path) && pair.exchange_until_carried(param.added_path);
     }
+
     if (first_delivered && added_delivered && param.cut_path != no_path)
     {
         pair.relay().cut(param.cut_path);                 // [手順] - 経路の一方を切る。
         cut_delivered = pair.exchange(messages_per_step); // [手順] - 残った経路だけで、メッセージを送る。
     }
+
     const int sender_close_ret = pair.close_sender();     // [手順] - 送信役を閉じる。
     const int receiver_close_ret = pair.close_receiver(); // [手順] - 受信役を閉じる。
 
     // Assert
     EXPECT_TRUE(started); // [確認_正常系 回数=PARAM] - 最初の経路の待ち受けの開始に成功していること。
+
     // [確認_正常系 回数=PARAM] - first_delivered が true であること。(最初の経路だけで、全メッセージが順に届いたことの確認)
     EXPECT_TRUE(first_delivered);
+
     // [確認_正常系 回数=PARAM] - added_delivered が true であること。(経路を追加した後も、全メッセージが順に届いたことの確認)
     EXPECT_TRUE(added_delivered);
+
     // [確認_正常系 回数=PARAM] - cut_delivered が true であること。(経路の一方が切れた後も、全メッセージが順に届いたことの確認)
     EXPECT_TRUE(cut_delivered);
+
     // [確認_正常系 回数=PARAM] - 送信役の potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, sender_close_ret);
+
     // [確認_正常系 回数=PARAM] - 受信役の potr_service_close() の戻り値が param.receiver_close_ret であること。
     // (tcp_bidir の受信役は、送信役が先に閉じたため、送ったデータが届いたことを確かめられない)
     EXPECT_EQ(param.receiver_close_ret, receiver_close_ret);

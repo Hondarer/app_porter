@@ -31,19 +31,24 @@ TEST(porterTestOutputTracerTest, retries_start_after_tracer_get_returns_null)
 
     // Pre-Assert
     InSequence sequence;
+
     // [Pre-Assert確認_異常系] - 最初の potr_tracer_get() が NULL を返すこと。
     // [Pre-Assert手順] - 1 回目の取得で NULL を返す。
     EXPECT_CALL(mock_porter, potr_tracer_get()).WillOnce(Return(nullptr));
+
     // [Pre-Assert確認_異常系] - NULL の診断を標準エラー出力へ 1 回表示すること。
     // [Pre-Assert手順] - 診断出力を成功として返す。
     EXPECT_CALL(mock_stdio, fprintf(_, _, _, stderr, HasSubstr("トレースの表示を開始できませんでした。")))
         .WillOnce(Return(0));
+
     // [Pre-Assert確認_正常系] - 次の potr_tracer_get() がトレーサーを返すこと。
     // [Pre-Assert手順] - 2 回目の取得で共有ハンドルを返す。
     EXPECT_CALL(mock_porter, potr_tracer_get()).WillOnce(Return(tracer));
+
     // [Pre-Assert確認_正常系] - トレーサー取得後に hook を 1 回設定すること。
     // [Pre-Assert手順] - 有効な hook entry を返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_set_hook(tracer, _, _)).WillOnce(Return(hook_entry));
+
     // [Pre-Assert確認_正常系] - hook の設定後にトレーサーを 1 回開始すること。
     // [Pre-Assert手順] - 開始を成功として返す。
     EXPECT_CALL(mock_cplat, cplat_tracer_start(tracer)).WillOnce(Return(CPLAT_OK));
@@ -124,6 +129,7 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
     const std::string commands =
         "send --compress " + std::string(65535U, 'a') + "  \n" + "send " + std::string(65536U, 'b') + "\n";
+
     // [状態確認] - 上限と上限超過のコマンドを順に書き込めること。
     ASSERT_EQ(commands.size(), fwrite(commands.data(), 1U, commands.size(), input));
     rewind(input);
@@ -131,6 +137,7 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     auto *screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     NiceMock<Mock_cplat> mock;
     configurePrompt(mock, screen, limit);
+
     // [状態] - プロンプトに指定された上限で入力ファイルを 1 行ずつ読む。
     ON_CALL(mock, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _))
         .WillByDefault([&](cplat_pinned_prompt *, cplat_line_buffer *line, const char *, int, const char *, va_list)
@@ -139,11 +146,14 @@ TEST(porterTestOutputTracerTest, send_checks_payload_size_after_parsing)
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 入力の終了時にサービスを閉じること。
     EXPECT_CALL(mock_porter, potr_service_close(_)).Times(1);
-    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - 通常の表示を許可する。
+
+    // [Pre-Assert確認_正常系] - 通常の表示を許可する。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - 上限の本文の送信が完了すること。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, HasSubstr("送信完了。")))
         .Times(1);
+
     // [Pre-Assert確認_異常系] - 超過した本文の長さと上限を表示すること。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                                  HasSubstr("65536 バイト) が最大送信サイズ (65535 バイト)")))
@@ -178,17 +188,20 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
     std::vector<char> path(PLATFORM_LONG_PATH_UTF8_SIZE, '\0');
     FILE *input = cplat_fopen_temp("ptb", "w+b", path.data(), path.size(), nullptr);
     ASSERT_NE(nullptr, input); // [状態確認] - 入力用ファイルを開けること。
+
     // [状態] - 件数が下限より小さい値、下限、上限、上限より大きい値、負の数、数値の後に文字が続く値の順に指定する。
     // [状態] - 続けて、バイト数が上限、上限より大きい値、下限より小さい値のコマンドと、区切りに \v と \f を使うコマンドを指定する。
     const std::string commands = std::string("burst 0 64\n") + "burst 1 64\n" + "burst 1000000 64\n" +
                                  "burst 1000001 64\n" + "burst -1 64\n" + "burst 12x 64\n" + "burst 1 65535\n" +
                                  "burst 1 65536\n" + "burst 1 1\n" + "burst\v1\f64\n";
+
     // [状態確認] - コマンドを順に書き込めること。
     ASSERT_EQ(commands.size(), fwrite(commands.data(), 1U, commands.size(), input));
     rewind(input);
     size_t limit = 0U;
     auto *screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     NiceMock<Mock_cplat> mock;
+
     // [状態] - cplat_pinned_prompt_create() で入力の上限を記録し、screen を返すように既定動作を設定する。
     ON_CALL(mock, cplat_pinned_prompt_create(_))
         .WillByDefault(
@@ -197,12 +210,16 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
                 limit = options == nullptr ? 0U : options->input.input_max_size;
                 return screen;
             });
+
     // [状態] - cplat_pinned_prompt_dispose() から戻るように既定動作を設定する。
     ON_CALL(mock, cplat_pinned_prompt_dispose(_)).WillByDefault(Return());
+
     // [状態] - cplat_shutdown_request_register() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock, cplat_shutdown_request_register(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_pinned_prompt_printf() から 0 を返すように既定動作を設定する。
     ON_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).WillByDefault(Return(0));
+
     // [状態] - プロンプトに指定された上限で入力ファイルを 1 行ずつ読む。
     ON_CALL(mock, cplat_pinned_prompt_readline_fmt_at(_, _, _, _, _, _))
         .WillByDefault([&](cplat_pinned_prompt *, cplat_line_buffer *line, const char *, int, const char *, va_list)
@@ -212,16 +229,20 @@ TEST(porterTestOutputTracerTest, burst_accepts_only_count_and_bytes_within_range
     // [Pre-Assert確認_正常系] - 入力の終了時にサービスを閉じること。
     // [Pre-Assert手順] - potr_service_close() から POTR_OK を返す。
     EXPECT_CALL(mock_porter, potr_service_close(_)).WillOnce(Return(POTR_OK));
-    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - 通常の表示を許可する。
+
+    // [Pre-Assert確認_正常系] - 通常の表示を許可する。
+    EXPECT_CALL(mock, cplat_pinned_prompt_printf(_, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_正常系] - 範囲の中の件数とバイト数の 4 個のコマンドで、送信の開始を表示すること。
     EXPECT_CALL(mock,
                 cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDOUT, HasSubstr("burst 送信中:")))
         .Times(4);
+
     // [Pre-Assert確認_異常系] - 件数が 0、1000001、-1、12x の 4 個のコマンドで、件数のエラーを表示すること。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR,
                                                  HasSubstr("count は 1 から 1000000 の整数で指定してください。")))
         .Times(4);
+
     // [Pre-Assert確認_異常系] - バイト数が 65536 と 1 の 2 個のコマンドで、バイト数のエラーを表示すること。
     EXPECT_CALL(mock, cplat_pinned_prompt_printf(screen, CPLAT_PINNED_PROMPT_CHANNEL_STDERR, HasSubstr("bytes は")))
         .Times(2);

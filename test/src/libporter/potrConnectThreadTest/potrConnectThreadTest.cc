@@ -38,6 +38,7 @@ TEST(potrConnectThreadTest, lock_failure_1_rolls_back)
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -60,6 +61,8 @@ TEST(potrConnectThreadTest, lock_failure_1_rolls_back)
                 (void)out;
                 return CPLAT_ERR_UNKNOWN;
             }); // [状態] - cplat_local_lock_create() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
+
+    // [状態] - cplat_malloc() から、allocations に呼び出し回数を数えて libc の malloc() の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc(_))
         .WillByDefault(
             [&](size_t size) -> void *
@@ -67,21 +70,25 @@ TEST(potrConnectThreadTest, lock_failure_1_rolls_back)
                 allocations++;
 
                 return malloc(size);
-            }); // [状態] - cplat_malloc() から、allocations に呼び出し回数を数えて libc の malloc() の結果を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_thread_create() から、tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn, void *)
             {
                 *out = reinterpret_cast<cplat_thread *>(&tokens[creates++]);
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_join(_, _))
         .WillByDefault(
             [&](cplat_thread *, cplat_timespan)
             {
                 joins++;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_free(_))
         .WillByDefault(
             [&](void *p)
@@ -93,8 +100,10 @@ TEST(potrConnectThreadTest, lock_failure_1_rolls_back)
                     free(p);
                 }
             }); // [状態] - 生成成功数、終了待ち数、解放数と順序を記録する。
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - TCP の開始を指定した生成点で失敗させる。
+
     // Assert
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);         // [確認_異常系] - 最初の生成失敗に対応する分類を返すこと。
     EXPECT_EQ(creates, joins);                       // [確認_異常系] - 起動成功分だけを終了待ちすること。
@@ -118,6 +127,7 @@ TEST(potrConnectThreadTest, buffer_failure_1_rolls_back)
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -139,6 +149,8 @@ TEST(potrConnectThreadTest, buffer_failure_1_rolls_back)
             {
                 return delegate_real_cplat_local_lock_create(out);
             }); // [状態] - cplat_local_lock_create() から製品 (prod) の処理へ委譲するように既定動作を設定する。
+
+    // [状態] - cplat_malloc() から、allocations に呼び出し回数を数え、1 回目は nullptr を返し、それ以外は libc の malloc() の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc(_))
         .WillByDefault(
             [&](size_t size) -> void *
@@ -149,21 +161,25 @@ TEST(potrConnectThreadTest, buffer_failure_1_rolls_back)
                     return nullptr;
                 }
                 return malloc(size);
-            }); // [状態] - cplat_malloc() から、allocations に呼び出し回数を数え、1 回目は nullptr を返し、それ以外は libc の malloc() の結果を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_thread_create() から、tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn, void *)
             {
                 *out = reinterpret_cast<cplat_thread *>(&tokens[creates++]);
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_join(_, _))
         .WillByDefault(
             [&](cplat_thread *, cplat_timespan)
             {
                 joins++;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_free(_))
         .WillByDefault(
             [&](void *p)
@@ -175,8 +191,10 @@ TEST(potrConnectThreadTest, buffer_failure_1_rolls_back)
                     free(p);
                 }
             }); // [状態] - 生成成功数、終了待ち数、解放数と順序を記録する。
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - TCP の開始を指定した生成点で失敗させる。
+
     // Assert
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret);   // [確認_異常系] - 最初の生成失敗に対応する分類を返すこと。
     EXPECT_EQ(creates, joins);                       // [確認_異常系] - 起動成功分だけを終了待ちすること。
@@ -200,6 +218,7 @@ TEST(potrConnectThreadTest, buffer_failure_2_rolls_back)
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -221,6 +240,7 @@ TEST(potrConnectThreadTest, buffer_failure_2_rolls_back)
             {
                 return delegate_real_cplat_local_lock_create(out);
             }); // [状態] - cplat_local_lock_create() から製品 (prod) の処理へ委譲するように既定動作を設定する。
+
     // [状態] - cplat_malloc() から、allocations に呼び出し回数を数え、2 回目は nullptr を返し、それ以外は libc の malloc() の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc(_))
         .WillByDefault(
@@ -233,20 +253,24 @@ TEST(potrConnectThreadTest, buffer_failure_2_rolls_back)
                 }
                 return malloc(size);
             });
+
+    // [状態] - cplat_thread_create() から、tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn, void *)
             {
                 *out = reinterpret_cast<cplat_thread *>(&tokens[creates++]);
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_join(_, _))
         .WillByDefault(
             [&](cplat_thread *, cplat_timespan)
             {
                 joins++;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_free(_))
         .WillByDefault(
             [&](void *p)
@@ -258,8 +282,10 @@ TEST(potrConnectThreadTest, buffer_failure_2_rolls_back)
                     free(p);
                 }
             }); // [状態] - 生成成功数、終了待ち数、解放数と順序を記録する。
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - TCP の開始を指定した生成点で失敗させる。
+
     // Assert
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, actual_ret);   // [確認_異常系] - 最初の生成失敗に対応する分類を返すこと。
     EXPECT_EQ(creates, joins);                       // [確認_異常系] - 起動成功分だけを終了待ちすること。
@@ -283,6 +309,7 @@ TEST(potrConnectThreadTest, thread_failure_1_rolls_back)
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -304,6 +331,8 @@ TEST(potrConnectThreadTest, thread_failure_1_rolls_back)
             {
                 return delegate_real_cplat_local_lock_create(out);
             }); // [状態] - cplat_local_lock_create() から製品 (prod) の処理へ委譲するように既定動作を設定する。
+
+    // [状態] - cplat_malloc() から、allocations に呼び出し回数を数えて libc の malloc() の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc(_))
         .WillByDefault(
             [&](size_t size) -> void *
@@ -311,7 +340,9 @@ TEST(potrConnectThreadTest, thread_failure_1_rolls_back)
                 allocations++;
 
                 return malloc(size);
-            }); // [状態] - cplat_malloc() から、allocations に呼び出し回数を数えて libc の malloc() の結果を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_thread_create() から、1 回目の生成は CPLAT_ERR_UNKNOWN を返し、それ以外は tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn, void *)
@@ -322,14 +353,16 @@ TEST(potrConnectThreadTest, thread_failure_1_rolls_back)
                 }
                 *out = reinterpret_cast<cplat_thread *>(&tokens[creates++]);
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、1 回目の生成は CPLAT_ERR_UNKNOWN を返し、それ以外は tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_join(_, _))
         .WillByDefault(
             [&](cplat_thread *, cplat_timespan)
             {
                 joins++;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_free(_))
         .WillByDefault(
             [&](void *p)
@@ -341,8 +374,10 @@ TEST(potrConnectThreadTest, thread_failure_1_rolls_back)
                     free(p);
                 }
             }); // [状態] - 生成成功数、終了待ち数、解放数と順序を記録する。
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - TCP の開始を指定した生成点で失敗させる。
+
     // Assert
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);         // [確認_異常系] - 最初の生成失敗に対応する分類を返すこと。
     EXPECT_EQ(creates, joins);                       // [確認_異常系] - 起動成功分だけを終了待ちすること。
@@ -366,6 +401,7 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
@@ -387,6 +423,8 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
             {
                 return delegate_real_cplat_local_lock_create(out);
             }); // [状態] - cplat_local_lock_create() から製品 (prod) の処理へ委譲するように既定動作を設定する。
+
+    // [状態] - cplat_malloc() から、allocations に呼び出し回数を数えて libc の malloc() の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc(_))
         .WillByDefault(
             [&](size_t size) -> void *
@@ -394,7 +432,8 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
                 allocations++;
 
                 return malloc(size);
-            }); // [状態] - cplat_malloc() から、allocations に呼び出し回数を数えて libc の malloc() の結果を返すように既定動作を設定する。
+            });
+
     // [状態] - cplat_thread_create() から、2 回目の生成は CPLAT_ERR_UNKNOWN を返し、それ以外は tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
@@ -407,13 +446,15 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
                 *out = reinterpret_cast<cplat_thread *>(&tokens[creates++]);
                 return CPLAT_OK;
             });
+
+    // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_join(_, _))
         .WillByDefault(
             [&](cplat_thread *, cplat_timespan)
             {
                 joins++;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_join() から、joins に呼び出し回数を数えて CPLAT_OK を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_free(_))
         .WillByDefault(
             [&](void *p)
@@ -425,8 +466,10 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
                     free(p);
                 }
             }); // [状態] - 生成成功数、終了待ち数、解放数と順序を記録する。
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - TCP の開始を指定した生成点で失敗させる。
+
     // Assert
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual_ret);         // [確認_異常系] - 最初の生成失敗に対応する分類を返すこと。
     EXPECT_EQ(creates, joins);                       // [確認_異常系] - 起動成功分だけを終了待ちすること。
@@ -450,25 +493,30 @@ TEST(potrConnectThreadTest, stop_joins_finished_thread_and_disposes_preparation)
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     int token = 0;
     ctx.connect_thread[0] = reinterpret_cast<cplat_thread *>(&token);
     delegate_real_cplat_local_lock_create(&ctx.tcp_state_mutex);
     delegate_real_cplat_condvar_create(&ctx.tcp_state_cv);
     delegate_real_cplat_local_lock_create(&ctx.session_establish_mutex);
     ctx.tcp_first_pkt_buf[0] = (uint8_t *)malloc(POTR_PACKET_HEADER_SIZE + 64);
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 稼働フラグが 0 の生成済み connect を 1 回だけ join すること。
     // [Pre-Assert手順] - join 成功を返す。
     EXPECT_CALL(mock_cplat, cplat_thread_join(ctx.connect_thread[0], _)).WillOnce(Return(CPLAT_OK));
+
     // Act
     potr_internal_connect_thread_stop(&ctx); // [手順] - 自然終了済み connect の終了を待つ。
     potr_internal_connect_thread_stop(&ctx); // [手順] - 再度停止する。
+
     // Assert
     EXPECT_EQ(nullptr, ctx.connect_thread[0]);       // [確認_正常系] - ハンドルを NULL にすること。
     EXPECT_EQ(nullptr, ctx.tcp_first_pkt_buf[0]);    // [確認_正常系] - 先読みバッファーを解放すること。
@@ -488,7 +536,9 @@ TEST(potrConnectThreadTest, sender_calls_preparation_without_publishing_failed_s
     ctx.tcp_conn_fd[0] = CPLAT_INVALID_SOCKET;
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
+
     // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
+    // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -497,21 +547,26 @@ TEST(potrConnectThreadTest, sender_calls_preparation_without_publishing_failed_s
                 entry = fn;
                 entry_arg = arg;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_watch_detach(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_close(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+            });
+
+    // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 接続準備を 1 回呼ぶこと。
     // [Pre-Assert手順] - 失敗と停止要求を返す。
@@ -522,10 +577,12 @@ TEST(potrConnectThreadTest, sender_calls_preparation_without_publishing_failed_s
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
             });
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 管理処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                          // [手順] - 管理ループを同期実行する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                      // [確認_正常系] - 管理処理の準備に成功すること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]); // [確認_異常系] - 接続失敗ソケットを登録しないこと。
@@ -546,6 +603,7 @@ TEST(potrConnectThreadTest, reconnect_wait_failure_traces_error)
     ctx.tcp_conn_fd[0] = CPLAT_INVALID_SOCKET;
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
+
     // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
@@ -556,13 +614,16 @@ TEST(potrConnectThreadTest, reconnect_wait_failure_traces_error)
                 entry_arg = arg;
                 return CPLAT_OK;
             }); // [状態] - cplat_thread_create() から、スレッド本体を捕捉して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
-    ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _))
-        .WillByDefault(Return(
-            CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+
+    // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
+    // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _)).WillByDefault(Return(CPLAT_INVALID_SOCKET));
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_condvar_wait() が 100 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - ctx.connect_thread_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_INVALID_ARGUMENT を返す。
@@ -575,16 +636,20 @@ TEST(potrConnectThreadTest, reconnect_wait_failure_traces_error)
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_INVALID_ARGUMENT;
             });
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
+    // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が CPLAT_TRACE_LEVEL_ERROR、nullptr、"reconnect wait failed (result=" を含む文字列を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
                                                    HasSubstr("reconnect wait failed (result=")))
-        .Times(
-            1); // [Pre-Assert確認_異常系] - cplat_tracer_writef_at() が CPLAT_TRACE_LEVEL_ERROR、nullptr、"reconnect wait failed (result=" を含む文字列を指定して 1 回呼び出されること。
+        .Times(1);
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 管理処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                          // [手順] - 管理ループを同期実行する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 管理処理の準備に成功すること。
 }
@@ -604,6 +669,7 @@ TEST(potrConnectThreadTest, reconnect_wait_timeout_does_not_trace_error)
     ctx.tcp_conn_fd[0] = CPLAT_INVALID_SOCKET;
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
+
     // [状態] - 管理スレッド本体を実スレッドを生成せずに捕捉する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
@@ -614,13 +680,16 @@ TEST(potrConnectThreadTest, reconnect_wait_timeout_does_not_trace_error)
                 entry_arg = arg;
                 return CPLAT_OK;
             }); // [状態] - cplat_thread_create() から、スレッド本体を捕捉して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
-        .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
-    ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _))
-        .WillByDefault(Return(
-            CPLAT_INVALID_SOCKET)); // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+
+    // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
+    // [状態] - thread_connect_with_timeout() から CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_with_timeout(&ctx, 0, _, _)).WillByDefault(Return(CPLAT_INVALID_SOCKET));
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_condvar_wait() が 100 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - ctx.connect_thread_running[0] を 0 にし、cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返す。
@@ -633,15 +702,18 @@ TEST(potrConnectThreadTest, reconnect_wait_timeout_does_not_trace_error)
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_TIMEOUT;
             });
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
-    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, _, _))
-        .Times(
-            0); // [Pre-Assert確認_正常系] - CPLAT_TRACE_LEVEL_ERROR を指定した cplat_tracer_writef_at() の呼び出しがないこと。
+
+    // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
+    // [Pre-Assert確認_正常系] - CPLAT_TRACE_LEVEL_ERROR を指定した cplat_tracer_writef_at() の呼び出しがないこと。
+    EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, _, _)).Times(0);
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 管理処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                          // [手順] - 管理ループを同期実行する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 管理処理の準備に成功すること。
 }
@@ -653,6 +725,7 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+
     // [状態] - 双方向の受け入れで、最初の 1 接続だけを成功させ、TCP_NODELAY は失敗させる。
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
@@ -660,12 +733,14 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
     ctx.n_path = 1;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     int listen_watch_tok = 0;
     int conn_watch_tok = 0;
     int connect_cancel_tok = 0;
@@ -676,6 +751,8 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     int accepts = 0;
+
+    // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -684,7 +761,9 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
                 entry = fn;
                 entry_arg = arg;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - 1U、ctx.tcp_connect_cancel[0] を指定した cplat_socket_watch_wait_readable_multi() から、accept 前は ready[0] を 1 にして CPLAT_OK を返し、accept 後は connect_thread_running[0] を 0 にして CPLAT_ERR_CANCELED を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
         .WillByDefault(
             [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
@@ -697,7 +776,9 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
                 }
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_CANCELED;
-            }); // [状態] - 1U、ctx.tcp_connect_cancel[0] を指定した cplat_socket_watch_wait_readable_multi() から、accept 前は ready[0] を 1 にして CPLAT_OK を返し、accept 後は connect_thread_running[0] を 0 にして CPLAT_ERR_CANCELED を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_accept() から、accepts に呼び出し回数を数え、接続元に 1 と 1 を設定し、ソケットに 7 を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
         .WillByDefault(
             [&](cplat_socket, cplat_ipv4_endpoint *peer, cplat_socket *out, cplat_error *)
@@ -707,10 +788,11 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
                 peer->port = 1;
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_accept() から、accepts に呼び出し回数を数え、接続元に 1 と 1 を設定し、ソケットに 7 を出力して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // Pre-Assert
     cplat_error nodelay_failure = {};
     nodelay_failure.result = CPLAT_ERR_UNKNOWN;
@@ -723,30 +805,37 @@ TEST(potrConnectThreadTest, receiver_sets_nodelay_before_first_packet)
 #endif
     {
         InSequence order;
+
         // [Pre-Assert確認_正常系] - cplat_socket_watch_attach() が 7 を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_attach() から、2 番目の引数に conn_watch を設定して CPLAT_OK を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
             .WillOnce(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+
         // [Pre-Assert確認_異常系] - cplat_socket_set_nodelay() が 7、1 を指定して 1 回呼び出されること。(attach 後に先読みの前で TCP_NODELAY の有効化を要求することの確認)
         // [Pre-Assert手順] - cplat_socket_set_nodelay() から、3 番目の引数に nodelay_failure を設定して CPLAT_ERR_UNKNOWN を返す。
         EXPECT_CALL(mock_cplat, cplat_socket_set_nodelay(static_cast<cplat_socket>(7), 1, _))
             .WillOnce(DoAll(SetArgPointee<2>(nodelay_failure), Return(CPLAT_ERR_UNKNOWN)));
+
         // [Pre-Assert確認_正常系] - thread_connect_read_first_packet() が 7、conn_watch、ctx.tcp_connect_cancel[0] を指定して 1 回呼び出されること。(TCP_NODELAY の失敗後も先読みへ進むことの確認)
         // [Pre-Assert手順] - thread_connect_read_first_packet() から POTR_ERR_UNKNOWN を返す。
         EXPECT_CALL(mock_porter, thread_connect_read_first_packet(static_cast<cplat_socket>(7), conn_watch,
                                                                   ctx.tcp_connect_cancel[0], _, _, _, _))
             .WillOnce(Return(POTR_ERR_UNKNOWN));
+
         // [Pre-Assert確認_異常系] - cplat_socket_watch_detach() が conn_watch を指定して 1 回呼び出されること。
         // [Pre-Assert手順] - cplat_socket_watch_detach() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_watch_detach(conn_watch)).WillOnce(Return());
+
         // [Pre-Assert確認_異常系] - cplat_socket_close() が 7 を指定して 1 回呼び出されること。(先読みの失敗後に watch を detach してからソケットを閉じることの確認)
         // [Pre-Assert手順] - cplat_socket_close() から戻る。
         EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(7))).WillOnce(Return());
     }
+
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 受け入れ処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                          // [手順] - 受け入れループを同期実行する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);                      // [確認_正常系] - 受け入れ処理の準備に成功すること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]); // [確認_異常系] - 先読みに失敗したソケットを登録しないこと。
@@ -760,6 +849,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+
     // [状態] - TCP_BIDIR SENDER で 1 回目の接続中に上限なしと抑制要求を受け、切断後に再接続する。
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
@@ -767,13 +857,16 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
     ctx.service.reconnect_interval.control = POTR_TIME_CONTROL_VALUE;
     ctx.service.reconnect_interval.value = connect_test_timespan(1);
     ctx.n_path = 1;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELEASE);
+
     // [状態確認] - potr_internal_atomic_optional_monotonic_time_store() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
                             &ctx.flow_request_expire_at,
@@ -788,6 +881,8 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
     int32_t reasons_at_first_connect = -1;
     int32_t reasons_at_reconnect = -1;
     potr_internal_optional_monotonic_time expire_at_reconnect{};
+
+    // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -796,30 +891,38 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 entry = fn;
                 entry_arg = arg;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
     int watch_toks[2] = {};
     int cancel_toks[2] = {};
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_watch_detach(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_close(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+
+    // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_wait_cancel_create() から、cancel_toks の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_create(_, _))
         .WillByDefault(
             [&](cplat_socket_wait_cancel **out, cplat_error *)
@@ -827,7 +930,8 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 *out = reinterpret_cast<cplat_socket_wait_cancel *>(
                     &cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_wait_cancel_create() から、cancel_toks の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(
@@ -842,9 +946,10 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
             });
-    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
-        .WillByDefault(Return(
-            POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+
+    // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
     // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して「上限なし」と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
@@ -876,25 +981,34 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 }
                 return POTR_OK;
             });
+
     // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
+
     // Pre-Assert
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 接続管理処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                          // [手順] - 1 回目の接続、切断、再接続を同期実行する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 接続管理処理の準備に成功すること。
+
     // [確認_正常系] - 初回接続の公開前に未通知へ初期化されること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_first_connect);
+
     // [確認_正常系] - 初回接続の公開前に抑制要求なしへ初期化されること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_first_connect));
+
     // [確認_正常系] - 初回接続の公開前に、要求の理由の組も 0 へ初期化されること。
     EXPECT_EQ(0, reasons_at_first_connect);
+
     // [確認_正常系] - 切断後の再接続では未通知から始まること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_reconnect);
+
     // [確認_正常系] - 切断後の再接続では抑制要求なしから始まること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_reconnect));
+
     // [確認_正常系] - 切断後の再接続では、要求の理由の組も 0 から始まること。
     EXPECT_EQ(0, reasons_at_reconnect);
     potr_internal_connect_thread_stop(&ctx);
@@ -908,6 +1022,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
+
     // [状態] - TCP SENDER で 1 回目の接続中に保持した送出上限 (HELD | 120) と抑制要求を受け、切断後に再接続する。
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_TCP;
@@ -915,14 +1030,17 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
     ctx.service.reconnect_interval.control = POTR_TIME_CONTROL_VALUE;
     ctx.service.reconnect_interval.value = connect_test_timespan(1);
     ctx.n_path = 1;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     const uint64_t kHeldSendLimit = POTR_FLOW_SEND_LIMIT_HELD | 120U;
     cplat_atomic_store_u64(&ctx.flow_send_limit, kHeldSendLimit, CPLAT_MEMORY_ORDER_RELEASE);
+
     // [状態確認] - potr_internal_atomic_optional_monotonic_time_store() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, potr_internal_atomic_optional_monotonic_time_store(
                             &ctx.flow_request_expire_at,
@@ -937,6 +1055,8 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
     int32_t reasons_at_first_connect = -1;
     int32_t reasons_at_reconnect = -1;
     potr_internal_optional_monotonic_time expire_at_reconnect{};
+
+    // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -945,30 +1065,38 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 entry = fn;
                 entry_arg = arg;
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、スレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [](cplat_monotonic_time *out)
             {
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
-            }); // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
+            });
     int watch_toks[2] = {};
     int cancel_toks[2] = {};
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_watch_detach(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_close(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+
+    // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_wait_cancel_create() から、cancel_toks の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_create(_, _))
         .WillByDefault(
             [&](cplat_socket_wait_cancel **out, cplat_error *)
@@ -976,7 +1104,8 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 *out = reinterpret_cast<cplat_socket_wait_cancel *>(
                     &cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_wait_cancel_create() から、cancel_toks の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
     // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(
@@ -991,9 +1120,10 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
             });
-    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
-        .WillByDefault(Return(
-            POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+
+    // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
     // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して送出上限 kHeldSendLimit と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
@@ -1024,25 +1154,34 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 }
                 return POTR_OK;
             });
+
     // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
+
     // Pre-Assert
     // Act
     int actual_ret = potr_internal_connect_thread_start(&ctx); // [手順] - 接続管理処理を準備する。
     ASSERT_NE(nullptr, entry);                                 // [状態確認] - スレッド本体を捕捉できたこと。
     entry(entry_arg);                                          // [手順] - 1 回目の接続、切断、再接続を同期実行する。
+
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 接続管理処理の準備に成功すること。
+
     // [確認_正常系] - 初回接続の公開前に未通知 (初期の幅) へ初期化されること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_first_connect);
+
     // [確認_正常系] - 初回接続の公開前に抑制要求なしへ初期化されること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_first_connect));
+
     // [確認_正常系] - 初回接続の公開前に、要求の理由の組も 0 へ初期化されること。
     EXPECT_EQ(0, reasons_at_first_connect);
+
     // [確認_正常系] - 再接続時に保持していた送出上限が破棄され、未通知 (初期の幅) へ戻ること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNNOTIFIED, limit_at_reconnect);
+
     // [確認_正常系] - 再接続時に保持していた抑制要求が破棄されること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&expire_at_reconnect));
+
     // [確認_正常系] - 切断後の再接続では、要求の理由の組も 0 から始まること。
     EXPECT_EQ(0, reasons_at_reconnect);
     potr_internal_connect_thread_stop(&ctx);
@@ -1061,12 +1200,14 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
     ctx.n_path = 2;
     ctx.global.max_payload = 64;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     int listen_watch_tok = 0;
     int conn_watch_tok = 0;
     int connect_cancel_tok = 0;
@@ -1084,20 +1225,26 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
     cplat_thread_fn entry = nullptr;
     void *entry_arg = nullptr;
     int accepts = 0;
-    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
-        .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _))
-        .WillByDefault(Return(
-            CPLAT_OK)); // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_watch_detach(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_close(_))
-        .WillByDefault(Return()); // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+
+    // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
+    // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
+    // [状態] - cplat_thread_create() から、最初の呼び出しだけスレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn fn, void *arg)
@@ -1109,7 +1256,9 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
                     entry_arg = arg;
                 }
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、最初の呼び出しだけスレッド関数と引数を entry と entry_arg に記録し、ハンドルに nullptr を出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - 1U、ctx.tcp_connect_cancel[0] を指定した cplat_socket_watch_wait_readable_multi() から、accept 前は ready[0] を 1 にして CPLAT_OK を返し、accept 後は connect_thread_running[0] を 0 にして CPLAT_ERR_CANCELED を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
         .WillByDefault(
             [&](cplat_socket_watch *const *, size_t, cplat_socket_wait_cancel *, cplat_timespan, unsigned char *ready,
@@ -1122,7 +1271,9 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
                 }
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_CANCELED;
-            }); // [状態] - 1U、ctx.tcp_connect_cancel[0] を指定した cplat_socket_watch_wait_readable_multi() から、accept 前は ready[0] を 1 にして CPLAT_OK を返し、accept 後は connect_thread_running[0] を 0 にして CPLAT_ERR_CANCELED を返すように既定動作を設定する。
+            });
+
+    // [状態] - cplat_socket_accept() から、accepts に呼び出し回数を数え、接続元に 1 と 1 を設定し、ソケットに 7 を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
         .WillByDefault(
             [&](cplat_socket, cplat_ipv4_endpoint *peer, cplat_socket *out, cplat_error *)
@@ -1132,65 +1283,63 @@ TEST(potrConnectThreadTest, receiver_new_session_requests_close_on_other_path_an
                 peer->port = 1;
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
-            }); // [状態] - cplat_socket_accept() から、accepts に呼び出し回数を数え、接続元に 1 と 1 を設定し、ソケットに 7 を出力して CPLAT_OK を返すように既定動作を設定する。
+            });
+
+    // [状態] - 7 を指定した cplat_socket_watch_attach() から、2 番目の引数に conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
-        .WillByDefault(DoAll(
-            SetArgPointee<1>(conn_watch),
-            Return(
-                CPLAT_OK))); // [状態] - 7 を指定した cplat_socket_watch_attach() から、2 番目の引数に conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_cplat, cplat_socket_set_nodelay(_, _, _))
-        .WillByDefault(
-            Return(CPLAT_OK)); // [状態] - cplat_socket_set_nodelay() から CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _))
-        .WillByDefault(Return(1)); // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
+        .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+
+    // [状態] - cplat_socket_set_nodelay() から CPLAT_OK を返すように既定動作を設定する。
+    ON_CALL(mock_cplat, cplat_socket_set_nodelay(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
+    // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+
+    // [状態] - thread_connect_read_first_packet() から、6 番目の引数に POTR_PACKET_HEADER_SIZE を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
-        .WillByDefault(DoAll(
-            SetArgPointee<5>(POTR_PACKET_HEADER_SIZE),
-            Return(
-                POTR_OK))); // [状態] - thread_connect_read_first_packet() から、6 番目の引数に POTR_PACKET_HEADER_SIZE を設定して POTR_OK を返すように既定動作を設定する。
+        .WillByDefault(DoAll(SetArgPointee<5>(POTR_PACKET_HEADER_SIZE), Return(POTR_OK)));
     potr_packet first_pkt = {};
     first_pkt.service_id = 15;
     first_pkt.session_id = 100U;
+
+    // [状態] - potr_internal_packet_parse() から、1 番目の引数に first_pkt を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
-        .WillByDefault(DoAll(
-            SetArgPointee<0>(first_pkt),
-            Return(
-                POTR_OK))); // [状態] - potr_internal_packet_parse() から、1 番目の引数に first_pkt を設定して POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
-        .WillByDefault(Return(
-            POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, thread_connect_session_compare(_, _))
-        .WillByDefault(Return(
-            TCP_SESSION_NEW)); // [状態] - thread_connect_session_compare() から TCP_SESSION_NEW を返すように既定動作を設定する。
+        .WillByDefault(DoAll(SetArgPointee<0>(first_pkt), Return(POTR_OK)));
+
+    // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
+
+    // [状態] - thread_connect_session_compare() から TCP_SESSION_NEW を返すように既定動作を設定する。
+    ON_CALL(mock_porter, thread_connect_session_compare(_, _)).WillByDefault(Return(TCP_SESSION_NEW));
+
+    // [状態] - cplat_socket_wait_cancel_create() から、1 番目の引数に conn_cancel を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_create(_, _))
-        .WillByDefault(DoAll(
-            SetArgPointee<0>(conn_cancel),
-            Return(
-                CPLAT_OK))); // [状態] - cplat_socket_wait_cancel_create() から、1 番目の引数に conn_cancel を設定して CPLAT_OK を返すように既定動作を設定する。
-    ON_CALL(mock_porter, potr_internal_start_connected_threads(_, 0, 1U, _))
-        .WillByDefault(Return(
-            POTR_OK)); // [状態] - 0、1U を指定した potr_internal_start_connected_threads() から POTR_OK を返すように既定動作を設定する。
+        .WillByDefault(DoAll(SetArgPointee<0>(conn_cancel), Return(CPLAT_OK)));
+
+    // [状態] - 0、1U を指定した potr_internal_start_connected_threads() から POTR_OK を返すように既定動作を設定する。
+    ON_CALL(mock_porter, potr_internal_start_connected_threads(_, 0, 1U, _)).WillByDefault(Return(POTR_OK));
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 新セッション受け付け時に他経路 (path 1) のソケットを直接閉じないこと。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(99))).Times(0);
+
     {
         InSequence seq;
-        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 1, 42U))
-            .Times(
-                1); // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_request_close() が &ctx、1、42U を指定して 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 0, 1U))
-            .Times(
-                1); // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_request_close() が &ctx、0、1U を指定して 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_stop(&ctx, 0))
-            .Times(
-                1); // [Pre-Assert確認_正常系] - potr_internal_tcp_health_thread_stop() が &ctx、0 を指定して 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_release(&ctx, 0, 1U))
-            .Times(
-                1); // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_release() が &ctx、0、1U を指定して 1 回呼び出されること。
-        EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_stop(&ctx, _))
-            .Times(
-                AnyNumber()); // [Pre-Assert確認_正常系] - potr_internal_tcp_health_thread_stop() が &ctx を指定して任意の回数呼び出されること。
+
+        // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_request_close() が &ctx、1、42U を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 1, 42U)).Times(1);
+
+        // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_request_close() が &ctx、0、1U を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_request_close(&ctx, 0, 1U)).Times(1);
+
+        // [Pre-Assert確認_正常系] - potr_internal_tcp_health_thread_stop() が &ctx、0 を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_stop(&ctx, 0)).Times(1);
+
+        // [Pre-Assert確認_正常系] - potr_internal_tcp_conn_release() が &ctx、0、1U を指定して 1 回呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_conn_release(&ctx, 0, 1U)).Times(1);
+
+        // [Pre-Assert確認_正常系] - potr_internal_tcp_health_thread_stop() が &ctx を指定して任意の回数呼び出されること。
+        EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_stop(&ctx, _)).Times(AnyNumber());
     }
 
     // Act
@@ -1247,6 +1396,7 @@ TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported
     int reads = 0;
     potr_packet handshake = {};
     handshake.flags = POTR_FLAG_HANDSHAKE;
+
     // [状態] - 受信容量が 64 の、証明書方式の TCP_BIDIR の待ち受け側を用意する。
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
@@ -1254,18 +1404,22 @@ TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported
     ctx.service.auth = POTR_AUTH_CERT;
     ctx.n_path = 1;
     ctx.recv_payload_capacity = 64;
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
     ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
     ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+
     // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
         .WillByDefault(
@@ -1280,6 +1434,7 @@ TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_CANCELED;
             });
+
     // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
         .WillByDefault(
@@ -1289,20 +1444,27 @@ TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
     // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
     // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+
     // [状態] - potr_internal_packet_parse() から、HANDSHAKE を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(handshake), Return(POTR_OK)));
+
     // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
 
@@ -1325,11 +1487,14 @@ TEST_P(potrConnectThreadFirstPacketTest, only_oversized_first_packet_is_reported
                 *len_out = param.read_size;
                 return POTR_ERR_PROTOCOL;
             });
+
     // [Pre-Assert確認_異常系] - 大きすぎるパケットの報告を、param.expected_reports 回行うこと。
     EXPECT_CALL(mock_porter, potr_internal_recv_report_oversized(&ctx, 0, NotNull(), nullptr))
         .Times(param.expected_reports);
+
     // [Pre-Assert確認_異常系] - ほかの出力を、任意の回数行うこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 版が違うことの警告を、param.expected_version_warnings 回出すこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("unsupported protocol version, disconnecting")))
@@ -1402,6 +1567,7 @@ TEST_P(potrConnectThreadFirstPacketAuthTest, authentication_failure_is_recorded_
     potr_packet first = {};
     first.service_id = 11;
     first.flags = param.flags;
+
     // [状態] - 受信容量が 64 で、通信記録を有効にした、証明書方式の TCP_BIDIR の待ち受け側を用意する。
     ctx.service.auth = POTR_AUTH_CERT;
     ctx.role = POTR_ROLE_RECEIVER;
@@ -1410,18 +1576,22 @@ TEST_P(potrConnectThreadFirstPacketAuthTest, authentication_failure_is_recorded_
     ctx.n_path = 1;
     ctx.recv_payload_capacity = 64;
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
     ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
     ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+
     // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
         .WillByDefault(
@@ -1436,6 +1606,7 @@ TEST_P(potrConnectThreadFirstPacketAuthTest, authentication_failure_is_recorded_
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_CANCELED;
             });
+
     // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
         .WillByDefault(
@@ -1445,29 +1616,38 @@ TEST_P(potrConnectThreadFirstPacketAuthTest, authentication_failure_is_recorded_
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
     // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
     // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+
     // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取ったことを示す POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<5>(static_cast<size_t>(POTR_PACKET_HEADER_SIZE)), Return(POTR_OK)));
+
     // [状態] - potr_internal_packet_parse() から、フラグが param.flags のパケットを設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(first), Return(POTR_OK)));
+
     // [状態] - thread_recv_authenticate_packet() から、param.auth_result を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_authenticate_packet(&ctx, _, _, _, 0)).WillByDefault(Return(param.auth_result));
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、param.expected_result を指定して 1 回だけ呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, _, POTR_PACKET_HEADER_SIZE, _, nullptr,
                                                                    param.expected_result))
@@ -1551,6 +1731,7 @@ TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_record
     potr_packet first = {};
     first.service_id = 11;
     first.flags = POTR_FLAG_PING;
+
     // [状態] - 受信容量が 64 で、通信記録を有効にした TCP_BIDIR の待ち受け側を用意する。
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
@@ -1558,18 +1739,22 @@ TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_record
     ctx.n_path = 1;
     ctx.recv_payload_capacity = 64;
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
     ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
     ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+
     // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
         .WillByDefault(
@@ -1584,6 +1769,7 @@ TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_record
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_CANCELED;
             });
+
     // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
         .WillByDefault(
@@ -1593,25 +1779,34 @@ TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_record
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
     // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
     // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+
     // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取ったことを示す POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<5>(static_cast<size_t>(POTR_PACKET_HEADER_SIZE)), Return(POTR_OK)));
+
     // [状態] - potr_internal_packet_parse() から、PING を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(first), Return(POTR_OK)));
+
     // [状態] - thread_connect_session_compare() から TCP_SESSION_NEW を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_session_compare(_, _)).WillByDefault(Return(TCP_SESSION_NEW));
+
     // [状態] - cplat_socket_wait_cancel_create() から、conn_cancel_tok を設定して、param.failure が kPublish の場合は CPLAT_ERR_OUT_OF_MEMORY、それ以外は CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_create(_, _))
         .WillByDefault(
@@ -1625,15 +1820,19 @@ TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_record
                 }
                 return CPLAT_OK;
             });
+
     // [状態] - potr_internal_result_from_socket_result() から POTR_ERR_OUT_OF_MEMORY を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_result_from_socket_result(_, _)).WillByDefault(Return(POTR_ERR_OUT_OF_MEMORY));
+
     // [状態] - cplat_socket_wait_cancel_dispose() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_)).WillByDefault(Return());
+
     if (param.failure == FirstPacketFailure::kClock)
     {
         // [状態] - param.failure が kClock の場合に、cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     }
+
     // Pre-Assert
     // [Pre-Assert確認_異常系] - potr_internal_start_connected_threads() が、param.expected_starts 回呼び出されること。
     // [Pre-Assert手順] - param.failure が kStartAfterRecv の場合は最初のパケットを処理済みにして、POTR_ERR_IO を返す。
@@ -1648,8 +1847,10 @@ TEST_P(potrConnectThreadFirstPacketFailureTest, unhandled_first_packet_is_record
                 }
                 return POTR_ERR_IO;
             });
+
     // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、最初のパケットと資源の不足を指定して param.expected_records 回だけ呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, _, POTR_PACKET_HEADER_SIZE,
                                                                    Field(&potr_packet::flags, POTR_FLAG_PING), nullptr,
@@ -1696,6 +1897,7 @@ TEST(potrConnectThreadTest, first_packet_of_other_service_is_recorded_once)
     potr_packet first = {};
     first.service_id = 12;
     first.flags = POTR_FLAG_PING;
+
     // [状態] - 受信容量が 64 で、通信記録を有効にした、サービス ID が 11 の TCP_BIDIR の待ち受け側を用意する。
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
@@ -1703,18 +1905,22 @@ TEST(potrConnectThreadTest, first_packet_of_other_service_is_recorded_once)
     ctx.n_path = 1;
     ctx.recv_payload_capacity = 64;
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+
     for (int i = 0; i < (int)POTR_MAX_PATH; i++)
     {
         ctx.sock[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
+
     ctx.tcp_listen_sock[0] = static_cast<cplat_socket>(5);
     ctx.tcp_listen_watch[0] = reinterpret_cast<cplat_socket_watch *>(&listen_watch_tok);
     ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&connect_cancel_tok);
+
     // [状態] - cplat_thread_create() から、スレッド本体と引数を記録して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), SaveArg<2>(&entry_arg), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、1 個目の接続だけを知らせ、その後は停止するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, ctx.tcp_connect_cancel[0], _, _, _))
         .WillByDefault(
@@ -1729,6 +1935,7 @@ TEST(potrConnectThreadTest, first_packet_of_other_service_is_recorded_once)
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_CANCELED;
             });
+
     // [状態] - cplat_socket_accept() から、接続のソケットに 7 を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
         .WillByDefault(
@@ -1738,20 +1945,27 @@ TEST(potrConnectThreadTest, first_packet_of_other_service_is_recorded_once)
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_watch_attach() から、conn_watch を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(conn_watch), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - cplat_socket_close() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
     // [状態] - cplat_socket_watch_detach() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
     // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+
     // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取ったことを示す POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<5>(static_cast<size_t>(POTR_PACKET_HEADER_SIZE)), Return(POTR_OK)));
+
     // [状態] - potr_internal_packet_parse() から、サービス ID が 12 の PING を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(first), Return(POTR_OK)));
@@ -1759,10 +1973,13 @@ TEST(potrConnectThreadTest, first_packet_of_other_service_is_recorded_once)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 認証の処理の thread_recv_authenticate_packet() が呼び出されないこと。
     EXPECT_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - 接続のソケット 7 を 1 回閉じること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(7))).Times(1);
+
     // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(_, _, _, _, _, _, _)).Times(0);
+
     // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が、サービス ID の違いを指定して 1 回だけ呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(
                                  &ctx, 0, _, POTR_PACKET_HEADER_SIZE, Field(&potr_packet::flags, POTR_FLAG_PING),
@@ -1797,12 +2014,14 @@ class potrConnectThreadConnectionTest : public Test
         ctx.n_path = 2;
         ctx.global.max_payload = 64;
         ctx.recv_payload_capacity = 64;
+
         for (int i = 0; i < (int)POTR_MAX_PATH; i++)
         {
             ctx.sock[i] = CPLAT_INVALID_SOCKET;
             ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
             ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
         }
+
         ctx.tcp_recv_mutex = reinterpret_cast<cplat_local_lock *>(&tokens[0]);
         ctx.send_window_mutex = reinterpret_cast<cplat_local_lock *>(&tokens[1]);
         ctx.tcp_connect_cancel[0] = reinterpret_cast<cplat_socket_wait_cancel *>(&tokens[2]);
@@ -1811,6 +2030,7 @@ class potrConnectThreadConnectionTest : public Test
         ctx.tcp_state_mutex = reinterpret_cast<cplat_local_lock *>(&tokens[6]);
         ctx.tcp_ended_cv = reinterpret_cast<cplat_condvar *>(&tokens[7]);
         ctx.tcp_lifecycle_mutex[1] = reinterpret_cast<cplat_local_lock *>(&tokens[8]);
+
         // [状態] - cplat_local_lock_lock() から、保持の数を 1 増やして CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
             .WillByDefault(
@@ -1819,8 +2039,10 @@ class potrConnectThreadConnectionTest : public Test
                     held[lock]++;
                     return CPLAT_OK;
                 });
+
         // [状態] - cplat_local_lock_unlock() から、保持の数を 1 減らして戻るように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault([this](cplat_local_lock *lock) { held[lock]--; });
+
         // [状態] - cplat_thread_create() から、最初の呼び出しだけスレッド関数と引数を entry と entry_arg に記録し、CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
             .WillByDefault(
@@ -1834,25 +2056,34 @@ class potrConnectThreadConnectionTest : public Test
                     }
                     return CPLAT_OK;
                 });
+
         // [状態] - cplat_monotonic_time_now() から、出力引数に 1 秒 0 ナノ秒を設定して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillByDefault(DoAll(SetArgPointee<0>(cplat_monotonic_time{1, 0}), Return(CPLAT_OK)));
+
         // [状態] - cplat_socket_wait_cancel_create() から、トークンを出力して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_wait_cancel_create(_, _))
             .WillByDefault(
                 DoAll(SetArgPointee<0>(reinterpret_cast<cplat_socket_wait_cancel *>(&tokens[4])), Return(CPLAT_OK)));
+
         // [状態] - cplat_socket_wait_cancel_signal() から CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_wait_cancel_signal(_, _)).WillByDefault(Return(CPLAT_OK));
+
         // [状態] - cplat_socket_wait_cancel_dispose() から戻るように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_wait_cancel_dispose(_)).WillByDefault(Return());
+
         // [状態] - cplat_socket_watch_detach() から戻るように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
+
         // [状態] - cplat_socket_close() から戻るように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+
         // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
+
         // [状態] - cplat_condvar_broadcast() から戻るように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_condvar_broadcast(_)).WillByDefault(Return());
+
         // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
     }
@@ -1894,6 +2125,7 @@ TEST_F(potrConnectThreadConnectionTest, last_path_drop_records_undelivered_befor
     int unconfirmed_at_second = -1;
     uint32_t next_seq_at_second = 99U;
     ctx.role = POTR_ROLE_SENDER;
+
     // [状態] - thread_connect_with_timeout() から、2 回目までは接続済みソケットを返し、3 回目は接続管理を終えるように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(
@@ -1908,6 +2140,7 @@ TEST_F(potrConnectThreadConnectionTest, last_path_drop_records_undelivered_befor
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
             });
+
     // [状態] - potr_internal_certificate_connect() から、tcp_recv_mutex の保持の数と接続の番号を残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
         .WillByDefault(
@@ -1918,6 +2151,7 @@ TEST_F(potrConnectThreadConnectionTest, last_path_drop_records_undelivered_befor
                 number_at_key_establishment.push_back(ctx.tcp_connection_number);
                 return POTR_OK;
             });
+
     // [状態] - potr_internal_start_connected_threads() から、1 回目は DATA を送った状態にし、2 回目はその時点の記録を残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
@@ -1941,10 +2175,12 @@ TEST_F(potrConnectThreadConnectionTest, last_path_drop_records_undelivered_befor
     // Pre-Assert
     // [Pre-Assert確認_正常系] - ほかの出力を、任意の回数行うこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 1 回目の接続の終わりに、届いたことを確かめていないデータがあったことを示す WARNING を 1 回出力すること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("TCP connection lost with unconfirmed data")))
         .Times(1);
+
     // [Pre-Assert確認_正常系] - potr_internal_send_queue_end_connection() が、接続の終わりごとに 1 回、合計 2 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_send_queue_end_connection() から、排他の保持の数と有効な経路の数を残して戻る。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_end_connection(&ctx.send_queue))
@@ -1963,12 +2199,16 @@ TEST_F(potrConnectThreadConnectionTest, last_path_drop_records_undelivered_befor
     // Assert
     // [確認_正常系] - 接続の終わりの処理が、tcp_recv_mutex を保持して行われること。
     EXPECT_EQ(1, recv_lock_at_end);
+
     // [確認_正常系] - 接続の終わりの処理が、send_window_mutex を保持して行われること。
     EXPECT_EQ(1, window_lock_at_end);
+
     // [確認_正常系] - 有効な経路の数を 0 にするのと同じ区間で行われること。
     EXPECT_EQ(0, active_paths_at_end);
+
     // [確認_正常系] - 鍵の確立が、2 回とも tcp_recv_mutex を保持して行われること。(接続の終わりの処理と重ならないことの確認)
     EXPECT_EQ((std::vector<int>{1, 1}), recv_lock_at_key_establishment);
+
     // [確認_正常系] - 2 回目の鍵の確立が、接続の番号が 1 増えた後に始まること。
     EXPECT_EQ((std::vector<uint64_t>{0U, 1U}), number_at_key_establishment);
     EXPECT_EQ(1, undelivered_at_second); // [確認_異常系] - 次の接続の開始時に、未達の記録が 1 であること。
@@ -1982,15 +2222,18 @@ TEST_F(potrConnectThreadConnectionTest, dropping_one_of_two_paths_keeps_connecti
 {
     // Arrange
     ctx.role = POTR_ROLE_SENDER;
+
     // [状態] - ほかの 1 経路が有効で、届いたことを確かめていないデータがあるものとする。
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     ctx.tcp_conn_generation[1] = 5U;
     ctx.tcp_has_unconfirmed = 1;
     ctx.tcp_connection_number = 3U;
+
     // [状態] - thread_connect_with_timeout() から、接続済みソケットを返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(reinterpret_cast<cplat_socket_watch *>(&tokens[5])),
                              Return(static_cast<cplat_socket>(7))));
+
     // [状態] - potr_internal_start_connected_threads() から、接続管理を 1 回で終えるように設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
@@ -2012,6 +2255,7 @@ TEST_F(potrConnectThreadConnectionTest, dropping_one_of_two_paths_keeps_connecti
     EXPECT_EQ(1, cplat_atomic_load_i32(&ctx.tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE));
     EXPECT_EQ(3U, ctx.tcp_connection_number); // [確認_正常系] - 接続の番号が変わらないこと。
     EXPECT_EQ(1, ctx.tcp_has_unconfirmed);    // [確認_正常系] - 確かめる対象の記録が残ること。
+
     // [確認_正常系] - 未達を記録しないこと。
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
@@ -2025,10 +2269,12 @@ TEST_F(potrConnectThreadConnectionTest, new_path_waits_until_ending_connection_i
     int recv_lock_at_wait = -1;
     int active_paths_at_publish = -1;
     ctx.role = POTR_ROLE_SENDER;
+
     // [状態] - ほかの 1 経路が、閉じる途中で残っているものとする。
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     ctx.tcp_conn_generation[1] = 5U;
     ctx.tcp_conn_closing[1] = 1;
+
     // [状態] - cplat_condvar_wait() から、接続の終わりの待機では、tcp_recv_mutex の保持の数を残し、残りの経路の終わりを再現して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_ended_cv, ctx.tcp_state_mutex, _))
         .WillByDefault(
@@ -2041,10 +2287,12 @@ TEST_F(potrConnectThreadConnectionTest, new_path_waits_until_ending_connection_i
                 cplat_atomic_store_i32(&ctx.tcp_active_paths, 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_OK;
             });
+
     // [状態] - thread_connect_with_timeout() から、接続済みソケットを返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(reinterpret_cast<cplat_socket_watch *>(&tokens[5])),
                              Return(static_cast<cplat_socket>(7))));
+
     // [状態] - potr_internal_start_connected_threads() から、有効な経路の数を残し、接続管理を 1 回で終えるように設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
@@ -2062,8 +2310,10 @@ TEST_F(potrConnectThreadConnectionTest, new_path_waits_until_ending_connection_i
 
     // Assert
     EXPECT_EQ(1, waits); // [確認_正常系] - 接続の終わりを 1 回待つこと。
+
     // [確認_正常系] - 待つ間に tcp_recv_mutex を保持しないこと。(接続の終わりの処理が進めることの確認)
     EXPECT_EQ(0, recv_lock_at_wait);
+
     // [確認_正常系] - 公開した時点の有効な経路が、新しい経路の 1 本だけであること。
     EXPECT_EQ(1, active_paths_at_publish);
 }
@@ -2076,10 +2326,12 @@ TEST_F(potrConnectThreadConnectionTest, waiting_path_is_not_added_after_close_st
     // Arrange
     int waits = 0;
     ctx.role = POTR_ROLE_SENDER;
+
     // [状態] - ほかの 1 経路が、閉じる途中で残っているものとする。
     cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
     ctx.tcp_conn_generation[1] = 5U;
     ctx.tcp_conn_closing[1] = 1;
+
     // [状態] - cplat_condvar_wait() から、接続の終わりの待機では、閉じる処理の開始と、残りの経路の終わりを順に再現して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_ended_cv, ctx.tcp_state_mutex, _))
         .WillByDefault(
@@ -2092,6 +2344,7 @@ TEST_F(potrConnectThreadConnectionTest, waiting_path_is_not_added_after_close_st
                 cplat_atomic_store_i32(&ctx.tcp_active_paths, 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_condvar_wait() から、接続の終わり以外の待機では、閉じる処理による接続管理の停止を再現して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(Ne(ctx.tcp_ended_cv), ctx.tcp_state_mutex, _))
         .WillByDefault(
@@ -2100,10 +2353,12 @@ TEST_F(potrConnectThreadConnectionTest, waiting_path_is_not_added_after_close_st
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_OK;
             });
+
     // [状態] - thread_connect_with_timeout() から、接続済みソケットを返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<3>(reinterpret_cast<cplat_socket_watch *>(&tokens[5])),
                              Return(static_cast<cplat_socket>(7))));
+
     // [状態] - potr_internal_start_connected_threads() から、接続管理を 1 回で終えるように設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
@@ -2116,6 +2371,7 @@ TEST_F(potrConnectThreadConnectionTest, waiting_path_is_not_added_after_close_st
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 待っていた経路の通信スレッドを開始しないこと。
     EXPECT_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _)).Times(0);
+
     // [Pre-Assert確認_正常系] - 待っていた経路のソケット 7 を 1 回閉じること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(7))).Times(1);
 
@@ -2124,6 +2380,7 @@ TEST_F(potrConnectThreadConnectionTest, waiting_path_is_not_added_after_close_st
 
     // Assert
     EXPECT_EQ(1, waits); // [確認_正常系] - 接続の終わりを 1 回待つこと。
+
     // [確認_正常系] - 有効な経路の数が 0 のままであること。
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.tcp_active_paths, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
@@ -2312,11 +2569,13 @@ TEST_P(potrConnectThreadAcceptedTest, first_packet_decides_acceptance)
     int recv_lock_at_wait = 0;
     potr_packet first_pkt = {};
     ctx.role = POTR_ROLE_RECEIVER;
+
     // [状態] - 有効な経路の数を param.active_paths にし、届いたことを確かめていないデータがあるものとする。
     cplat_atomic_store_i32(&ctx.tcp_active_paths, param.active_paths, CPLAT_MEMORY_ORDER_RELAXED);
     ctx.tcp_conn_generation[1] = static_cast<uint64_t>(param.active_paths);
     ctx.tcp_conn_closing[1] = param.is_ending;
     ctx.tcp_has_unconfirmed = 1;
+
     // [状態] - cplat_condvar_wait() から、接続の終わりの待機では、tcp_recv_mutex の保持の数を残し、残りの経路の終わりを再現して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(ctx.tcp_ended_cv, ctx.tcp_state_mutex, _))
         .WillByDefault(
@@ -2333,6 +2592,7 @@ TEST_P(potrConnectThreadAcceptedTest, first_packet_decides_acceptance)
     first_pkt.session_id = 100U;
     first_pkt.flags = param.flags;
     first_pkt.seq_num = param.seq_num;
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、1 回目は受信可能とし、2 回目は接続管理を終えるように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, 1U, _, _, _, _))
         .WillByDefault(
@@ -2347,6 +2607,7 @@ TEST_P(potrConnectThreadAcceptedTest, first_packet_decides_acceptance)
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_ERR_CANCELED;
             });
+
     // [状態] - cplat_socket_accept() から、回数を数え、ソケットに 7 を出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_accept(_, _, _, _))
         .WillByDefault(
@@ -2358,22 +2619,29 @@ TEST_P(potrConnectThreadAcceptedTest, first_packet_decides_acceptance)
                 *out = static_cast<cplat_socket>(7);
                 return CPLAT_OK;
             });
+
     // [状態] - cplat_socket_watch_attach() から、トークンを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_attach(static_cast<cplat_socket>(7), _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(reinterpret_cast<cplat_socket_watch *>(&tokens[5])), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_set_nodelay() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_set_nodelay(_, _, _)).WillByDefault(Return(CPLAT_OK));
+
     // [状態] - thread_connect_peer_allowed() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_peer_allowed(_, _, _)).WillByDefault(Return(1));
+
     // [状態] - thread_connect_read_first_packet() から、ヘッダーだけのパケットを読み取った結果を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_read_first_packet(_, _, _, _, _, _, _))
         .WillByDefault(DoAll(SetArgPointee<5>(POTR_PACKET_HEADER_SIZE), Return(POTR_OK)));
+
     // [状態] - potr_internal_packet_parse() から、first_pkt を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(first_pkt), Return(POTR_OK)));
+
     // [状態] - thread_connect_session_compare() から param.session_result を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_session_compare(_, _))
         .WillByDefault(Return(static_cast<tcp_session_cmp>(param.session_result)));
+
     // [状態] - potr_internal_start_connected_threads() から、回数と、その時点の未達の記録と 0 番から始まったことを確かめた記録を残して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
@@ -2388,6 +2656,7 @@ TEST_P(potrConnectThreadAcceptedTest, first_packet_decides_acceptance)
     // Pre-Assert
     // [Pre-Assert確認_正常系 回数=PARAM] - ほかのソケットの閉鎖が任意の回数呼び出されること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(_)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系 回数=PARAM] - 受け入れない接続のソケットを、公開せずに 1 回閉じること。
     EXPECT_CALL(mock_cplat, cplat_socket_close(static_cast<cplat_socket>(7))).Times(1 - param.expected_published);
 
@@ -2397,12 +2666,16 @@ TEST_P(potrConnectThreadAcceptedTest, first_packet_decides_acceptance)
     // Assert
     // [確認_正常系 回数=PARAM] - 接続の公開の回数が param.expected_published であること。
     EXPECT_EQ(param.expected_published, published);
+
     // [確認_正常系 回数=PARAM] - 公開した時点の未達の記録が param.expected_undelivered であること。公開しない場合は -1 のままであること。
     EXPECT_EQ((param.expected_published != 0) ? param.expected_undelivered : -1, undelivered_at_publish);
+
     // [確認_正常系 回数=PARAM] - 公開した時点の、0 番から始まったことを確かめた記録が param.expected_start_checked であること。公開しない場合は -1 のままであること。
     EXPECT_EQ((param.expected_published != 0) ? param.expected_start_checked : -1, start_checked_at_publish);
+
     // [確認_正常系 回数=PARAM] - 接続の終わりを待つ回数が param.is_ending であること。
     EXPECT_EQ(static_cast<int>(param.is_ending), waits);
+
     // [確認_正常系 回数=PARAM] - 待つ間に tcp_recv_mutex を保持しないこと。
     EXPECT_EQ(0, recv_lock_at_wait);
 }

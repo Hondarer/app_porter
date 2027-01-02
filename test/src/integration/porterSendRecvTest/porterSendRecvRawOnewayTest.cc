@@ -41,6 +41,7 @@ void record_event(int64_t, potr_peer_id, potr_event event, const void *data, siz
     {
         s_notices += "D ";
     }
+
     s_changed.notify_all();
 }
 
@@ -50,6 +51,7 @@ std::string wait_for_notices(const std::string &expected)
     std::unique_lock<std::mutex> lock(s_mutex);
 
     s_changed.wait_for(lock, std::chrono::seconds(10), [&] { return s_notices == expected; });
+
     return s_notices;
 }
 
@@ -85,9 +87,11 @@ TEST_P(porterSendRecvRawOnewayTest, sender_does_not_depend_on_receiver_state)
     std::vector<uint16_t> ports;
     std::vector<int> send_rets;
     std::vector<std::string> notices;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -97,21 +101,25 @@ TEST_P(porterSendRecvRawOnewayTest, sender_does_not_depend_on_receiver_state)
     global.max_payload = 1376U;
     global.max_message_size = 8192U;
     global.send_queue_depth = 64U;
+
     if (param.monitors != 0)
     {
         global.udp_health_interval = porter_test_time_setting_ms(100U);
         global.udp_health_timeout = porter_test_time_setting_ms(20000U);
     } // [状態] - param.monitors が 1 なら、100 ミリ秒の間隔の監視を有効にする。
+
     service.service_id = 7402;
     service.type = POTR_TYPE_UNICAST_RAW;
     service.dst_port = ports[0];
     service.src_port = ports[1];
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
+
     // [状態] - unicast_raw の送信役だけを開く。
     // [状態確認] - 送信役の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U, nullptr,
                                          &sender, nullptr));
+
     // [状態] - 送信役から、待ち合わせを指定して 1 件を送るラムダ send() を用意する。
     const auto send = [&](const std::string &text)
     {
@@ -123,26 +131,31 @@ TEST_P(porterSendRecvRawOnewayTest, sender_does_not_depend_on_receiver_state)
 
     // Act
     send("before"); // [手順] - 受信役の起動の前に、potr_service_send() を呼び出す。
+
     for (const std::string &text : {std::string("first"), std::string("second")})
     {
         {
             std::lock_guard<std::mutex> lock(s_mutex);
             s_notices.clear();
         }
+
         // [手順] - 受信役を開き、1 件を送って届くまで待機してから、受信役を閉じる。これを 2 回繰り返す。
         // [状態確認] - 受信役の potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                              record_event, &receiver, nullptr));
         send(text);
         notices.push_back(wait_for_notices("C " + text + " "));
+
         // [状態確認] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_close(receiver));
         send("stopped"); // [手順] - 受信役が停止した後に、potr_service_send() を呼び出す。
     }
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_notices.clear();
     }
+
     // [手順] - 受信役をもう 1 度開き、1 件が届いた後に、送信役を閉じる。
     // [状態確認] - 受信役の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
@@ -155,9 +168,11 @@ TEST_P(porterSendRecvRawOnewayTest, sender_does_not_depend_on_receiver_state)
     // Assert
     // [確認_正常系 回数=PARAM] - send_rets の 6 件が、すべて POTR_OK であること。(受信役の状態によらず送れることの確認)
     EXPECT_EQ(std::vector<int>(6U, POTR_OK), send_rets);
+
     // [確認_正常系 回数=PARAM] - 受信役の通知の列が、開くたびに、接続と、その間に送った 1 件だけであり、送信役を閉じると切断が加わること。
     EXPECT_EQ(std::vector<std::string>({"C first ", "C second ", "C last ", "C last D "}), notices);
     EXPECT_EQ(POTR_OK, sender_close_ret); // [確認_正常系 回数=PARAM] - sender_close_ret が POTR_OK であること。
+
     // [確認_正常系 回数=PARAM] - 受信役の potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_service_close(receiver));
 }

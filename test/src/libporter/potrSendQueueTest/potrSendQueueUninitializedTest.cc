@@ -23,14 +23,15 @@ TEST(potrSendQueueUninitializedTest, wake_flow_does_nothing_for_uninitialized_qu
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     potr_internal_send_queue uninit_q;
-    memset(&uninit_q, 0,
-           sizeof(uninit_q)); // [状態] - memset() で 0 にしただけで mutex が NULL の未初期化のキューを用意する。
+
+    // [状態] - memset() で 0 にしただけで mutex が NULL の未初期化のキューを用意する。
+    memset(&uninit_q, 0, sizeof(uninit_q));
 
     // Pre-Assert
 
     // Act
-    potr_internal_send_queue_wake_flow(
-        &uninit_q); // [手順] - 未初期化のキューを指定して potr_internal_send_queue_wake_flow() を呼び出す。
+    // [手順] - 未初期化のキューを指定して potr_internal_send_queue_wake_flow() を呼び出す。
+    potr_internal_send_queue_wake_flow(&uninit_q);
 
     // Assert
     EXPECT_EQ(0U, uninit_q.flow_generation); // [確認_正常系] - クラッシュせず、通知回数が 0 のままであること。

@@ -33,6 +33,7 @@ TEST(porterSendRecvFaultTestBlockDiscardTest, blocked_sender_discards_unsent_and
     // Arrange
     NiceMock<Mock_cplat> mock_cplat;
     porter_test_clock clock;
+
     // [状態] - porter が読む単調時計と、条件変数の待機の時間切れを、テストから止められるようにする。
     clock.install(mock_cplat);
     clock.install_waits(mock_cplat);

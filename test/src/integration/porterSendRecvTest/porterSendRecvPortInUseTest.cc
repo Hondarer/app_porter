@@ -62,6 +62,7 @@ std::vector<std::string> wait_for_data(int receiver, size_t count)
     std::unique_lock<std::mutex> lock(s_mutex);
 
     s_changed.wait_for(lock, std::chrono::seconds(10), [&] { return s_received[receiver].size() >= count; });
+
     return s_received[receiver];
 }
 
@@ -74,6 +75,7 @@ std::vector<std::string> make_messages(int first, int count)
     {
         messages.push_back("message-" + std::to_string(first + i));
     }
+
     return messages;
 }
 
@@ -96,6 +98,7 @@ struct service_handle
         potr_context *handle = value;
 
         value = nullptr;
+
         return (handle != nullptr) ? potr_service_close(handle) : POTR_OK;
     }
 };
@@ -167,7 +170,9 @@ class group_relay
                 return false;
             }
         }
+
         worker_ = std::thread(&group_relay::serve, this);
+
         return true;
     }
 
@@ -197,8 +202,10 @@ class group_relay
                 {
                     continue;
                 }
+
                 destination.address = cplat_hton32(0x7F000001U);
                 destination.port = ports_[static_cast<size_t>(1 - i)];
+
                 /* 渡せなかったデータグラムは、失われたものとして扱う。 */
                 (void)cplat_socket_sendto(sockets_[1 - i], buffer.data(), received, &destination, &sent, nullptr);
             }
@@ -244,6 +251,7 @@ struct loopback_services
                 members[i].member_id = i + 1U;
                 sender_members[i].member_id = i + 1U;
             }
+
             members[0].addr[0] = "127.0.0.1";
             members[1].addr[0] = "127.0.0.2";
             sender_members[0].addr[0] = "127.0.0.3";
@@ -334,6 +342,7 @@ int send_messages(potr_context *sender, potr_peer_id target, const std::vector<s
             }
         }
     }
+
     return failures;
 }
 
@@ -358,23 +367,28 @@ struct child_process
 #if defined(PLATFORM_LINUX)
         const std::string command = workspace + "/app/porter/prod/cbin/porter-test";
         std::string library_path;
+
         for (const char *app : {"porter", "cplat", "cjson", "zlib", "openssl"})
         {
             library_path += workspace + "/app/" + app + "/prod/lib:";
         }
+
         options.env_set["LD_LIBRARY_PATH"] = library_path;
 #elif defined(PLATFORM_WINDOWS)
         const std::string command = workspace + "\\app\\porter\\prod\\cbin\\porter-test.exe";
         std::string library_path;
+
         for (const char *app : {"porter", "cplat", "cjson", "zlib", "openssl"})
         {
             library_path += workspace + "\\app\\" + app + "\\prod\\lib;";
         }
+
         std::vector<char> current(32768U, '\0');
         GetEnvironmentVariableA("PATH", current.data(), static_cast<DWORD>(current.size()));
         options.env_set["PATH"] = library_path + current.data();
 #endif /* PLATFORM_ */
         handle = startProcessAsync(command, arguments, options);
+
         return handle != nullptr;
     }
 
@@ -431,9 +445,11 @@ TEST_P(porterSendRecvPortInUseTest, second_open_fails_and_first_keeps_working)
     // Arrange
     const in_use_case &param = GetParam();
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -448,11 +464,14 @@ TEST_P(porterSendRecvPortInUseTest, second_open_fails_and_first_keeps_working)
     expected.insert(expected.end(), after.begin(), after.end());
     clear_received();
     ASSERT_TRUE(services.start_relay()); // [状態確認] - services.start_relay() の戻り値が true であること。
+
     // [状態] - 受信者 (GROUP ではメンバー 1) と、src_port を固定した送信者 (GROUP ではメンバー 2) を開く。
     // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, services.open_receiver(receiver, record_data<0>));
+
     // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, services.open_sender(sender));
+
     // [状態] - 20 件を送って届くまで待つ。
     // [状態確認] - send_messages() の戻り値が 0 であること。
     ASSERT_EQ(0, send_messages(sender.value, target, before, 0U, 1));
@@ -466,9 +485,11 @@ TEST_P(porterSendRecvPortInUseTest, second_open_fails_and_first_keeps_working)
 
     // Act
     const int second_ret = open_duplicate(); // [手順] - 1 つ目を開いたまま、同じ設定の 2 つ目を開く。
+
     // [手順] - 1 つ目で、続きの 20 件を送る。
     const int send_failures = send_messages(sender.value, target, after, before.size(), 1);
     const std::vector<std::string> received = wait_for_data(0, expected.size());
+
     // [手順] - 1 つ目を閉じ、待たずに 2 つ目を開き直す。
     const int first_close_ret = (param.duplicates_sender != 0) ? sender.close() : receiver.close();
     const int reopen_ret = open_duplicate();
@@ -476,9 +497,11 @@ TEST_P(porterSendRecvPortInUseTest, second_open_fails_and_first_keeps_working)
     // Assert
     EXPECT_EQ(POTR_ERR_IO, second_ret); // [確認_異常系 回数=PARAM] - second_ret が POTR_ERR_IO であること。
     EXPECT_EQ(0, send_failures);        // [確認_正常系 回数=PARAM] - send_failures が 0 であること。
+
     // [確認_正常系 回数=PARAM] - 1 つ目の受信者に、2 つ目を開く前と後の 40 件が、送った順にすべて届いていること。
     EXPECT_EQ(expected, received);
     EXPECT_EQ(POTR_OK, first_close_ret); // [確認_正常系 回数=PARAM] - first_close_ret が POTR_OK であること。
+
     // [確認_正常系 回数=PARAM] - reopen_ret が POTR_OK であること。(閉じた直後に開けることの確認)
     EXPECT_EQ(POTR_OK, reopen_ret);
 }
@@ -506,9 +529,11 @@ TEST_P(porterSendRecvSharedReceiverTest, both_receivers_get_every_message)
 {
     // Arrange
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -524,6 +549,7 @@ TEST_P(porterSendRecvSharedReceiverTest, both_receivers_get_every_message)
     // [手順] - 同じ設定の受信者を 2 つ開く。
     const int first_ret = services.open_receiver(receivers[0], record_data<0>);
     const int second_ret = services.open_receiver(receivers[1], record_data<1>);
+
     // [手順] - 送信者を開き、20 件を送る。
     // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, services.open_sender(sender));
@@ -533,8 +559,10 @@ TEST_P(porterSendRecvSharedReceiverTest, both_receivers_get_every_message)
     EXPECT_EQ(POTR_OK, first_ret);  // [確認_正常系 回数=PARAM] - first_ret が POTR_OK であること。
     EXPECT_EQ(POTR_OK, second_ret); // [確認_正常系 回数=PARAM] - second_ret が POTR_OK であること。
     EXPECT_EQ(0, send_failures);    // [確認_正常系 回数=PARAM] - send_failures が 0 であること。
+
     // [確認_正常系 回数=PARAM] - 1 つ目の受信者に 20 件が届くこと。
     EXPECT_EQ(messages, wait_for_data(0, kMessageCount));
+
     // [確認_正常系 回数=PARAM] - 2 つ目の受信者に 20 件が届くこと。
     EXPECT_EQ(messages, wait_for_data(1, kMessageCount));
 }
@@ -555,9 +583,11 @@ TEST_P(porterSendRecvFixedSourcePortTest, two_path_sender_delivers_every_message
 {
     // Arrange
     std::vector<uint16_t> ports;
+
     // [状態] - 宛先と送信元のポートを allocateTestPorts() で 2 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(2U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -566,6 +596,7 @@ TEST_P(porterSendRecvFixedSourcePortTest, two_path_sender_delivers_every_message
     service_handle sender;
     const std::vector<std::string> messages = make_messages(0, kMessageCount);
     clear_received();
+
     // [状態] - 127.0.0.1 と 127.0.0.2 の 2 経路の受信者を開く。
     // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, services.open_receiver(receiver, record_data<0>));
@@ -580,6 +611,7 @@ TEST_P(porterSendRecvFixedSourcePortTest, two_path_sender_delivers_every_message
 
     // Assert
     EXPECT_EQ(0, send_failures); // [確認_正常系 回数=PARAM] - send_failures が 0 であること。
+
     // [確認_正常系 回数=PARAM] - 受信者に、20 件が送った順に 1 回ずつ届くこと。
     EXPECT_EQ(messages, wait_for_data(0, kMessageCount));
 }
@@ -598,17 +630,21 @@ TEST(porterSendRecvPortInUseProcessTest, port_is_available_right_after_owner_is_
     // Arrange
     const uint16_t port = allocateTestPort();
     ASSERT_NE(0U, port); // [状態確認] - allocateTestPort() の戻り値が 0 以外であること。
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
     PorterConfigBuilder config;
+
     // [状態] - 127.0.0.1 の払い出したポートを使う unicast サービスを定義する。
     const std::string config_path = config.addUnicastService(10, port).build();
     child_process owner;
     child_process second;
+
     // [状態] - 1 つ目の受信者のプロセスを起動し、受信を始めるまで待つ。
     // [状態確認] - owner.start() の戻り値が true であること。
     ASSERT_TRUE(owner.start({"receiver", "-l", "ERROR", config_path, "10"}));
+
     // [状態確認] - "受信待機中" を待つ waitForChildOutput() の戻り値が成功であること。
     ASSERT_TRUE(waitForChildOutput(owner.handle, "受信待機中", 10000));
 
@@ -621,8 +657,10 @@ TEST(porterSendRecvPortInUseProcessTest, port_is_available_right_after_owner_is_
     {
         waitForExit(second.handle, 10000);
     }
+
     const std::string second_output = second_started ? getStdout(second.handle) : std::string();
     const std::string second_error = second_started ? getStderr(second.handle) : std::string();
+
     // [手順] - 1 つ目の受信者のプロセスを強制終了し、待たずに同じポートのサービスを開く。
     owner.kill();
     potr_context *handle = nullptr;
@@ -631,16 +669,21 @@ TEST(porterSendRecvPortInUseProcessTest, port_is_available_right_after_owner_is_
 
     // Assert
     EXPECT_TRUE(second_started); // [確認_異常系] - second_started が true であること。
+
     // [確認_異常系] - 2 つ目のプロセスの標準エラー出力に、サービスを開けなかったことが表示されること。
     EXPECT_THAT(second_error, HasSubstr("エラー: サービス 10 を開けませんでした"));
+
     // [確認_異常系] - 2 つ目のプロセスの標準出力に "受信待機中" が含まれないこと。
     EXPECT_THAT(second_output, Not(HasSubstr("受信待機中")));
+
     // [確認_異常系] - 2 つ目のプロセスの記録に、サービス ID、アドレス、ポートと OS のエラー番号が含まれること。
     EXPECT_THAT(second_error,
                 HasSubstr("bind failed (service_id=10 addr=127.0.0.1 port=" + std::to_string(port) + "): domain="));
     EXPECT_THAT(second_error, HasSubstr("code=")); // [確認_異常系] - 記録に "code=" が含まれること。
+
     // [確認_正常系] - 強制終了の直後の potr_service_open_from_config() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, reopen_ret);
+
     // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, (handle != nullptr) ? potr_service_close(handle) : POTR_ERR_UNKNOWN);
 }

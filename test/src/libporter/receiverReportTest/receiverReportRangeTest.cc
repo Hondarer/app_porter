@@ -240,11 +240,13 @@ TEST_P(receiverReportScaleTest, one_receiver_at_end_of_range_stops_sending)
     // Assert
     EXPECT_EQ(0, before);            // [確認_正常系 回数=PARAM] - 終わりの手前では止まらないこと。
     EXPECT_EQ(1U, allowance_before); // [確認_正常系 回数=PARAM] - 残りの最小値として 1 を返すこと。
+
     // [確認_正常系 回数=PARAM] - 範囲を知らせた全員を数えること。
     EXPECT_EQ(GetParam().count, tracked_before);
     EXPECT_EQ(1, at_end);     // [確認_正常系 回数=PARAM] - 1 個が終わりに達したら止まること。
     EXPECT_EQ(1, is_stalled); // [確認_正常系 回数=PARAM] - 範囲の終わりで止まったことを記録すること。
     EXPECT_EQ(0, excluded);   // [確認_正常系 回数=PARAM] - 待つのをやめた受信者の範囲では止まらないこと。
+
     // [確認_正常系 回数=PARAM] - 待つのをやめた受信者を除いた残りの最小値を返すこと。
     EXPECT_EQ(others_allowance, allowance_excluded);
 }
@@ -323,6 +325,7 @@ TEST_P(receiverReportStallShareTest, receiver_is_excluded_only_over_half)
     potr_internal_receiver *slow = addReceiver(1U, 1000U);
     confirm(addReceiver(2U, 1000U), 100U);
     confirm(addReceiver(3U, 1000U), 100U);
+
     // [状態] - 猶予時間が 200 ミリ秒で、ほかの 2 個が手待ちの、受信者が 3 個の送信者を用意する。
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until = potr_internal_optional_monotonic_time_none();
@@ -441,6 +444,7 @@ TEST_P(receiverReportIdleTest, stall_is_counted_only_while_another_receiver_is_i
     ctx->service.type = std::get<0>(GetParam());
     ctx->flow_control_config.grace = cplat_timespan{0, 200000000};
     ctx->flow_control_config.excluded_receiver_count = 2U;
+
     // [状態] - 積算が 100 ミリ秒で送信を止めている受信者 1 個と、受け取りの途中の 3 個、状態の違う 1 個を用意する。
     if (param.other_state != OtherState::ABSENT)
     {
@@ -448,22 +452,26 @@ TEST_P(receiverReportIdleTest, stall_is_counted_only_while_another_receiver_is_i
         {
             confirm(addReceiver(session_id, next_seq + 300U), next_seq - 100U);
         }
+
         potr_internal_receiver *other = addReceiver(2U, next_seq + 300U);
         confirm(other, (param.other_state == OtherState::BEHIND) ? next_seq - 1U : next_seq);
         other->delivery.has_pending = (param.other_state == OtherState::PENDING) ? 1 : 0;
         other->delivery.is_notified = (param.other_state == OtherState::UNKNOWN) ? 0 : 1;
         other->flow_excluded = (param.other_state == OtherState::EXCLUDED) ? 1 : 0;
         other->active = (param.other_state == OtherState::INACTIVE) ? 0 : 1;
+
         if (param.other_state == OtherState::REQUESTING)
         {
             other->flow_request_reasons = POTR_FLOW_CONTROL_REASON_CAPACITY;
             potr_internal_optional_monotonic_time_set(&other->flow_request_expires_at, monotonicMs(5000));
         }
     }
+
     potr_internal_receiver *stalled = addReceiver(1U, next_seq + ((param.is_at_limit != 0) ? 0U : 50U));
     confirm(stalled, (param.is_self_idle != 0U) ? next_seq : next_seq - 50U);
     stalled->delivery.has_pending = (param.is_self_idle != 0U) ? 0 : 1;
     stalled->flow_stall_accum = cplat_timespan{0, 100000000};
+
     if (param.reasons != 0U)
     {
         stalled->flow_request_reasons = param.reasons;
@@ -525,6 +533,7 @@ TEST_F(receiverReportRangeTest, receivers_not_known_idle_follow_stalled_ones)
     confirm(addReceiver(5U, 300U), 1U);
     confirm(addReceiver(6U, 300U), 2U);
     ctx->receivers->delivery.has_pending = 1;
+
     // [状態] - 番号を知らせていない、10 個手前、1 個手前、処理待ちのデータがある受信者を、番号 3 から 6 とする。
     confirm(addReceiver(7U, 300U), 2U); // [状態] - 手待ちの受信者を、番号 7 とする。
     confirm(addReceiver(8U, 300U), 1U);
@@ -533,6 +542,7 @@ TEST_F(receiverReportRangeTest, receivers_not_known_idle_follow_stalled_ones)
     ctx->receivers->active = 0;
     confirm(addReceiver(10U, 300U), 1U);
     potr_internal_optional_monotonic_time_set(&ctx->receivers->flow_request_expires_at, monotonicMs(5000));
+
     // [状態] - 待つのをやめた、活動していない、止めるよう求めている受信者を、番号 8 から 10 とする。
     std::vector<potr_internal_packet_session_hdr> list(POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX);
 
@@ -552,10 +562,13 @@ TEST_F(receiverReportRangeTest, receivers_not_known_idle_follow_stalled_ones)
     // Assert
     // [確認_正常系] - 止めている 2 個の後に、手待ちか分からない 4 個を、番号が先のものから順に返すこと。
     EXPECT_EQ((std::vector<uint32_t>{2U, 1U, 6U, 5U, 4U, 3U}), all);
+
     // [確認_正常系] - 3 個の場合は、止めている 2 個と、番号が最も先の 1 個を返すこと。
     EXPECT_EQ((std::vector<uint32_t>{2U, 1U, 6U}), three);
+
     // [確認_正常系] - 2 個の場合は、手待ちか分からない受信者のために 1 個分を空けること。
     EXPECT_EQ((std::vector<uint32_t>{2U, 6U}), two);
+
     // [確認_正常系] - 1 個の場合は、止めている受信者を返すこと。
     EXPECT_EQ((std::vector<uint32_t>{2U}), one);
 }
@@ -574,6 +587,7 @@ TEST_F(receiverReportRangeTest, stalled_receivers_are_listed_from_nearest_limit)
     addReceiver(5U, UINT32_MAX - 9U)->flow_excluded = 1;
     addReceiver(6U, 0U)->flow_send_limit = 0U;
     confirm(ctx->receivers, 2U);
+
     // [状態] - 範囲の終わりが 2、-1、-6、3 の受信者、待つのをやめた受信者、範囲を知らせていない受信者を用意する。
     std::vector<potr_internal_packet_session_hdr> list(POTR_FLOW_CONTROL_QUERY_RECEIVER_MAX + 1U);
 
@@ -595,6 +609,7 @@ TEST_F(receiverReportRangeTest, stalled_receivers_are_listed_from_nearest_limit)
     // [手順] - 範囲の終わりに達した受信者を 100 個増やし、上限より多い 65 個を求める。
     const size_t capped = potr_internal_receiver_query_list(ctx, monotonicMs(1000), 2U, list.data(), 65U);
     ctx->service.type = POTR_TYPE_UNICAST;
+
     // [手順] - unicast で求める。
     const size_t unicast = potr_internal_receiver_query_list(ctx, monotonicMs(1000), 2U, list.data(), 64U);
 
@@ -626,6 +641,7 @@ TEST_F(receiverReportRangeTest, requester_state_is_kept_for_each_receiver)
     potr_internal_receiver *excluded = addReceiver(1U, 100U);
     excluded->flow_excluded = 1;
     confirm(excluded, 7U);
+
     // [状態] - 7 まで受け取って待つのをやめた受信者と、50 まで受け取った受信者を用意する。
     confirm(addReceiver(2U, 100U), 50U);
     ctx->delivery.confirmed_seq = 0xC0000000U;
@@ -643,6 +659,7 @@ TEST_F(receiverReportRangeTest, requester_state_is_kept_for_each_receiver)
     found[2] = potr_internal_receiver_requester_state(ctx, &unknown, &states[2]);
     found[3] = potr_internal_receiver_requester_state(ctx, &restarted, &states[3]);
     ctx->service.type = POTR_TYPE_UNICAST;
+
     // [手順] - unicast で、記録のない相手の状態を求める。
     found[4] = potr_internal_receiver_requester_state(ctx, &unknown, &states[4]);
 
@@ -660,6 +677,7 @@ TEST_F(receiverReportRangeTest, requester_state_is_kept_for_each_receiver)
     EXPECT_EQ(0, states[2].delivery.is_notified);     // [確認_正常系] - 知らない受信者の番号が未通知であること。
     EXPECT_EQ(0, found[3]);                           // [確認_正常系] - 開始時刻の違う受信者が見つからないこと。
     EXPECT_EQ(0, found[4]);                           // [確認_正常系] - unicast で、記録のない相手が見つからないこと。
+
     // [確認_正常系] - unicast では、サービスで確かめた番号を返すこと。(受け取り済みかを 0 と比べて誤らないことの確認)
     EXPECT_EQ(0xC0000000U, states[4].delivery.confirmed_seq);
 }
@@ -672,6 +690,7 @@ TEST_F(receiverReportRangeTest, unicast_tracks_receiver_before_releasing_initial
     // [サブ手順参照 名前=receiverReportRangeTest.SetUp]
     ctx->service.type = POTR_TYPE_UNICAST;
     int pending = -1;
+
     // [状態] - 上限なしが初めて見えたロック解放時点の、管理表の追跡状態を記録する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(
@@ -703,6 +722,7 @@ TEST_F(receiverReportRangeTest, range_only_receiver_keeps_slot_until_expiry)
     ctx->service.max_peers = 1U;
     ctx->health_timeout.control = POTR_TIME_CONTROL_VALUE;
     ctx->health_timeout.value = cplat_timespan{3, 0};
+
     // [状態確認] - 時刻 1,000 ミリ秒に最初の通知を受け、管理表が満杯になること。
     ASSERT_EQ(POTR_OK, acceptNotice(1U, 0U, 0U));
 
@@ -762,10 +782,12 @@ TEST_F(receiverReportRangeTest, unconfirmed_receivers_are_listed_in_parts)
     potr_internal_receiver *silent = addReceiver(3U, 100U);
     addReceiver(4U, 100U)->active = 0;
     confirm(addReceiver(5U, 100U), 0U);
+
     // [状態] - 受け取り終えた受信者 1、終えていない受信者 2 と 5、範囲を知らせていない受信者 3、活動中でない受信者 4 を用意する。
     std::vector<potr_internal_packet_session_hdr> list(2U);
 
     size_t position = 0U;
+
     // Pre-Assert
 
     // Act
@@ -786,6 +808,7 @@ TEST_F(receiverReportRangeTest, unconfirmed_receivers_are_listed_in_parts)
     EXPECT_EQ((std::vector<uint32_t>{5U, 3U}), head);
     EXPECT_EQ((std::vector<uint32_t>{2U}), tail); // [確認_正常系] - 残りが受信者 2 だけであること。
     EXPECT_EQ(0U, end);                           // [確認_正常系] - 最後まで選ぶと 0 個になること。
+
     // [確認_正常系] - 最初に問い合わせた時刻を、2 回目の問い合わせで変えないこと。
     EXPECT_EQ(1000, toMs(silent->delivery.close_query_at));
     EXPECT_EQ(1000, toMs(late->delivery.close_query_at)); // [確認_正常系] - 受信者 2 の問い合わせた時刻が残ること。
@@ -873,9 +896,11 @@ TEST_P(receiverReportCloseWaitTest, waiting_follows_query_and_last_packet)
 
     // Assert
     EXPECT_EQ(param.expected_found, status.found); // [確認_正常系 回数=PARAM] - 確かめる受信者の数が期待値であること。
+
     // [確認_正常系 回数=PARAM] - 確かめていない受信者の数が期待値であること。
     EXPECT_EQ(param.expected_unconfirmed, status.unconfirmed);
     EXPECT_EQ(param.expected_waiting, status.waiting); // [確認_正常系 回数=PARAM] - 待つ受信者の数が期待値であること。
+
     // [確認_正常系 回数=PARAM] - 待つのをやめる時刻が期待値であること。
     EXPECT_EQ(param.expected_until_ms, toMs(until));
 }
@@ -956,6 +981,7 @@ TEST_P(receiverReportRangeOnlyTest, receiver_without_report_expires_after_last_p
 
     // Act
     const int notice_ret = acceptNotice(1U, 0U, 5U); // [手順] - 時刻 1,000 ミリ秒に、範囲の通知だけを受ける。
+
     // [手順] - 最後のパケットから 2,999 ミリ秒と 3,000 ミリ秒の時点で、確かめる受信者を数える。
     const size_t before = potr_internal_receiver_get_close_status(ctx, monotonicMs(3999), 10U, &until).unconfirmed;
     const size_t after = potr_internal_receiver_get_close_status(ctx, monotonicMs(4000), 10U, &until).found;
@@ -965,8 +991,10 @@ TEST_P(receiverReportRangeOnlyTest, receiver_without_report_expires_after_last_p
     EXPECT_EQ(POTR_OK, notice_ret);       // [確認_正常系 回数=PARAM] - 範囲の通知を受理すること。
     EXPECT_EQ(0, ctx->receivers->active); // [確認_正常系 回数=PARAM] - 受信報告が届いていない受信者であること。
     EXPECT_EQ(1U, before); // [確認_正常系 回数=PARAM] - 期限の前は、確かめていない受信者として数えること。
+
     // [確認_正常系 回数=PARAM] - 期限が過ぎた時点の、確かめる受信者の数が param.expected_after であること。
     EXPECT_EQ(GetParam().expected_after, after);
+
     // [確認_正常系 回数=PARAM] - 確かめる対象から外した受信者の送出上限を、残さないこと。
     EXPECT_EQ(GetParam().expected_after == 0U, ctx->receivers->flow_send_limit == 0U);
 }
@@ -989,6 +1017,7 @@ TEST_F(receiverReportRangeTest, silent_unicast_receiver_is_known_only_after_noti
     const int without_receiver = potr_internal_receiver_is_silent(ctx); // [手順] - 受信者がいない時点で調べる。
     (void)acceptNotice(1U, 0U, 0U);                                     // [手順] - 受信者 1 から範囲の通知を受ける。
     const uint32_t limit = static_cast<uint32_t>(ctx->receivers->flow_send_limit & 0xFFFFFFFFU);
+
     // [手順] - 送出上限まで送り、止まった時点と、何も届かずに 1 秒が過ぎた時点で判定する。
     (void)potr_internal_receiver_flow_suppressed(ctx, monotonicMs(1100), limit, &tracked, &until, &allowance);
     const int before_expiry = potr_internal_receiver_is_silent(ctx);
@@ -1045,6 +1074,7 @@ TEST_P(receiverReportSkippedNoticeTest, skipped_notice_records_undelivered)
     EXPECT_EQ(0, undelivered_first); // [確認_正常系 回数=PARAM] - 続きを受け取った通知では、未達を記録しないこと。
     EXPECT_EQ(POTR_OK, second_ret);  // [確認_正常系 回数=PARAM] - 印のある通知を受理すること。
     EXPECT_EQ(30U, delivery.confirmed_seq); // [確認_正常系 回数=PARAM] - 確かめた番号が 30 へ進むこと。
+
     // [確認_異常系 回数=PARAM] - 最後まで届いていても、未達を記録すること。
     EXPECT_EQ(1, cplat_atomic_load_i32(&ctx->has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
@@ -1062,6 +1092,7 @@ TEST_F(receiverReportRangeTest, joining_receiver_is_not_undelivered_but_replaced
 
     // Act
     (void)acceptNotice(1U, 0U, 20U);
+
     // [手順] - multicast で、番号 25 から受け取り始めた 2 個目の受信者の通知を受ける。
     (void)acceptNotice(2U, 25U, 26U);
     const int undelivered_shared = cplat_atomic_load_i32(&ctx->has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE);

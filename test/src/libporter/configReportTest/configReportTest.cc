@@ -107,8 +107,10 @@ TEST(configReportTest, reporterInitAndIssueDispatch)
     EXPECT_EQ(0U, issues[1].column);           // [確認_正常系] - 非 SYNTAX の column が 0 になること。
     EXPECT_TRUE(issues[1].has_expected);       // [確認_正常系] - expected が渡ること。
     EXPECT_EQ("1..65535", issues[1].expected); // [確認_正常系] - expected の内容が一致すること。
+
     // [確認_正常系] - 1 件目の file_path が、報告先に指定したパスであること。
     EXPECT_EQ("cfg.jsonc", issues[0].file_path);
+
     // [確認_正常系] - 2 件目の file_path が、報告先に指定したパスであること。
     EXPECT_EQ("cfg.jsonc", issues[1].file_path);
 }
@@ -133,10 +135,11 @@ TEST(configReportTest, formatsTraceErrorsWithEscapingAndOptionalSuffixes)
                                                    AllOf(HasSubstr(": (root): root err"), Not(HasSubstr("(expected:")),
                                                          Not(HasSubstr("(service_id=")))))
         .Times(1); // [Pre-Assert確認_異常系] - 空パスが (root) になり、expected と service_id が省略されること。
+
+    // [Pre-Assert確認_異常系] - 512 byte 超のキーパス末尾が ... で省略され、expected と service_id が付くこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
                                                    AllOf(HasSubstr("...: capped (expected: 1..10) (service_id=42)"))))
-        .Times(
-            1); // [Pre-Assert確認_異常系] - 512 byte 超のキーパス末尾が ... で省略され、expected と service_id が付くこと。
+        .Times(1);
 
     // Act
     // [手順] - 3 通りの誤りをトレース出力有効で報告する。
@@ -163,8 +166,8 @@ TEST(configReportTest, buildsAndDisposesRfc6901JsonPointers)
     std::string big_seg(300U, 'k');
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_malloc(_))
-        .Times(AnyNumber()); // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
+    // [Pre-Assert確認_正常系] - cplat_malloc() が任意の回数呼び出されること。
+    EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
 
     // Act
     int ret_null1 = potr_internal_config_path_push(nullptr, "", "a");
@@ -181,9 +184,8 @@ TEST(configReportTest, buildsAndDisposesRfc6901JsonPointers)
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).WillOnce(Return(nullptr));
 
     // Act_2
-    int ret_oom = potr_internal_config_path_push(
-        &poom, "/services/1",
-        big_seg.c_str()); // [手順] - 確保失敗の状態で potr_internal_config_path_push() を呼び出す。
+    // [手順] - 確保失敗の状態で potr_internal_config_path_push() を呼び出す。
+    int ret_oom = potr_internal_config_path_push(&poom, "/services/1", big_seg.c_str());
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, ret_null1);       // [確認_異常系] - buf NULL で引数エラー。

@@ -86,6 +86,7 @@ class exportTest : public Test
     void SetUp() override
     {
         workspace_root = findWorkspaceRoot();
+
         // [状態確認] - workspace_root.empty() の戻り値が false であること。
         ASSERT_FALSE(workspace_root.empty()) << "ワークスペースルートが見つかりません";
         dll_path = workspace_root + "/app/porter/prod/lib/libporter" TESTFW_SHARED_LIBRARY_EXTENSION;

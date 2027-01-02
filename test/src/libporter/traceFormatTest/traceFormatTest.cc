@@ -60,17 +60,19 @@ TEST_F(TraceFormatTest, FileHeader_IsSectionHeaderAndUserLinktypeInterface)
     potr_internal_trace_format_write_file_header(out);
 
     // Assert
-    EXPECT_EQ(0x0A0D0D0AU,
-              le32(out)); // [確認_正常系] - 先頭のブロック種別が Section Header Block (0x0A0D0D0A) であること。
+    // [確認_正常系] - 先頭のブロック種別が Section Header Block (0x0A0D0D0A) であること。
+    EXPECT_EQ(0x0A0D0D0AU, le32(out));
     EXPECT_EQ(28U, le32(out + 4)); // [確認_正常系] - Section Header Block の長さが 28 であること。
-    EXPECT_EQ(0x1A2B3C4DU,
-              le32(out + 8));      // [確認_正常系] - バイト順の印が、リトル エンディアンの 0x1A2B3C4D であること。
-    EXPECT_EQ(1U, le16(out + 12)); // [確認_正常系] - pcapng の版の上位が 1 であること。
-    EXPECT_EQ(0U, le16(out + 14)); // [確認_正常系] - pcapng の版の下位が 0 であること。
+
+    // [確認_正常系] - バイト順の印が、リトル エンディアンの 0x1A2B3C4D であること。
+    EXPECT_EQ(0x1A2B3C4DU, le32(out + 8));
+    EXPECT_EQ(1U, le16(out + 12));         // [確認_正常系] - pcapng の版の上位が 1 であること。
+    EXPECT_EQ(0U, le16(out + 14));         // [確認_正常系] - pcapng の版の下位が 0 であること。
     EXPECT_EQ(UINT64_MAX, le64(out + 16)); // [確認_正常系] - セクションの長さが、未指定を表す -1 であること。
     EXPECT_EQ(28U, le32(out + 24));        // [確認_正常系] - Section Header Block の末尾の長さが 28 であること。
-    EXPECT_EQ(1U,
-              le32(out + 28)); // [確認_正常系] - 2 個目のブロック種別が Interface Description Block (1) であること。
+
+    // [確認_正常系] - 2 個目のブロック種別が Interface Description Block (1) であること。
+    EXPECT_EQ(1U, le32(out + 28));
     EXPECT_EQ(32U, le32(out + 32));  // [確認_正常系] - Interface Description Block の長さが 32 であること。
     EXPECT_EQ(147U, le16(out + 36)); // [確認_正常系] - リンク種別が LINKTYPE_USER0 (147) であること。
     EXPECT_EQ(9U, le16(out + 44));   // [確認_正常系] - オプションの番号が if_tsresol (9) であること。
@@ -91,6 +93,7 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     std::memset(out, 0xEE, sizeof(out));
     std::memset(&record, 0, sizeof(record));
     std::memset(&info, 0, sizeof(info));
+
     // [状態] - 送信、経路 2、結果 1、再送の印、全項目が有効、メンバー ID 7、本文 100 バイトの観測内容を用意する。
     record.direction = POTR_TRACE_DIRECTION_SEND;
     record.path_index = 2U;
@@ -112,6 +115,7 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     record.tx_counter_high = 0x1A2B3C4DU;
     record.member_id = 7U;
     record.body_size = 100U;
+
     // [状態] - サービス ID 1031、通信種別 3、UTC 2 秒 + 5 ナノ秒、単調時計 9 秒 + 7 ナノ秒、保存する本文 10 バイトを用意する。
     info.service_id = 1031;
     info.service_type = 3U;
@@ -126,6 +130,7 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     // Act
     // [手順] - potr_internal_trace_format_write_packet_prefix() を呼び出す。
     potr_internal_trace_format_write_packet_prefix(out, &record, &info);
+
     // [手順] - potr_internal_trace_format_packet_block_size(10) を呼び出す。
     size_t block_size = potr_internal_trace_format_packet_block_size(10U);
 
@@ -135,6 +140,7 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     EXPECT_EQ(6U, le32(out));       // [確認_正常系] - ブロック種別が Enhanced Packet Block (6) であること。
     EXPECT_EQ(156U, le32(out + 4)); // [確認_正常系] - ブロックの先頭の長さが 156 であること。
     EXPECT_EQ(0U, le32(out + 8));   // [確認_正常系] - インターフェイスの番号が 0 であること。
+
     // [確認_正常系] - 時刻が UTC のナノ秒 (2,000,000,005) で、上位と下位に分かれていること。
     EXPECT_EQ(2000000005ULL, (static_cast<uint64_t>(le32(out + 12)) << 32) | le32(out + 16));
     EXPECT_EQ(122U, le32(out + 20));           // [確認_正常系] - 取り込んだ長さが 112 + 10 = 122 であること。
@@ -198,6 +204,7 @@ TEST_F(TraceFormatTest, PacketSuffix_PadsToFourBytesAndRepeatsLength)
     EXPECT_EQ(148U, le32(out1 + 3)); // [確認_正常系] - 本文 1 バイトの末尾の長さが 148 であること。
     EXPECT_EQ(4U, length4);          // [確認_正常系] - 本文 4 バイトでは、詰め物なしで 4 バイトであること。
     EXPECT_EQ(148U, le32(out4));     // [確認_正常系] - 本文 4 バイトの末尾の長さが 148 であること。
+
     // [確認_正常系] - potr_internal_trace_format_packet_block_size(1) が 148 であること。
     EXPECT_EQ(148U, potr_internal_trace_format_packet_block_size(1U));
 }
@@ -212,6 +219,7 @@ TEST_F(TraceFormatTest, Summary_HasCountsAndReason)
     potr_internal_trace_format_summary summary;
     std::memset(out, 0xEE, sizeof(out));
     std::memset(&summary, 0, sizeof(summary));
+
     // [状態] - サービス ID 1031、欠落 12 件、捨てた記録 34 件、理由が close の期限の集計を用意する。
     summary.service_id = 1031;
     summary.utc.tv_sec = 3;

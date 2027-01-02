@@ -12,5 +12,6 @@ MOCK_WEAK_IMPL(potr_internal_optional_monotonic_time, thread_recv_health_check_s
     {
         return mock_call->thread_recv_health_check_slow_peers(ctx, now);
     }
+
     return potr_internal_optional_monotonic_time_none();
 }

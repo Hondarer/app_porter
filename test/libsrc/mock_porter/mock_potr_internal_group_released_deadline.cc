@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(cplat_monotonic_time, potr_internal_group_released_deadline, cons
                cplat_monotonic_time now)
 {
     cplat_monotonic_time mock_ret = {0, 0};
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_group_released_deadline(ctx, now);
     }
+
     return mock_ret;
 }

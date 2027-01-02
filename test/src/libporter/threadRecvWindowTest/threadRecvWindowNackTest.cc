@@ -47,23 +47,30 @@ class threadRecvWindowNackTest : public Test
         ctx_.n_path = 1;
         ctx_.recv_buf = recv_buf_;
         potr_internal_tx_session_init(&ctx_.tx_session);
+
         // [状態] - 届いたことを確かめた DATA がない状態にする。
         potr_internal_delivery_init(&ctx_.delivery, kFirstSent);
         delegate_real_cplat_local_lock_create(&ctx_.send_window_mutex);
         delegate_real_cplat_local_lock_create(&ctx_.callback_mutex);
+
         // [状態確認] - potr_internal_send_queue_init() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&ctx_.send_queue, 4U, 128U));
+
         // [状態確認] - potr_internal_window_send_init() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_window_send_init(&ctx_.send_window, kFirstSent, kWindowSize, 128U, 1));
+
         for (uint32_t seq = kFirstSent; seq != kUnsent; seq++)
         {
             potr_packet data = {};
+
             // [状態確認] - potr_internal_packet_build_packed() の戻り値が POTR_OK であること。
             ASSERT_EQ(POTR_OK,
                       potr_internal_packet_build_packed(&data, &header, seq, payload, sizeof(payload), kWindowSize));
+
             // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
             ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&ctx_.send_window, &data));
         }
+
         // [状態] - 100 バイトの DATA を UINT32_MAX - 3 から 3 までの通番で送り、0 から 3 だけを保持した局を用意する。
         slot_.ctx = &ctx_;
         slot_.send_window = &ctx_.send_window;
@@ -84,6 +91,7 @@ class threadRecvWindowNackTest : public Test
                     *out = time_at(now_ns_);
                     return clock_result_;
                 });
+
         // [状態] - potr_internal_udp_sendto() から、REJECT で伝えた通番と相手を残して POTR_OK を返すように既定動作を設定する。
         ON_CALL(mock_porter_, potr_internal_udp_sendto(_, _, _, _, _, _))
             .WillByDefault(
@@ -210,6 +218,7 @@ TEST_F(threadRecvWindowNackTest, held_data_is_handed_to_send_thread_once)
     EXPECT_EQ(1, first_mark);   // [確認_正常系] - first_mark が 1 であること。(渡す印を付けたことの確認)
     EXPECT_EQ(1, first_taken);  // [確認_正常系] - first_taken が 1 であること。(送信スレッドへ知らせたことの確認)
     EXPECT_EQ(0, second_taken); // [確認_正常系] - second_taken が 0 であること。(重ねて渡さないことの確認)
+
     // [確認_正常系] - 通番 2 の再送の記録がないこと。(再送の時刻を、受信スレッドが記録しないことの確認)
     EXPECT_EQ(nullptr, potr_internal_window_send_resend_record(&ctx_.send_window, 2U));
 }
@@ -222,14 +231,15 @@ TEST_F(threadRecvWindowNackTest, duplicate_interval_starts_at_resend)
     // [サブ手順参照 名前=threadRecvWindowNackTest.SetUp]
     receive_nack(0, 1U);      // [状態] - 0 ミリ秒の時点で、通番 1 の NACK を受ける。
     resend_at(150 * kMs, 1U); // [状態] - 150 ミリ秒の時点で、送信スレッドが再送する。
+
     // [状態確認] - potr_internal_send_queue_take_resend() の戻り値が 1 であること。
     ASSERT_EQ(1, potr_internal_send_queue_take_resend(&ctx_.send_queue));
 
     // Pre-Assert
 
     // Act
-    receive_nack(350 * kMs - 1,
-                 1U); // [手順] - 再送から 200 ミリ秒に 1 ナノ秒足りない時点で、同じ通番の NACK を受ける。
+    // [手順] - 再送から 200 ミリ秒に 1 ナノ秒足りない時点で、同じ通番の NACK を受ける。
+    receive_nack(350 * kMs - 1, 1U);
     const int before = potr_internal_send_queue_take_resend(&ctx_.send_queue);
     receive_nack(350 * kMs, 1U); // [手順] - 再送から 200 ミリ秒の時点で、同じ通番の NACK を受ける。
     const int after = potr_internal_send_queue_take_resend(&ctx_.send_queue);
@@ -257,6 +267,7 @@ TEST_F(threadRecvWindowNackTest, missing_data_is_rejected_immediately)
 
     // Assert
     EXPECT_EQ(1U, within_interval); // [確認_異常系] - within_interval が 1 であること。
+
     // [確認_異常系] - rejected_ が、通番 UINT32_MAX の 2 件であること。
     EXPECT_EQ((std::vector<uint32_t>{kMissing, kMissing}), rejected_);
     EXPECT_EQ(0, taken); // [確認_異常系] - taken が 0 であること。(送信スレッドへ渡さないことの確認)
@@ -277,15 +288,18 @@ TEST_F(threadRecvWindowNackTest, whole_window_is_resent_once)
 
     // [状態] - 送信ウィンドウを、最大の 256 個を保持できる大きさで作り直し、256 個の DATA を保持する。
     potr_internal_window_dispose(&ctx_.send_window);
+
     // [状態確認] - potr_internal_window_send_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_window_send_init(&ctx_.send_window, 0U, POTR_MAX_WINDOW_SIZE, 64U, 1));
 
     for (uint32_t seq = 0U; seq < POTR_MAX_WINDOW_SIZE; seq++)
     {
         potr_packet data = {};
+
         // [状態確認] - potr_internal_packet_build_packed() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&data, &header, seq, payload, sizeof(payload),
                                                              POTR_MAX_WINDOW_SIZE));
+
         // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&ctx_.send_window, &data));
         sequences.push_back(seq);
@@ -384,8 +398,10 @@ TEST_F(threadRecvWindowNackTest, clock_failure_ends_service)
     // Assert
     // [確認_異常系] - ctx_.fatal_error が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx_.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
-    EXPECT_EQ(POTR_ERR_IO,
-              ctx_.send_queue.failure); // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+
+    // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, ctx_.send_queue.failure);
+
     // [確認_異常系] - 通番 1 の再送を渡さないこと。
     EXPECT_EQ(0, potr_internal_window_send_is_resend_marked(&ctx_.send_window, 1U));
 }
@@ -408,8 +424,10 @@ TEST_F(threadRecvWindowNackTest, elapsed_time_failure_ends_service)
     // Assert
     // [確認_異常系] - ctx_.fatal_error が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, cplat_atomic_load_i32(&ctx_.fatal_error, CPLAT_MEMORY_ORDER_ACQUIRE));
-    EXPECT_EQ(POTR_ERR_IO,
-              ctx_.send_queue.failure); // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+
+    // [確認_異常系] - ctx_.send_queue.failure が POTR_ERR_IO であること。
+    EXPECT_EQ(POTR_ERR_IO, ctx_.send_queue.failure);
+
     // [確認_異常系] - 通番 1 の再送を渡さないこと。
     EXPECT_EQ(0, potr_internal_window_send_is_resend_marked(&ctx_.send_window, 1U));
 }
@@ -675,6 +693,7 @@ TEST_P(threadRecvWindowRefusalTest, refusal_records_undelivered_unless_received)
     {
         // ウィンドウの先頭から末尾までの通番の差。保持する DATA の数より 1 小さい。
         constexpr uint32_t kWindowLastOffset = kWindowSize - 1U;
+
         // [状態] - DATA に載った範囲で、通番 0 の手前まで届いたと分かる送出上限を受けた状態にする。
         const uint64_t send_limit = POTR_FLOW_SEND_LIMIT_HELD | kWindowLastOffset;
         peer.flow_send_limit = send_limit;

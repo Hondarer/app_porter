@@ -439,6 +439,7 @@ TEST_P(apiCloseUdpTest, blocked_or_failed_service_is_not_queried)
         {
             confirmAll(); // [状態] - 2 回目は全員の確認を終えた状態にする。
         }
+
         for (int failed : {0, 1})
         {
             // [状態] - 閉塞と、閉塞を解いて異常が起きた状態を順に設定する。
@@ -455,6 +456,7 @@ TEST_P(apiCloseUdpTest, blocked_or_failed_service_is_not_queried)
             // Assert
             EXPECT_TRUE(query_times.empty()); // [確認_正常系 回数=PARAM*4] - 問い合わせを送らないこと。
             EXPECT_EQ(0, now_ms);             // [確認_正常系 回数=PARAM*4] - 待たないこと。
+
             // [確認_正常系 回数=PARAM*4] - 確認済みなら POTR_OK、未確認なら POTR_ERR_DISCONNECTED であること。
             EXPECT_EQ(confirmed != 0 ? POTR_OK : POTR_ERR_DISCONNECTED, result);
         }
@@ -581,6 +583,7 @@ TEST_P(apiCloseUdpPeerTest, waits_only_for_reachable_peer)
         else if (param.last_packet_ms != 0)
         {
             peer.flow_last_packet_at = at;
+
             // [状態確認] - 最後にパケットが届いた時刻を記録する戻り値が CPLAT_OK であること。
             EXPECT_EQ(CPLAT_OK, potr_internal_monotonic_atomic_time_store(&ctx.flow_last_packet_at, at));
         }
@@ -594,8 +597,10 @@ TEST_P(apiCloseUdpPeerTest, waits_only_for_reachable_peer)
 
     // Assert
     EXPECT_EQ(param.expected_ms, now_ms); // [確認_正常系 回数=PARAM] - 待つのをやめる時刻が一致すること。
+
     // [確認_正常系 回数=PARAM] - 待たない相手には、問い合わせも送らないこと。
     EXPECT_EQ(param.expected_ms == 0, query_times.empty());
+
     // [確認_正常系 回数=PARAM] - 確認済みなら POTR_OK、未確認なら POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(param.confirmed != 0 ? POTR_OK : POTR_ERR_DISCONNECTED, result);
 }
@@ -649,8 +654,10 @@ TEST_P(apiCloseUdpSilentReceiverTest, known_silent_receiver_is_not_waited_again)
     // Arrange
     // [サブ手順参照 名前=apiCloseUdpFixture.SetUp 回数=PARAM]
     useStation(GetParam().station);
+
     // [状態] - サービスごとの送出上限を、受信者を認識した後の「上限なし」にする。
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELEASE);
+
     // [状態] - potr_internal_receiver_is_silent() から、GetParam().is_silent を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_receiver_is_silent(&ctx))
         .WillByDefault(Return(static_cast<int>(GetParam().is_silent)));
@@ -663,6 +670,7 @@ TEST_P(apiCloseUdpSilentReceiverTest, known_silent_receiver_is_not_waited_again)
 
     // Assert
     EXPECT_EQ(GetParam().expected_ms, now_ms); // [確認_正常系 回数=PARAM] - 待つのをやめる時刻が一致すること。
+
     // [確認_正常系 回数=PARAM] - 待たない場合は、問い合わせも送らないこと。
     EXPECT_EQ(GetParam().expected_ms == 0, query_times.empty());
     EXPECT_EQ(POTR_ERR_DISCONNECTED, result); // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_DISCONNECTED であること。
@@ -681,6 +689,7 @@ TEST_F(apiCloseUdpFixture, server_queries_only_unconfirmed_peers)
     // Arrange
     // [サブ手順参照 名前=apiCloseUdpFixture.SetUp]
     useStation(kServer);
+
     for (auto &peer : peers)
     {
         peer.active = 0; // [状態] - 全員が未接続の状態にする。
@@ -720,11 +729,13 @@ TEST_F(apiCloseUdpFixture, server_queries_only_unconfirmed_peers)
     query_times.clear();
     query_peers.clear();
     wake_ms = 100;
+
     for (size_t i = 0U; i < 2U; i++)
     {
         peers[i].delivery.confirmed_seq = kNextSeq - 1U;
         peers[i].delivery.close_query_at = potr_internal_optional_monotonic_time_none();
     }
+
     // [状態] - 未確認の 2 人が 100 ミリ秒と 300 ミリ秒にそれぞれ返信する。
     on_wait = [this]()
     {
@@ -733,6 +744,7 @@ TEST_F(apiCloseUdpFixture, server_queries_only_unconfirmed_peers)
             peers[0].delivery.confirmed_seq = kNextSeq;
             wake_ms = 300;
         }
+
         if (now_ms == 300)
         {
             peers[1].delivery.confirmed_seq = kNextSeq;
@@ -747,8 +759,10 @@ TEST_F(apiCloseUdpFixture, server_queries_only_unconfirmed_peers)
 
     // Assert
     ASSERT_GE(query_times.size(), 2U); // [確認_正常系] - 問い合わせが 2 回以上あること。
+
     // [確認_正常系] - 最初の 2 回はどちらも開始時刻に送ること。
     EXPECT_EQ((std::vector<int64_t>{0, 0}), std::vector<int64_t>(query_times.begin(), query_times.begin() + 2));
+
     // [確認_正常系] - 最初の 2 回の相手が未確認の 2 人であること。
     EXPECT_THAT(std::vector<const potr_internal_peer_context *>(query_peers.begin(), query_peers.begin() + 2),
                 testing::UnorderedElementsAre(&peers[0], &peers[1]));
@@ -763,6 +777,7 @@ TEST_F(apiCloseUdpFixture, server_stops_querying_peers_after_deadline)
     // Arrange
     // [サブ手順参照 名前=apiCloseUdpFixture.SetUp]
     useStation(kServer);
+
     // [状態] - 3 個の相手のすべてを、確認が終わっていない状態にする。
     peers[0].delivery.confirmed_seq = kNextSeq - 1U;
     peers[2].delivery.confirmed_seq = kNextSeq - 1U;
@@ -779,6 +794,7 @@ TEST_F(apiCloseUdpFixture, server_stops_querying_peers_after_deadline)
     // [確認_異常系] - 期限の前に送り始めた 2 個の相手だけに問い合わせること。
     EXPECT_EQ((std::vector<const potr_internal_peer_context *>{&peers[0], &peers[1]}), query_peers);
     EXPECT_EQ(200, now_ms); // [確認_異常系] - 期限の時点で行っていた送出が終わると、すぐに戻ること。
+
     // [確認_正常系] - 2 個目の相手を待つ時間を、その相手へ問い合わせた時刻から数えること。
     EXPECT_EQ(timeOf(100).tv_nsec, peers[1].delivery.close_query_at.value.tv_nsec);
     EXPECT_EQ(POTR_ERR_TIMEOUT, result); // [確認_異常系] - 戻り値が POTR_ERR_TIMEOUT であること。
@@ -795,6 +811,7 @@ TEST_F(apiCloseUdpFixture, server_confirmed_during_last_send_succeeds)
     send_ms = 100;                                   // [状態] - 1 回の送出に 100 ミリ秒かかるものとする。
     deadline_ms = 50;                                // [状態] - 期限を 50 ミリ秒後とする。
     ctx.peers_mutex = reinterpret_cast<cplat_local_lock *>(&send_ms);
+
     // [状態] - cplat_local_lock_unlock() から、期限の後に peers_mutex を解放した時点で、全員が最後まで受け取った状態にして戻るように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(ctx.peers_mutex))
         .WillByDefault(
@@ -937,6 +954,7 @@ TEST_P(apiCloseUdpSharedTest, excluded_receiver_is_not_waited)
         // Assert
         EXPECT_FALSE(query_times.empty()); // [確認_正常系 回数=PARAM*2] - 問い合わせを送ること。
         EXPECT_EQ(300, now_ms);            // [確認_正常系 回数=PARAM*2] - 通常の受信者の返信時に戻ること。
+
         // [確認_正常系 回数=PARAM*2] - 未確認が残れば POTR_ERR_DISCONNECTED、残らなければ POTR_OK であること。
         EXPECT_EQ(remaining != 0U ? POTR_ERR_DISCONNECTED : POTR_OK, mixed_result);
     }

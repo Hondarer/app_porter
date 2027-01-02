@@ -46,7 +46,9 @@ std::vector<uint8_t> read_file(const std::string &path)
     {
         content.insert(content.end(), buffer, buffer + read_count);
     }
+
     (void)cplat_fclose(fp, nullptr); // 読み取り専用で開いたため、戻り値は明示的に破棄する。
+
     return content;
 }
 
@@ -69,9 +71,11 @@ class porterSendRecvLongTempDirTest : public Test
     {
         std::string ws = findWorkspaceRoot();
         ASSERT_FALSE(ws.empty()); // [状態確認] - ws.empty() の戻り値が false であること。
+
         // [状態] - サービスが送受信に使うポートを allocateTestPorts() で 1 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
         ASSERT_TRUE(allocateTestPorts(1U, ports));
+
         // [状態] - 127.0.0.1 の払い出したポートを送受信に利用する unicast サービスを定義する。
         config_path = config.addUnicastService(10, ports[0]).build();
         ASSERT_FALSE(config_path.empty()); // [状態確認] - config_path.empty() の戻り値が false であること。
@@ -114,11 +118,13 @@ class porterSendRecvLongTempDirTest : public Test
             killProcess(sender);
             waitForExit(sender, 20000);
         }
+
         if (receiver != nullptr)
         {
             killProcess(receiver);
             waitForExit(receiver, 20000);
         }
+
         if (!source_path.empty())
         {
             (void)cplat_remove(source_path.c_str(), nullptr); // 後始末のため、戻り値は明示的に破棄する。
@@ -157,16 +163,20 @@ class porterSendRecvLongTempDirTest : public Test
         // [状態] - 一時ディレクトリの環境変数 (Linux は TMPDIR、Windows は TMP) を指定して、RECEIVER を起動する。
         receiver = startProcessAsync(porter_test_path, {"receiver", "-l", "ERROR", config_path, "10"},
                                      make_options_with_temp_dir(receiver_temp_dir));
+
         // [状態確認] - RECEIVER を起動する startProcessAsync() の戻り値が nullptr 以外であること。
         ASSERT_NE(nullptr, receiver);
+
         // [状態] - RECEIVER が "受信待機中" を出力するまで待機する。
         // [状態確認] - waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(receiver, "受信待機中", 10000));
 
         // [状態] - 一時ディレクトリの環境変数を変えずに、SENDER を起動する。
         sender = startProcessAsync(porter_test_path, {"sender", "-l", "ERROR", config_path, "10"}, make_options());
+
         // [状態確認] - SENDER を起動する startProcessAsync() の戻り値が nullptr 以外であること。
         ASSERT_NE(nullptr, sender);
+
         // [状態] - SENDER がプロンプトを出力するまで待機する。
         // [状態確認] - waitForChildOutput() の戻り値が成功であること。
         ASSERT_TRUE(waitForChildOutput(sender, "porter-test[sender:", 10000));
@@ -182,6 +192,7 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_saves_binary_under_long_temp_dir)
     // Arrange
     PorterLongTempDir work; // [状態] - 一時ディレクトリの配下に、パスが 300 文字を超えるディレクトリを作成する。
     ASSERT_FALSE(work.dir().empty()); // [状態確認] - work.dir().empty() の戻り値が false であること。
+
     // [サブ手順参照 名前=porterSendRecvLongTempDirTest.StartProcesses]
     // [状態確認] - start_processes() の中で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(start_processes(work.dir()));
@@ -191,6 +202,7 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_saves_binary_under_long_temp_dir)
     // Act
     // [手順] - SENDER にバイナリ ファイルの送信コマンドを入力する。
     bool actual_command = writeLineStdin(sender, "file " + source_path);
+
     // [手順] - RECEIVER が保存の結果を標準出力へ出すまで待機する。
     bool actual_saved = tryWaitForOutput(receiver, kSavedText, 10000);
     writeLineStdin(sender, "exit");               // [手順] - SENDER に "exit" を入力する。
@@ -205,10 +217,12 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_saves_binary_under_long_temp_dir)
     EXPECT_TRUE(actual_command); // [確認_正常系] - 送信コマンドの writeLineStdin() の戻り値が true であること。
     EXPECT_TRUE(actual_saved);   // [確認_正常系] - 保存の表示を待つ tryWaitForOutput() の戻り値が true であること。
     EXPECT_EQ(0, actual_exit);   // [確認_正常系] - SENDER の終了コードが 0 であること。
+
     // [確認_正常系] - 表示された保存先が、長い一時ディレクトリの直下の "ptr" で始まるファイルであること。
     EXPECT_THAT(saved_path, StartsWith(work.dir() + PLATFORM_PATH_SEP + "ptr"));
     EXPECT_EQ(content, saved_content); // [確認_正常系] - 保存されたファイルの内容が、送信した 16 バイトと一致すること。
     EXPECT_EQ(0, removed); // [確認_正常系] - 表示されたパスを渡した cplat_remove() の戻り値が 0 であること。
+
     // [確認_正常系] - 標準エラー出力に保存の失敗の表示がないこと。
     EXPECT_THAT(getStderr(receiver), Not(HasSubstr(kSaveFailedText)));
 }
@@ -221,8 +235,10 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_reports_cause_when_temp_dir_is_mi
     // Arrange
     PorterLongTempDir work; // [状態] - 一時ディレクトリの配下に、パスが 300 文字を超えるディレクトリを作成する。
     ASSERT_FALSE(work.dir().empty()); // [状態確認] - work.dir().empty() の戻り値が false であること。
+
     // [状態] - RECEIVER の一時ディレクトリに、長いディレクトリの配下の存在しないディレクトリを指定する。
     const std::string missing_dir = work.dir() + PLATFORM_PATH_SEP + "missing";
+
     // [サブ手順参照 名前=porterSendRecvLongTempDirTest.StartProcesses]
     // [状態確認] - start_processes() の中で致命的な失敗が起きないこと。
     ASSERT_NO_FATAL_FAILURE(start_processes(missing_dir));
@@ -232,10 +248,13 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_reports_cause_when_temp_dir_is_mi
     // Act
     // [手順] - SENDER にバイナリ ファイルの送信コマンドを入力する。
     bool actual_command = writeLineStdin(sender, "file " + source_path);
+
     // [手順] - SENDER が "ファイル送信完了" を出力するまで待機する。
     bool actual_sent = tryWaitForOutput(sender, "ファイル送信完了", 10000);
+
     // [手順] - SENDER に、続けてテキストの送信コマンドを入力する。
     bool actual_text_command = writeLineStdin(sender, "send after-save-failure");
+
     // [手順] - RECEIVER が後続のテキストを標準出力へ出すまで待機する。
     bool actual_received = tryWaitForOutput(receiver, "after-save-failure", 10000);
     writeLineStdin(sender, "exit"); // [手順] - SENDER に "exit" を入力する。
@@ -246,12 +265,14 @@ TEST_F(porterSendRecvLongTempDirTest, receiver_reports_cause_when_temp_dir_is_mi
 
     // Assert
     EXPECT_TRUE(actual_command); // [確認_正常系] - 送信コマンドの writeLineStdin() の戻り値が true であること。
-    EXPECT_TRUE(
-        actual_sent); // [確認_正常系] - "ファイル送信完了" を待つ tryWaitForOutput() の戻り値が true であること。
+
+    // [確認_正常系] - "ファイル送信完了" を待つ tryWaitForOutput() の戻り値が true であること。
+    EXPECT_TRUE(actual_sent);
     EXPECT_TRUE(actual_text_command); // [確認_正常系] - テキストの writeLineStdin() の戻り値が true であること。
     EXPECT_TRUE(actual_received);     // [確認_異常系] - 保存に失敗した後も、RECEIVER が後続のテキストを受信すること。
     EXPECT_NE("", cause);             // [確認_異常系] - 保存の失敗の表示に、原因の文字列が続くこと。
     EXPECT_NE("no error", cause);     // [確認_異常系] - 原因の文字列が、エラーなしを表す "no error" でないこと。
+
     // [確認_異常系] - 標準出力に保存の成功の表示がないこと。
     EXPECT_THAT(getStdout(receiver), Not(HasSubstr(kSavedText)));
 }

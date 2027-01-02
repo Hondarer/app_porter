@@ -62,11 +62,14 @@ namespace
 constexpr size_t kStations = 3U;
 constexpr int64_t kServiceId = 7601;
 constexpr size_t kMessageSize = 1000U;
+
 /* 抑制が始まる件数 (約 700) に、送信の途中の件数の上限を加えても十分に余る件数。 */
 constexpr uint32_t kMessages = 2000U;
+
 /* 受信より先行して送る件数の上限。送信キュー (1,024 件) を満杯にしないため、POTR_ERR_FULL は抑制だけで起きる。 */
 constexpr uint32_t kMaxOutstanding = 128U;
 constexpr int64_t kSteadyMs = 300;
+
 /* 抑制が始まった後に、止めた時計を 1 回の待機で進める時間の上限。2 回の合計でも、停滞 (1 秒) にならない。 */
 constexpr int64_t kHeldAdvanceMs = 400;
 const char *const kGroupAddresses[kStations] = {"127.0.31.1", "127.0.32.1", "127.0.33.1"};
@@ -123,10 +126,12 @@ template <size_t Index> void on_event(int64_t, potr_peer_id peer_id, potr_event 
     if (event == POTR_EVENT_DATA)
     {
         uint32_t number = UINT32_MAX;
+
         if (size == kMessageSize)
         {
             std::memcpy(&number, data, sizeof(number));
         }
+
         station.received.push_back(number);
     }
     else if (event == POTR_EVENT_CONNECTED)
@@ -138,6 +143,7 @@ template <size_t Index> void on_event(int64_t, potr_peer_id peer_id, potr_event 
     {
         station.disconnected++;
     }
+
     s_changed.notify_all();
 }
 
@@ -186,6 +192,7 @@ std::vector<uint32_t> numbers_until(uint32_t count)
     {
         numbers[i] = i;
     }
+
     return numbers;
 }
 
@@ -220,6 +227,7 @@ uint64_t read_le(const std::vector<uint8_t> &data, size_t offset, size_t size)
     {
         value |= static_cast<uint64_t>(data[offset + i]) << (8U * i);
     }
+
     return value;
 }
 } // namespace
@@ -235,22 +243,26 @@ class porterTraceSuppressFixture : public Test
 
         {
             std::lock_guard<std::mutex> lock(s_mutex);
+
             for (Station &station : s_stations)
             {
                 station = Station{};
             }
+
             s_sockets.clear();
             s_files.clear();
             s_writer_threads.clear();
             s_flow_threads.clear();
             s_sent_trace_requests = 0;
         }
+
         // [状態] - 局ごとのトレース設定ファイルと、記録ファイルの出力先を、テストごとの作業ディレクトリに用意する。
         std::replace(test_name.begin(), test_name.end(), '/', '_');
         root = std::filesystem::absolute("tmp_ts_" + test_name);
         std::filesystem::remove_all(root);
         std::filesystem::create_directories(root);
         clock.install(mock_cplat); // [状態] - porter が読む単調時計を、テストから止められるようにする。
+
         // [状態] - cplat_net_local_ipv4_addresses() から、unicast_raw_group の局のアドレスを返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
             .WillByDefault(
@@ -263,6 +275,7 @@ class porterTraceSuppressFixture : public Test
                     }
                     return CPLAT_OK;
                 });
+
         // [状態] - cplat_socket_open() から、開いた局を記録して実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
             .WillByDefault(
@@ -276,8 +289,10 @@ class porterTraceSuppressFixture : public Test
                     }
                     return ret;
                 });
+
         // [状態] - cplat_socket_recvfrom() から、届いたフロー制御パケットを数え、指定した番号以上のメッセージを運ぶ DATA を捨てて返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _)).WillByDefault(receive_datagram);
+
         // [状態] - cplat_socket_watch_sendto() から、フロー制御パケットを送ったスレッドを記録して実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_sendto(_, _, _, _, _, _))
             .WillByDefault(
@@ -287,6 +302,7 @@ class porterTraceSuppressFixture : public Test
                     note_flow_control_thread(buf, size);
                     return delegate_real_cplat_socket_watch_sendto(watch, buf, size, endpoint, sent, detail);
                 });
+
         // [状態] - cplat_socket_watch_send() から、フロー制御パケットを送ったスレッドを記録して実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_watch_send(_, _, _, _, _))
             .WillByDefault(
@@ -295,6 +311,7 @@ class porterTraceSuppressFixture : public Test
                     note_flow_control_thread(buf, size);
                     return delegate_real_cplat_socket_watch_send(watch, buf, size, sent, detail);
                 });
+
         // [状態] - cplat_file_open() から、記録ファイルを開いた局を記録して実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_file_open(_, _, _, _))
             .WillByDefault(
@@ -320,6 +337,7 @@ class porterTraceSuppressFixture : public Test
                     }
                     return delegate_real_cplat_file_open(file, path, flags, detail);
                 });
+
         // [状態] - cplat_file_write() から、局の指定に従って待った後に、実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_file_write(_, _, _, _))
             .WillByDefault(
@@ -348,6 +366,7 @@ class porterTraceSuppressFixture : public Test
                     }
                     return delegate_real_cplat_file_write(file, data, size, detail);
                 });
+
         // [状態] - cplat_file_close() から、実関数で閉じた後に、異常の指定がある場合は失敗を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_file_close(_, _))
             .WillByDefault(
@@ -378,6 +397,7 @@ class porterTraceSuppressFixture : public Test
         {
             set_gate(i, WRITE_GATE_OPEN);
         }
+
         for (potr_context *&handle : handles)
         {
             if (handle != nullptr)
@@ -386,6 +406,7 @@ class porterTraceSuppressFixture : public Test
                 handle = nullptr;
             }
         }
+
         std::filesystem::remove_all(root);
     }
     // [サブ手順終了]
@@ -436,6 +457,7 @@ class porterTraceSuppressFixture : public Test
             {
                 return ret;
             }
+
             Station &station = s_stations[owner->second];
             const uint32_t flags =
                 (static_cast<uint32_t>(bytes[POTR_PACKET_FLAGS_OFFSET]) << 8U) | bytes[POTR_PACKET_FLAGS_OFFSET + 1U];
@@ -451,18 +473,22 @@ class porterTraceSuppressFixture : public Test
                 {
                     station.trace_requests++;
                 }
+
                 s_changed.notify_all();
             }
+
             // 1 個の DATA は、1,000 バイトのメッセージを 1 件だけ運ぶ。番号は、エレメントのヘッダー (6 バイト) の後にある。
             if ((flags & POTR_FLAG_DATA) != 0U && payload_size >= POTR_PAYLOAD_ELEM_HDR_SIZE + sizeof(uint32_t))
             {
                 uint32_t number;
                 std::memcpy(&number, payload + POTR_PAYLOAD_ELEM_HDR_SIZE, sizeof(number));
+
                 if (number >= station.drop_from)
                 {
                     continue;
                 }
             }
+
             return ret;
         }
     }
@@ -473,6 +499,7 @@ class porterTraceSuppressFixture : public Test
         // [状態] - 局が使うポートを allocateTestPorts() で 3 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
         ASSERT_TRUE(allocateTestPorts(3U, ports));
+
         // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
         ASSERT_TRUE(porter_test_start_error_trace());
@@ -495,27 +522,34 @@ class porterTraceSuppressFixture : public Test
         const std::string trace_text = trace_path.string();
 
         std::filesystem::create_directories(output);
+
         if (index == 0U)
         {
             role = POTR_ROLE_SENDER;
+
             if (is_oneway(param.type))
             {
                 callback = nullptr;
             }
         }
+
         if (traced != 0)
         {
             trace_file = trace_text.c_str();
+
             // [状態] - 記録に使うメモリの上限を 1 MiB とし、全文を記録するトレース設定ファイルを用意する。
             std::ofstream stream(trace_path, std::ios::binary | std::ios::trunc);
+
             if (failure == RECORDING_FAILURE_CONFIG_BROKEN)
             {
                 stream << "{ broken ";
                 injected++;
             }
+
             stream << R"({ ")" << kServiceId << R"(": { "verbosity": "full", "buffer_limit": 1048576, "output_dir": ")"
                    << output.generic_string() << R"(" } })";
         }
+
         porter_test_init_global_time_settings(global);
         porter_test_init_service_time_settings(service);
         global.window_size = 256U;
@@ -527,29 +561,35 @@ class porterTraceSuppressFixture : public Test
         global.tcp_health_interval = porter_test_time_setting_ms(100U);
         global.tcp_health_timeout = porter_test_time_setting_ms(10000U);
         global.close_timeout = porter_test_time_setting_ms(10000U);
+
         if (param.use_send_limit == 0)
         {
             global.flow_control_receive_buffer_percent = POTR_FLOW_CONTROL_DISABLED;
         }
+
         service.service_id = kServiceId;
         service.max_peers = 16U;
         service.type = param.type;
         cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
         cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
         service.dst_port = ports[0];
+
         if (param.type == POTR_TYPE_MULTICAST || param.type == POTR_TYPE_MULTICAST_RAW)
         {
             cplat_strcpy(service.multicast_group, sizeof(service.multicast_group), "239.255.76.1");
         }
+
         if (param.type == POTR_TYPE_BROADCAST || param.type == POTR_TYPE_BROADCAST_RAW)
         {
             cplat_strcpy(service.broadcast_addr, sizeof(service.broadcast_addr), "127.255.255.255");
             service.dst_addr[0][0] = '\0';
         }
+
         if (param.type == POTR_TYPE_UNICAST_BIDIR_N1)
         {
             // 局 0 をサーバー、ほかの局をクライアントとする。クライアントは unicast_bidir の送信者として開く。
             role = POTR_ROLE_RECEIVER;
+
             if (index != 0U)
             {
                 role = POTR_ROLE_SENDER;
@@ -557,10 +597,12 @@ class porterTraceSuppressFixture : public Test
                 service.src_port = ports[index];
             }
         }
+
         if (param.type == POTR_TYPE_UNICAST || param.type == POTR_TYPE_UNICAST_BIDIR)
         {
             service.src_port = ports[1];
         }
+
         if (param.type == POTR_TYPE_UNICAST_RAW_GROUP)
         {
             for (size_t i = 0U; i < kStations; i++)
@@ -568,6 +610,7 @@ class porterTraceSuppressFixture : public Test
                 members[i].member_id = static_cast<uint32_t>(i + 1U);
                 members[i].addr[0] = kGroupAddresses[i];
             }
+
             service.src_addr[0][0] = '\0';
             service.dst_addr[0][0] = '\0';
             service.dst_port = 0U;
@@ -577,18 +620,22 @@ class porterTraceSuppressFixture : public Test
             role = POTR_ROLE_MEMBER;
             member_id = static_cast<uint32_t>(index + 1U);
         }
+
         if (param.type == POTR_TYPE_TCP || param.type == POTR_TYPE_TCP_BIDIR)
         {
             service.src_addr[0][0] = '\0';
+
             if (index == 0U)
             {
                 service.reconnect_interval = porter_test_time_setting_ms(100U);
             }
         }
+
         {
             std::lock_guard<std::mutex> lock(s_mutex);
             s_opening = index;
         }
+
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, role, member_id, nullptr, 0U, nullptr, 0U, callback,
                                              &handles[index], trace_file));
@@ -603,14 +650,17 @@ class porterTraceSuppressFixture : public Test
         size_t first = 1U;
 
         type = param.type;
+
         if (param.type == POTR_TYPE_UNICAST_BIDIR_N1)
         {
             first = 0U; // サーバーを先に開く。
         }
+
         // [状態] - 2 つの局を開く。
         // [サブ手順参照 名前=porterTraceSuppressFixture.openStation 回数=2]
         openStation(first, param, traced[first]);
         openStation(1U - first, param, traced[1U - first]);
+
         // [状態確認] - 受信側と、双方向の通信種別では送信側も、接続の通知を受けること。
         ASSERT_TRUE(wait_for(
             [&] { return s_stations[1].connected > 0 && (is_oneway(param.type) || s_stations[0].connected > 0); }));
@@ -633,6 +683,7 @@ class porterTraceSuppressFixture : public Test
         potr_peer_id peer_id = POTR_PEER_NA;
 
         std::memcpy(message, &number, sizeof(number));
+
         if (type == POTR_TYPE_UNICAST_BIDIR_N1)
         {
             peer_id = snapshot(0U).last_peer;
@@ -641,6 +692,7 @@ class porterTraceSuppressFixture : public Test
         {
             peer_id = POTR_PEER_ALL;
         }
+
         return potr_service_send(handles[0], peer_id, message, sizeof(message), flags, nullptr);
     }
 
@@ -694,6 +746,7 @@ class porterTraceSuppressFixture : public Test
             stop_sending = 1;
             s_changed.notify_all();
         }
+
         if (sender.joinable())
         {
             sender.join();
@@ -709,6 +762,7 @@ class porterTraceSuppressFixture : public Test
         {
             count = snapshot(1U).received.size();
         }
+
         return static_cast<uint32_t>(count);
     }
 
@@ -723,6 +777,7 @@ class porterTraceSuppressFixture : public Test
             suppressed = potr_internal_trace_recorder_holds_send(context->trace_recorder) != 0;
             potr_internal_handle_release(context);
         }
+
         return suppressed;
     }
 
@@ -741,12 +796,15 @@ class porterTraceSuppressFixture : public Test
             {
                 return false;
             }
+
             if (advanced < limit_ms)
             {
                 clock.advance(kStepMs);
             }
+
             std::this_thread::sleep_for(std::chrono::milliseconds(kStepMs));
         }
+
         return true;
     }
 
@@ -758,6 +816,7 @@ class porterTraceSuppressFixture : public Test
         clock.stop();                    // [手順] - porter が読む単調時計を止める。
         set_gate(0U, WRITE_GATE_CLOSED); // [手順] - 送信側の記録の書き出しを止める。
         start_sending(kMessages);        // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
+
         // [手順] - 時計を進めながら、送信側が記録による抑制中になるまで待つ。
         // [状態確認] - advance_until() の戻り値が true であること。
         ASSERT_TRUE(advance_until([this] { return is_sender_suppressed(); }, INT64_MAX));
@@ -778,17 +837,20 @@ class porterTraceSuppressFixture : public Test
             while (offset < data.size())
             {
                 const size_t header = offset + POTR_TRACE_FORMAT_BLOCK_HEAD_SIZE;
+
                 if (data.size() - offset < POTR_TRACE_FORMAT_SUMMARY_BLOCK_SIZE)
                 {
                     ADD_FAILURE() << "incomplete block at " << offset;
                     return contents;
                 }
+
                 const size_t block_size = static_cast<size_t>(read_le(data, offset + 4U, 4U));
                 if (block_size < POTR_TRACE_FORMAT_SUMMARY_BLOCK_SIZE || block_size > data.size() - offset)
                 {
                     ADD_FAILURE() << "invalid block at " << offset;
                     return contents;
                 }
+
                 if (data[header + 1U] == POTR_TRACE_FORMAT_KIND_SUMMARY)
                 {
                     contents.dropped += read_le(data, header + 48U, 8U);
@@ -797,14 +859,17 @@ class porterTraceSuppressFixture : public Test
                 else
                 {
                     contents.packets++;
+
                     if ((read_le(data, header + 8U, 2U) & POTR_TRACE_RECORD_FLAG_RETRANSMIT) != 0U)
                     {
                         contents.retransmitted++;
                     }
                 }
+
                 offset += block_size;
             }
         }
+
         return contents;
     }
 
@@ -847,8 +912,10 @@ TEST_P(porterTraceSuppressReceiverTest, delayed_trace_of_receiver_stops_and_resu
     // Arrange
     // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
     const SuppressCase &param = GetParam();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 0, 1); // [状態] - 受信側だけが通信を記録する。
 
@@ -857,6 +924,7 @@ TEST_P(porterTraceSuppressReceiverTest, delayed_trace_of_receiver_stops_and_resu
     // Act
     set_gate(1U, WRITE_GATE_TRICKLE); // [手順] - 受信側の記録の書き出しを遅らせる。
     start_sending(kMessages);         // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
+
     // [手順] - 受信側が記録を理由とする抑制の要求を送り、UDP では要求が送信側に届くまで待つ。全件が届いた場合は待つのをやめる。
     const bool requested = wait_for(
         [&param]
@@ -865,14 +933,16 @@ TEST_P(porterTraceSuppressReceiverTest, delayed_trace_of_receiver_stops_and_resu
                     (param.type == POTR_TYPE_TCP_BIDIR || s_stations[0].trace_requests > 0)) ||
                    s_stations[1].received.size() >= kMessages;
         });
-    const uint32_t steady =
-        wait_until_steady(kMessages); // [手順] - 受信の件数が 300 ミリ秒の間変わらなくなるまで待つ。
+
+    // [手順] - 受信の件数が 300 ミリ秒の間変わらなくなるまで待つ。
+    const uint32_t steady = wait_until_steady(kMessages);
     const Station while_stopped = snapshot(0U);
     set_gate(1U, WRITE_GATE_OPEN); // [手順] - 受信側の記録の書き出しを、遅らせない状態に戻す。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
     finish_sending(!all_received);
     const Station receiver = snapshot(1U);
     const Station sender_station = snapshot(0U);
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation]
     closeStation(1U);
     const TraceContents trace = read_trace(1U); // [手順] - 受信側を閉じ、記録ファイルを読む。
@@ -880,22 +950,26 @@ TEST_P(porterTraceSuppressReceiverTest, delayed_trace_of_receiver_stops_and_resu
     // Assert
     EXPECT_TRUE(requested);       // [確認_正常系] - 抑制の要求を待つ wait_for() の戻り値が true であること。
     EXPECT_LT(steady, kMessages); // [確認_正常系] - 書き出しが遅れている間に、送信側の送出が止まること。
+
     if (param.type != POTR_TYPE_TCP_BIDIR)
     {
         // [確認_正常系] - UDP では、止まった時点で、記録を理由とする抑制の要求が送信側に届いていること。(確認 1 回)
         EXPECT_GT(while_stopped.trace_requests, 0);
     }
+
     if (param.type == POTR_TYPE_MULTICAST && param.use_send_limit == 0)
     {
         // [確認_正常系] - 送出上限を使わない multicast の受信者が、抑制の要求と解除以外のフロー制御パケットを送らないこと。(確認 1 回)
         EXPECT_EQ(0, sender_station.other_flow);
     }
+
     EXPECT_TRUE(all_received); // [確認_正常系] - 書き出しが進んだ後に、2,000 件がすべて届くこと。
     EXPECT_EQ(numbers_until(kMessages), receiver.received); // [確認_正常系] - 送った順に、重複なく届くこと。
     EXPECT_EQ(POTR_OK, send_error.load());                  // [確認_正常系] - 送信が失敗しないこと。
     EXPECT_EQ(0, receiver.disconnected);                    // [確認_正常系] - 受信側に切断の通知がないこと。
     EXPECT_EQ(0, sender_station.disconnected);              // [確認_正常系] - 送信側に切断の通知がないこと。
     EXPECT_EQ(0U, trace.dropped);                           // [確認_正常系] - 受信側の記録に欠落がないこと。
+
     // [確認_正常系] - 停滞とは扱わず、閉じるまで記録を続けていること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSED, trace.last_reason);
     std::vector<std::thread::id> both;
@@ -903,6 +977,7 @@ TEST_P(porterTraceSuppressReceiverTest, delayed_trace_of_receiver_stops_and_resu
                           s_flow_threads.end(), std::back_inserter(both));
     EXPECT_FALSE(s_writer_threads.empty()); // [確認_正常系] - 記録ファイルへ書き込んだスレッドがあること。
     EXPECT_FALSE(s_flow_threads.empty());   // [確認_正常系] - フロー制御パケットを送ったスレッドがあること。
+
     // [確認_正常系] - 記録ファイルへ書き込むスレッドが、フロー制御パケットを送っていないこと。
     EXPECT_TRUE(both.empty());
 }
@@ -917,8 +992,10 @@ TEST_P(porterTraceSuppressReceiverTest, stalled_trace_of_receiver_stops_only_rec
     // Arrange
     // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
     const SuppressCase &param = GetParam();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 0, 1); // [状態] - 受信側だけが通信を記録する。
 
@@ -927,6 +1004,7 @@ TEST_P(porterTraceSuppressReceiverTest, stalled_trace_of_receiver_stops_only_rec
     // Act
     set_gate(1U, WRITE_GATE_CLOSED); // [手順] - 受信側の記録の書き出しを止める。
     start_sending(kMessages);        // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
+
     // [手順] - 書き出しを止めたまま、すべてのメッセージが届くまで待つ。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
     finish_sending(!all_received);
@@ -934,6 +1012,7 @@ TEST_P(porterTraceSuppressReceiverTest, stalled_trace_of_receiver_stops_only_rec
     const Station sender_station = snapshot(0U);
     set_gate(1U, WRITE_GATE_OPEN); // [手順] - 書き出しを再開させ、受付済みの記録を書き終えてファイルを閉じるまで待つ。
     const bool flushed = wait_for([] { return s_stations[1].closed_files > 0; });
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation]
     closeStation(1U);
     const TraceContents trace = read_trace(1U); // [手順] - 受信側を閉じ、記録ファイルを読む。
@@ -946,6 +1025,7 @@ TEST_P(porterTraceSuppressReceiverTest, stalled_trace_of_receiver_stops_only_rec
     EXPECT_TRUE(flushed);         // [確認_正常系] - サービスを閉じる前に、記録ファイルが閉じられること。
     EXPECT_GT(trace.packets, 0U); // [確認_正常系] - 受付済みの記録が、再開の後に書き出されること。
     EXPECT_GT(trace.dropped, 0U); // [確認_正常系] - 受付を止めた後のパケットが、欠落として数えられること。
+
     // [確認_正常系] - 末尾の集計の理由が、停滞による停止であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, trace.last_reason);
 }
@@ -973,8 +1053,10 @@ TEST_P(porterTraceSuppressSenderTest, delayed_trace_of_sender_stops_own_data)
     // Arrange
     // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
     const SuppressCase &param = GetParam();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 1, 0); // [状態] - 送信側だけが通信を記録する。
 
@@ -983,31 +1065,37 @@ TEST_P(porterTraceSuppressSenderTest, delayed_trace_of_sender_stops_own_data)
     // Act
     set_gate(0U, WRITE_GATE_TRICKLE); // [手順] - 送信側の記録の書き出しを遅らせる。
     start_sending(kMessages);         // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
-    const uint32_t steady =
-        wait_until_steady(kMessages); // [手順] - 受信の件数が 300 ミリ秒の間変わらなくなるまで待つ。
+
+    // [手順] - 受信の件数が 300 ミリ秒の間変わらなくなるまで待つ。
+    const uint32_t steady = wait_until_steady(kMessages);
     const uint32_t full_before = full_count.load();
+
     /*
      * 抑制が始まる前に先行の上限まで受け付けていると、送信 API を呼ばずに待っている。
      * 上限を 1 回分だけ広げ、必ず API を呼ばせる。送信キューの容量より小さいため、キューの満杯による POTR_ERR_FULL とは混同しない。
      */
     max_outstanding = 2U * kMaxOutstanding;
+
     // [手順] - 止まっている間に、送信 API が POTR_ERR_FULL を返すまで待つ。
     for (int i = 0; i < 10000 && full_count.load() == full_before; i++)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+
     const uint32_t full_after = full_count.load();
     set_gate(0U, WRITE_GATE_OPEN); // [手順] - 送信側の記録の書き出しを、遅らせない状態に戻す。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
     finish_sending(!all_received);
     const Station receiver = snapshot(1U);
     const Station sender_station = snapshot(0U);
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation]
     closeStation(0U);
     const TraceContents trace = read_trace(0U); // [手順] - 送信側を閉じ、記録ファイルを読む。
 
     // Assert
     EXPECT_LT(steady, kMessages); // [確認_正常系] - 書き出しが遅れている間に、送出が止まること。
+
     // [確認_正常系] - 止まっている間、送信キューに空きがあっても、待ち合わせを指定しない送信が POTR_ERR_FULL を返すこと。
     EXPECT_GT(full_after, full_before);
     EXPECT_TRUE(all_received); // [確認_正常系] - 書き出しが進んだ後に、2,000 件がすべて届くこと。
@@ -1016,6 +1104,7 @@ TEST_P(porterTraceSuppressSenderTest, delayed_trace_of_sender_stops_own_data)
     EXPECT_EQ(0, receiver.disconnected);                    // [確認_正常系] - 受信側に切断の通知がないこと。
     EXPECT_EQ(0, sender_station.disconnected);              // [確認_正常系] - 送信側に切断の通知がないこと。
     EXPECT_EQ(0U, trace.dropped);                           // [確認_正常系] - 送信側の記録に欠落がないこと。
+
     // [確認_正常系] - 停滞とは扱わず、閉じるまで記録を続けていること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSED, trace.last_reason);
 }
@@ -1042,10 +1131,13 @@ TEST_F(porterTraceSuppressTest, retransmission_continues_while_sender_is_suppres
     // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
     const uint32_t drop_from = 680U; // 抑制が始まるまでに送り終える番号のうち、まだ届いていないものを作る。
     const SuppressCase param = {"unicast", POTR_TYPE_UNICAST, 0};
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 1, 0); // [状態] - 送信側だけが通信を記録する。
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_stations[1].drop_from = drop_from;
@@ -1056,15 +1148,18 @@ TEST_F(porterTraceSuppressTest, retransmission_continues_while_sender_is_suppres
     // Act
     // [サブ手順参照 名前=porterTraceSuppressFixture.holdSender]
     holdSender(); // [手順] - 送信側を記録による抑制中にする。
+
     // [手順] - 番号 680 の手前までのメッセージが届くまで待つ。
     const bool stopped = advance_until([=] { return snapshot(1U).received.size() >= drop_from; }, kHeldAdvanceMs);
     const size_t received_before = snapshot(1U).received.size();
     const uint32_t accepted_before = accepted.load();
     const int probe_before = send_once(accepted_before); // [手順] - 待ち合わせを指定せずに、1 件送る。
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_stations[1].drop_from = UINT32_MAX;
     } // [手順] - 受信側が DATA を捨てるのをやめる。
+
     // [手順] - 抑制を続けたまま、時計を進めながら、再送が届くまで待つ。
     const bool recovered = advance_until([=] { return snapshot(1U).received.size() > drop_from; }, kHeldAdvanceMs);
     const int probe_after = send_once(accepted_before); // [手順] - 再送が届いた時点で、もう 1 件送る。
@@ -1074,6 +1169,7 @@ TEST_F(porterTraceSuppressTest, retransmission_continues_while_sender_is_suppres
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
     finish_sending(!all_received);
     const Station receiver = snapshot(1U);
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation]
     closeStation(0U);
     const TraceContents trace = read_trace(0U); // [手順] - 送信側を閉じ、記録ファイルを読む。
@@ -1098,8 +1194,10 @@ TEST_F(porterTraceSuppressTest, stalled_reason_is_kept_when_closed_right_after_w
     // Arrange
     // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
     const SuppressCase param = {"unicast", POTR_TYPE_UNICAST, 0};
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 0, 1); // [状態] - 受信側だけが通信を記録する。
 
@@ -1108,10 +1206,12 @@ TEST_F(porterTraceSuppressTest, stalled_reason_is_kept_when_closed_right_after_w
     // Act
     set_gate(1U, WRITE_GATE_CLOSED); // [手順] - 受信側の記録の書き出しを止める。
     start_sending(kMessages);        // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
+
     // [手順] - 書き出しを止めたまま、すべてのメッセージが届くまで待つ。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
     finish_sending(!all_received);
     set_gate(1U, WRITE_GATE_OPEN); // [手順] - 書き出しを再開させ、書き終えるのを待たずに、受信側を閉じる。
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation]
     closeStation(1U);
     const TraceContents trace = read_trace(1U); // [手順] - 記録ファイルを読む。
@@ -1119,6 +1219,7 @@ TEST_F(porterTraceSuppressTest, stalled_reason_is_kept_when_closed_right_after_w
     // Assert
     EXPECT_TRUE(all_received);    // [確認_正常系] - 書き出しが止まったままでも、2,000 件がすべて届くこと。
     EXPECT_GT(trace.dropped, 0U); // [確認_正常系] - 受付を止めた後のパケットが、欠落として数えられること。
+
     // [確認_正常系] - 末尾の集計の理由が、停滞による停止であること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_STALLED, trace.last_reason);
 }
@@ -1131,8 +1232,10 @@ TEST_F(porterTraceSuppressTest, close_sends_accepted_messages_while_suppressed)
     // Arrange
     // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
     const SuppressCase param = {"unicast", POTR_TYPE_UNICAST, 1};
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 1, 0); // [状態] - 送信側だけが通信を記録する。
 
@@ -1144,6 +1247,7 @@ TEST_F(porterTraceSuppressTest, close_sends_accepted_messages_while_suppressed)
     finish_sending(true); // [手順] - 送信をやめる。
     const uint32_t accepted_total = accepted.load();
     int close_ret = POTR_ERR_UNKNOWN;
+
     // [手順] - 抑制を続けたまま、別のスレッドで送信側を閉じ、受け付けたメッセージがすべて届くまで待つ。
     std::thread closer([&] { close_ret = potr_service_close(handles[0]); });
     const bool all_received =
@@ -1156,8 +1260,10 @@ TEST_F(porterTraceSuppressTest, close_sends_accepted_messages_while_suppressed)
 
     // Assert
     EXPECT_LT(accepted_total, kMessages); // [確認_正常系] - 書き出しが止まっている間に、送信の受け付けが止まること。
+
     // [確認_正常系] - 書き出しが止まったままで、受け付けたメッセージがすべて届くこと。(閉じる処理が、抑制の解除を待たないことの確認)
     EXPECT_TRUE(all_received);
+
     // [確認_正常系] - 送った順に、重複なく届くこと。
     EXPECT_EQ(numbers_until(accepted_total), receiver.received);
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - potr_service_close() の戻り値が POTR_OK であること。
@@ -1176,8 +1282,10 @@ TEST_P(porterTraceSuppressRawTest, raw_mode_is_never_suppressed)
     // [サブ手順参照 名前=porterTraceSuppressFixture.SetUp]
     const SuppressCase &param = GetParam();
     int failed = 0;
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 1, 1);           // [状態] - 送信側と受信側の両方が通信を記録する。
     ASSERT_TRUE(is_raw(param.type)); // [状態確認] - RAW モードの通信種別であること。
@@ -1188,14 +1296,17 @@ TEST_P(porterTraceSuppressRawTest, raw_mode_is_never_suppressed)
     // [手順] - 両方の記録の書き出しを止める。
     set_gate(0U, WRITE_GATE_CLOSED);
     set_gate(1U, WRITE_GATE_CLOSED);
+
     for (uint32_t i = 0U; i < kMessages; i++)
     {
         failed += static_cast<int>(send_once(i, POTR_SEND_BLOCKING) != POTR_OK);
     } // [手順] - 完了を待つ指定で、2,000 件のメッセージを送る。(ループ 2,000 回)
+
     const Station sender_station = snapshot(0U);
     const Station receiver = snapshot(1U);
     set_gate(0U, WRITE_GATE_OPEN);
     set_gate(1U, WRITE_GATE_OPEN); // [手順] - 書き出しを再開させる。
+
     // [手順] - 両方の局を閉じ、送信側の記録ファイルを読む。
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation 回数=2]
     closeStation(0U);
@@ -1204,11 +1315,14 @@ TEST_P(porterTraceSuppressRawTest, raw_mode_is_never_suppressed)
 
     // Assert
     EXPECT_EQ(0, failed); // [確認_正常系] - 書き出しが止まったままで、すべての送信が成功すること。
+
     // [確認_正常系] - 送信側に、抑制の要求が届かないこと。
     EXPECT_EQ(0, sender_station.trace_requests + sender_station.other_flow);
+
     // [確認_正常系] - 受信側に、フロー制御パケットが届かないこと。
     EXPECT_EQ(0, receiver.trace_requests + receiver.other_flow);
     EXPECT_GT(trace.dropped, 0U); // [確認_正常系] - 空きに収まらない記録が、欠落として数えられること。
+
     // [確認_正常系] - 停滞とは扱わず、閉じるまで記録を続けていること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_CLOSED, trace.last_reason);
 }
@@ -1250,6 +1364,7 @@ TEST_P(porterTraceFailureTest, trace_failure_is_not_visible_to_application)
     const SuppressCase param = {"unicast_bidir", POTR_TYPE_UNICAST_BIDIR, 1};
     int failed = 0;
     failure = GetParam().failure; // [状態] - 記録の異常の種類を設定する。
+
     // [サブ手順参照 名前=porterTraceSuppressFixture.preparePorts]
     preparePorts();
 
@@ -1259,24 +1374,29 @@ TEST_P(porterTraceFailureTest, trace_failure_is_not_visible_to_application)
     // [手順] - 両方の局が通信を記録する構成で、2 つの局を開く。
     // [サブ手順参照 名前=porterTraceSuppressFixture.openPair]
     openPair(param, 1, 1);
+
     if (failure == RECORDING_FAILURE_CONFIG_BROKEN_LATER)
     {
         // [手順] - 実行中に、両方のトレース設定ファイルを壊す。
         write_text(0U, "{");
         write_text(1U, "{");
     }
+
     // [手順] - 完了を待つ指定で、50 件のメッセージを送る。設定を壊した場合は、猶予の 5 秒をまたぐよう 150 ミリ秒ずつ空ける。(ループ 50 回)
     for (uint32_t i = 0U; i < messages; i++)
     {
         failed += static_cast<int>(send_once(i, POTR_SEND_BLOCKING) != POTR_OK);
+
         if (failure == RECORDING_FAILURE_CONFIG_BROKEN_LATER)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(150));
         }
     }
+
     const bool all_received = wait_for([=] { return s_stations[1].received.size() >= messages; });
     const Station sender_station = snapshot(0U);
     const Station receiver = snapshot(1U);
+
     // [手順] - 両方の局を閉じる。
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation 回数=2]
     closeStation(0U);

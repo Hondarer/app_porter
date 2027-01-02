@@ -113,6 +113,7 @@ class PotrServiceCloseTraceTest : public Test
         }
 
         ADD_FAILURE() << name << " is not in the call order";
+
         return order.size();
     }
 
@@ -136,11 +137,13 @@ TEST_F(PotrServiceCloseTraceTest, Udp_ClosesRecorderAfterFinAndThreadStop)
     ctx.role = POTR_ROLE_SENDER;
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(9);
+
     // [状態] - 送信、受信、ヘルス チェックの各スレッドが起動済みの状態にする。
     ctx.send_thread = reinterpret_cast<cplat_thread *>(&thread_token);
     ctx.recv_thread[0] = reinterpret_cast<cplat_thread *>(&thread_token);
     ctx.health_thread[0] = reinterpret_cast<cplat_thread *>(&thread_token);
     ctx.trace_recorder = recorder; // [状態] - 通信記録の recorder を持つ状態にする。
+
     // [状態] - api_confirm_udp_delivery() の呼び出しを、順序の確認に残すように既定動作を設定する。
     ON_CALL(mock_porter, api_confirm_udp_delivery(_))
         .WillByDefault([this](potr_context *) { order.push_back("confirmed"); });
@@ -152,20 +155,28 @@ TEST_F(PotrServiceCloseTraceTest, Udp_ClosesRecorderAfterFinAndThreadStop)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+
     // [確認_正常系] - recorder の終了が、開いたときの recorder に対して呼ばれること。
     EXPECT_EQ(recorder, closed_recorder);
+
     // [確認_正常系] - 閉じる操作の開始の通知が、FIN の記録より前であること。
     EXPECT_LT(index_of("trace_begin_close"), index_of("record_fin"));
+
     // [確認_正常系] - FIN の記録が、recorder の終了より前であること。
     EXPECT_LT(index_of("record_fin"), index_of("trace_close"));
+
     // [確認_正常系] - ヘルス チェックのスレッドの停止が、最後まで届いたことを確かめる処理の後であること。
     EXPECT_LT(index_of("confirmed"), index_of("health_stop"));
+
     // [確認_正常系] - ヘルス チェックのスレッドの停止が、FIN の記録より前であること。
     EXPECT_LT(index_of("health_stop"), index_of("record_fin"));
+
     // [確認_正常系] - 受信スレッドの停止が、recorder の終了より前であること。
     EXPECT_LT(index_of("recv_stop"), index_of("trace_close"));
+
     // [確認_正常系] - 送信スレッドの停止が、recorder の終了より前であること。
     EXPECT_LT(index_of("send_stop"), index_of("trace_close"));
+
     // [確認_正常系] - recorder の終了が、共通資源の解放より前であること。
     EXPECT_LT(index_of("trace_close"), index_of("dispose"));
     EXPECT_EQ(nullptr, ctx.trace_recorder); // [確認_正常系] - コンテキストが recorder を保持しないこと。
@@ -189,12 +200,16 @@ TEST_F(PotrServiceCloseTraceTest, Tcp_ClosesRecorderAfterConnectThreadStop)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+
     // [確認_正常系] - recorder の終了が、開いたときの recorder に対して呼ばれること。
     EXPECT_EQ(recorder, closed_recorder);
+
     // [確認_正常系] - 閉じる操作の開始の通知が、接続スレッド (送信、受信、ヘルス チェックを含む) の停止より前であること。
     EXPECT_LT(index_of("trace_begin_close"), index_of("connect_stop"));
+
     // [確認_正常系] - 接続スレッドの停止が、recorder の終了より前であること。
     EXPECT_LT(index_of("connect_stop"), index_of("trace_close"));
+
     // [確認_正常系] - recorder の終了が、共通資源の解放より前であること。
     EXPECT_LT(index_of("trace_close"), index_of("dispose"));
 }
@@ -210,6 +225,7 @@ TEST_F(PotrServiceCloseTraceTest, WithoutRecorder_RecordsNothing)
     ctx.n_path = 1;
     ctx.sock[0] = static_cast<cplat_socket>(9);
     ctx.send_thread = reinterpret_cast<cplat_thread *>(&thread_token); // [状態] - 送信スレッドが起動済みの状態にする。
+
     // [状態] - recorder を持たない (専用ファイルのパスを指定せずに開いた) 状態のままにする。
 
     // Pre-Assert

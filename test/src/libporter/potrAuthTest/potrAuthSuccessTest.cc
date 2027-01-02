@@ -36,6 +36,7 @@ void PrintTo(const auth_success_parameter &parameter, std::ostream *stream)
 std::vector<auth_success_parameter> success_parameters()
 {
     std::vector<auth_success_parameter> parameters;
+
     for (auto transport : {POTR_INTERNAL_AUTH_TRANSPORT_DATAGRAM, POTR_INTERNAL_AUTH_TRANSPORT_STREAM})
     {
         for (int mode : {0, 1, 2})
@@ -43,6 +44,7 @@ std::vector<auth_success_parameter> success_parameters()
             parameters.push_back({transport, mode});
         }
     }
+
     return parameters;
 }
 class potrAuthSuccessTest : public TestWithParam<auth_success_parameter>
@@ -72,29 +74,39 @@ TEST_P(potrAuthSuccessTest, mutual_authentication_and_export)
 
     // Assert
     ASSERT_EQ(POTR_OK, pair.report.result); // [確認_正常系 回数=PARAM] - pair.report.result が POTR_OK であること。
+
     // [確認_正常系 回数=PARAM] - クライアントの状態が ESTABLISHED であること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.client_state);
+
     // [確認_正常系 回数=PARAM] - サーバーの状態が ESTABLISHED であること。
     ASSERT_EQ(POTR_INTERNAL_AUTH_STATE_ESTABLISHED, pair.report.server_state);
     EXPECT_LE(pair.report.largest_output, 512U); // [確認_正常系 回数=PARAM] - 最大出力長が 512 以下であること。
+
     // [確認_正常系 回数=PARAM] - クライアントの export_keys() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_session_export_keys(pair.client, context, sizeof(context), client_send.data(),
                                                               client_receive.data()));
+
     // [確認_正常系 回数=PARAM] - サーバーの export_keys() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_session_export_keys(pair.server, context, sizeof(context), server_send.data(),
                                                               server_receive.data()));
+
     // [確認_正常系 回数=PARAM] - クライアントからサーバー方向の鍵が両端で一致すること。
     EXPECT_EQ(client_send, server_send);
+
     // [確認_正常系 回数=PARAM] - サーバーからクライアント方向の鍵が両端で一致すること。
     EXPECT_EQ(client_receive, server_receive);
     EXPECT_NE(client_send, client_receive); // [確認_正常系 回数=PARAM] - 2 方向の鍵が異なること。
+
     // [確認_正常系 回数=PARAM] - 異なる文脈の export_keys() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_auth_session_export_keys(pair.client, other_context, sizeof(other_context),
                                                               other_send.data(), other_receive.data()));
+
     // [確認_正常系 回数=PARAM] - 文脈を変えるとクライアントからサーバー方向の鍵が変わること。
     EXPECT_NE(client_send, other_send);
+
     // [確認_正常系 回数=PARAM] - 文脈を変えるとサーバーからクライアント方向の鍵が変わること。
     EXPECT_NE(client_receive, other_receive);
+
     // [確認_正常系 回数=PARAM] - 確立したクライアントの失敗理由が空文字列であること。
     EXPECT_STREQ("", potr_internal_auth_session_failure_reason(pair.client));
 }

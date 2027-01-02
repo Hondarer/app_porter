@@ -64,17 +64,21 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     ctx.n_path = 1;
     ctx.recv_buf = wire.data();
     potr_internal_tx_session_init(&ctx.tx_session);
+
     // [状態] - サービスの生存中に常にある、送信ウィンドウと相手の状態の排他を作る。
     porter_test_owned_lock window_lock(&ctx.send_window_mutex);
     porter_test_owned_lock callback_lock(&ctx.callback_mutex);
+
     // [状態確認] - potr_internal_window_send_init() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_window_send_init(&ctx.send_window, 0U, 4U, 1400U, 1));
     potr_packet data = {};
     data.flags = cplat_hton16(POTR_FLAG_DATA);
     data.payload = payload.data();
     data.payload_size = cplat_hton16(static_cast<uint16_t>(payload.size()));
+
     // [状態確認] - potr_internal_window_send_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_window_send_push(&ctx.send_window, &data));
+
     // [状態] - 平文が param.payload_size バイトの DATA を、通番 0 で送信ウィンドウに保持した局を用意する。
     thread_recv_slot slot = {};
     slot.ctx = &ctx;
@@ -86,6 +90,7 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     slot.reject_record = &ctx.reject_record;
     slot.tx_session = &ctx.tx_session;
     ctx.tx_session.next_counter_lo = 1U; // [状態] - 番号 0 で DATA を送り終えたことにする。
+
     // [状態] - 自局の上限に param.requester_limit を載せた、通番 0 の NACK を用意する。
     uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE] = {};
     nack_bitmap_set(nack_payload + POTR_NACK_OFF_BITMAP, 0U);
@@ -116,8 +121,10 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     // [確認_正常系] - 送出したパケットが、param.expected_resend が 1 の場合はなく、0 の場合は REJECT の 1 個であること。
     EXPECT_EQ((param.expected_resend != 0) ? std::vector<uint32_t>{} : std::vector<uint32_t>{POTR_FLAG_REJECT},
               sent_flags);
+
     // [確認_正常系] - 通番 0 の再送を待つ印が、param.expected_resend と一致すること。
     EXPECT_EQ(param.expected_resend, potr_internal_window_send_is_resend_marked(&ctx.send_window, 0U));
+
     // [確認_正常系] - REJECT を返した場合だけ、未達を記録すること。
     EXPECT_EQ((param.expected_resend != 0) ? 0 : 1,
               cplat_atomic_load_i32(&ctx.has_undelivered, CPLAT_MEMORY_ORDER_ACQUIRE));

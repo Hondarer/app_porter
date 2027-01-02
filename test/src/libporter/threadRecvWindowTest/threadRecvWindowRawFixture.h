@@ -112,6 +112,7 @@ class threadRecvWindowRawTest : public Test
     void SetUp() override
     {
         current_instance = this;
+
         // [状態] - 現在時刻を、ナノ秒部が待つ時間の倍数でない時刻にする。(待つ時間を分散させた場合に、期限が変わるようにするため)
         now = cplat_monotonic_time{1000, 7000000};
         ctx.role = POTR_ROLE_RECEIVER;
@@ -128,6 +129,7 @@ class threadRecvWindowRawTest : public Test
 
         // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+
         // [状態] - 既知のセッションと再送攻撃の検出の窓を持つ、2 経路の unicast_raw の受信者を用意する。
         useServiceSlot();
 
@@ -146,6 +148,7 @@ class threadRecvWindowRawTest : public Test
                     return static_cast<int>(*recv_slot->pending_fin != 0 &&
                                             recv_slot->recv_window->next_seq == *recv_slot->fin_target_seq);
                 }); // [状態] - thread_recv_fin_pending_reached() が、製品と同じ条件で判定するように既定動作を設定する。
+
         // [状態] - thread_recv_slot_deliver_payload_elem() が、接続済みの DATA を配送として記録するように既定動作を設定する。
         ON_CALL(mock_porter, thread_recv_slot_deliver_payload_elem(_, _))
             .WillByDefault(
@@ -211,6 +214,7 @@ class threadRecvWindowRawTest : public Test
         peer.recv_allocated = 1;
         peer.peer_session_known = 1;
         peer.replay_window.known = 1;
+
         // [状態] - 既知のセッションと再送攻撃の検出の窓を持つ、unicast_raw_group のピア (ピア ID 7) を用意する。
         // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_window_init(&peer.recv_window, kFirstSeq, kWindowSize, 64U));

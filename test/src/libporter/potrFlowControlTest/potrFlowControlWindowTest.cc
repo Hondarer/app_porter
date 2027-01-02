@@ -86,6 +86,7 @@ class potrFlowControlWindowTest : public Test
         ctx.dest_addr[0].port = cplat_hton16(6000);
         ctx.peer_address[0] = ctx.dest_addr[0].address;
         ctx.peer_port[0] = ctx.dest_addr[0].port; // [状態] - 相手の送信元から、返送先が分かっている状態にする。
+
         // [状態] - unicast の受信者で、容量 0、受信バッファーの幅を使わず、自局の window_size を 256 とする。
         ctx.session_id = 0x77U;
         ctx.session_ts.tv_sec = 200;
@@ -108,6 +109,7 @@ class potrFlowControlWindowTest : public Test
                     *out = now_at;
                     return CPLAT_OK;
                 }); // [状態] - 現在時刻を now_at で制御する。
+
         // [状態] - 送出は成功する。
         ON_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));
         ON_CALL(mock_porter, potr_internal_packet_build_flow_control(_, _, _, _, _, _, _, _))
@@ -185,10 +187,12 @@ class potrFlowControlWindowTest : public Test
     std::vector<uint32_t> limits() const
     {
         std::vector<uint32_t> result;
+
         for (const NoticeRecord &notice : notices)
         {
             result.push_back(notice.send_limit);
         }
+
         return result;
     }
 };
@@ -206,6 +210,7 @@ TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
     std::vector<uint32_t> actual[CPLAT_COUNTOF(cases)];
     std::vector<uint32_t> before_half[CPLAT_COUNTOF(cases)];
     std::vector<uint32_t> at_half[CPLAT_COUNTOF(cases)];
+
     // Pre-Assert
     // Act
     // [手順] - 組み合わせごとに、相手の window_size を反映し、次に受信する通番 1000 を渡す。
@@ -213,34 +218,42 @@ TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
     {
         notices.clear();
         ctx.global.window_size = cases[i].own_window_size;
+
         // [状態確認] - 受信側の資源を生成できること。
         ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
         tell_window_size(cases[i].peer_window_size);
         received(1000U, 0);
         actual[i] = limits();
+
         if (cases[i].expected_allowance == 63U)
         {
             for (uint32_t next = 1001U; next < 1032U; next++)
             {
                 received(next);
             }
+
             before_half[i] = limits();
             received(1032U);
             at_half[i] = limits();
         }
+
         // [手順] - 許可数が 63 の組では、問い合わせなしで 32 個まで受信する。
         potr_internal_flow_control_stop(&ctx);
     }
+
     // Assert
     for (size_t i = 0U; i < case_count; i++)
     {
         SCOPED_TRACE(i);
+
         // [確認_正常系 回数=9] - 知らせた送出上限が、1000 + (両端の window_size の小さいほう − 1) の 1 回だけであること。
         EXPECT_EQ(std::vector<uint32_t>{1000U + cases[i].expected_allowance}, actual[i]);
+
         if (cases[i].expected_allowance == 63U)
         {
             // [確認_正常系 回数=3] - 31 個目までは初回の上限 1063 だけを知らせること。
             EXPECT_EQ(std::vector<uint32_t>{1063U}, before_half[i]);
+
             // [確認_正常系 回数=3] - 32 個目で上限 1095 を追加で知らせること。
             EXPECT_EQ((std::vector<uint32_t>{1063U, 1095U}), at_half[i]);
         }
@@ -256,6 +269,7 @@ TEST_F(potrFlowControlWindowTest, unknown_peer_window_size_allows_one_packet)
     // Arrange
     // [状態確認] - 受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+
     // Pre-Assert
     // Act
     received(10U);
@@ -269,10 +283,12 @@ TEST_F(potrFlowControlWindowTest, unknown_peer_window_size_allows_one_packet)
     std::vector<uint32_t> known = limits();
     tell_window_size(64U);
     received(12U, 0); // [手順] - 同じ window_size をもう一度反映し、番号の進まないパケットを受信する。
+
     // Assert
     // [確認_正常系] - 分かるまでは、受信のたびに 1 個先までだけを知らせること。
     EXPECT_EQ((std::vector<uint32_t>{11U, 12U, 13U}), unknown);
     EXPECT_TRUE(on_told.empty()); // [確認_正常系] - 反映した時点では送出しないこと。
+
     // [確認_正常系] - 番号が進まなくても、次の契機で 12 + 63 = 75 を知らせること。
     EXPECT_EQ(std::vector<uint32_t>{75U}, known);
     EXPECT_EQ(std::vector<uint32_t>{75U}, limits()); // [確認_正常系] - 2 回目の反映では、知らせ直さないこと。
@@ -286,20 +302,26 @@ TEST_F(potrFlowControlWindowTest, allowance_and_update_survive_sequence_wraparou
     // Arrange
     const uint32_t base = UINT32_MAX - 9U; // 10 個先で 0 に戻る通番
     ctx.global.window_size = 65U;
+
     // [状態確認] - 受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     tell_window_size(256U); // [状態] - 許可する数を 64 にする。
+
     // Pre-Assert
     // Act
     received(base, 0);
+
     for (uint32_t i = 1U; i <= 31U; i++)
     {
         received(base + i);
     }
+
     size_t count_before_half = notices.size();
     received(base + 32U); // [手順] - 0 をまたいで、範囲の半分の 32 個まで受信する。
+
     // Assert
     EXPECT_EQ(1U, count_before_half); // [確認_正常系] - 範囲の半分より前には、最初の通知だけを送出すること。
+
     // [確認_正常系] - 送出上限が 54 と 86 (どちらも 64 個先) であること。
     EXPECT_EQ((std::vector<uint32_t>{54U, 86U}), limits());
 }
@@ -324,6 +346,7 @@ TEST_F(potrFlowControlWindowTest, allowance_is_minimum_of_three_limits)
                                    (size_t)POTR_FLOW_RECEIVE_BUFFER_OVERHEAD);
                 return CPLAT_OK;
             }); // [状態] - 容量 10000、max_payload 100、受信バッファーの幅 20 とする。
+
     // Pre-Assert
     // Act
     // [状態確認] - 受信側の資源を生成できること。
@@ -333,6 +356,7 @@ TEST_F(potrFlowControlWindowTest, allowance_is_minimum_of_three_limits)
     by_buffer = limits(); // [手順] - 占有量 0、window_size 256 で送出上限を知らせる。
     potr_internal_flow_control_stop(&ctx);
     notices.clear();
+
     // [状態確認] - 受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     tell_window_size(8U);
@@ -340,16 +364,20 @@ TEST_F(potrFlowControlWindowTest, allowance_is_minimum_of_three_limits)
     by_window = limits(); // [手順] - 相手の window_size 8 で送出上限を知らせる。
     potr_internal_flow_control_stop(&ctx);
     notices.clear();
+
     // [状態確認] - 受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     tell_window_size(256U);
+
     // [状態確認] - 占有量 7650 が容量に収まること。
     ASSERT_EQ(POTR_OK, admit(7650U));
     received(10U, 0);
     by_occupancy = limits(); // [手順] - 占有量 7650 で送出上限を知らせる。
+
     // Assert
     EXPECT_EQ(std::vector<uint32_t>{30U}, by_buffer); // [確認_正常系] - 受信バッファーの幅の 20 になること。
     EXPECT_EQ(std::vector<uint32_t>{17U}, by_window); // [確認_正常系] - window_size による 7 になること。
+
     // [確認_正常系] - 占有量による (8000 − 7650) ÷ 100 + 1 = 4 になること。
     EXPECT_EQ(std::vector<uint32_t>{14U}, by_occupancy);
 }
@@ -364,6 +392,7 @@ TEST_F(potrFlowControlWindowTest, notice_carries_received_numbers_and_skipped_ma
     // [状態確認] - 受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     tell_window_size(256U);
+
     // Pre-Assert
     // Act
     receive_start(10U, 10U, 0);
@@ -372,6 +401,7 @@ TEST_F(potrFlowControlWindowTest, notice_carries_received_numbers_and_skipped_ma
     size_t count_unchanged = notices.size();
     receive_start(50U, 50U, 1);
     received(50U, 0); // [手順] - 途中を飛ばして、番号 50 から受け取り直す。
+
     // Assert
     // [確認_正常系] - 受け取り始めの番号が変わらない間は、更新の時機まで送出しないこと。
     EXPECT_EQ(1U, count_unchanged);
@@ -381,8 +411,10 @@ TEST_F(potrFlowControlWindowTest, notice_carries_received_numbers_and_skipped_ma
     EXPECT_EQ(0U, notices[0].reasons);         // [確認_正常系] - 最初の通知に、途中を飛ばした印がないこと。
     EXPECT_EQ(50U, notices[1].received_next);  // [確認_正常系] - 2 回目の通知に、次に受け取る番号 50 が載ること。
     EXPECT_EQ(50U, notices[1].received_first); // [確認_正常系] - 2 回目の通知に、受け取り始めの番号 50 が載ること。
+
     // [確認_正常系] - 2 回目の通知に、途中を飛ばした印が載ること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_SKIPPED, notices[1].reasons);
+
     // [確認_正常系] - 途中を飛ばした通知の状態が「解除」のままであること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_STATE_RESUME, notices[1].state);
 }
@@ -395,10 +427,12 @@ TEST_F(potrFlowControlWindowTest, notice_marks_pending_data_until_callback_retur
 {
     // Arrange
     ctx.flow_control_config.capacity = 10000U; // [状態] - 容量を 10000 とする。
+
     // [状態確認] - 受信側の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     tell_window_size(256U);
     received(10U, 0);
+
     // [状態確認] - 100 バイトのデータが容量に収まること。
     ASSERT_EQ(POTR_OK, admit(100U));
     received(11U);
@@ -419,11 +453,13 @@ TEST_F(potrFlowControlWindowTest, notice_marks_pending_data_until_callback_retur
     // Act
     potr_internal_flow_control_on_packet(&ctx, NULL, &query); // [手順] - データがある間に、問い合わせを受ける。
     potr_internal_flow_control_release(&ctx, POTR_PEER_NA, 100U);
+
     // [手順] - コールバックから復帰した後に、問い合わせを受ける。
     potr_internal_flow_control_on_packet(&ctx, NULL, &query);
 
     // Assert
     ASSERT_EQ(2U, notices.size()); // [確認_正常系] - 応答を 2 回送出すること。
+
     // [確認_正常系] - データがある間の応答に、処理待ちの印だけが載ること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_PENDING, notices[0].reasons);
     EXPECT_EQ(0U, notices[1].reasons); // [確認_正常系] - 復帰した後の応答に、印がないこと。
@@ -442,22 +478,27 @@ TEST_F(potrFlowControlWindowTest, skipped_mark_alone_is_notified_and_kept)
     receive_start(10U, 10U, 0);
     received(10U, 0);
     notices.clear(); // [状態] - 番号 10 から受け取り始め、最初の通知を終えた状態にする。
+
     // Pre-Assert
     // Act
     receive_start(10U, 11U, 1);
     received(11U); // [手順] - 番号 10 のメッセージを渡せず、印だけが付いた状態で、番号を進める。
+
     // [手順] - 範囲の半分の 128 個を続けて受信する。
     for (uint32_t next = 12U; next <= 11U + 128U; next++)
     {
         receive_start(10U, next, 1);
         received(next);
     }
+
     // Assert
     ASSERT_EQ(2U, notices.size()); // [確認_正常系] - 印が付いた時点と、範囲の半分を受信した時点の 2 回送出すること。
     EXPECT_EQ(11U, notices[0].received_next);  // [確認_正常系] - 印が付いた通知の、次に受け取る番号が 11 であること。
     EXPECT_EQ(10U, notices[0].received_first); // [確認_正常系] - 受け取り始めの番号が変わらないこと。
+
     // [確認_正常系] - 印が付いた通知に、途中を飛ばした印が載ること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_SKIPPED, notices[0].reasons);
+
     // [確認_正常系] - 続く通知にも、途中を飛ばした印が載ること。
     EXPECT_EQ((uint8_t)POTR_FLOW_CONTROL_REASON_SKIPPED, notices[1].reasons);
 }
@@ -474,6 +515,7 @@ TEST_F(potrFlowControlWindowTest, query_capacity_fits_payload_limit)
     size_t encrypted[4] = {};
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.role = POTR_ROLE_SENDER;
+
     // Pre-Assert
     // Act
     for (size_t i = 0U; i < 4U; i++)
@@ -484,8 +526,10 @@ TEST_F(potrFlowControlWindowTest, query_capacity_fits_payload_limit)
         ctx.service.encrypt_enabled = 1;
         encrypted[i] = potr_internal_flow_control_query_capacity(&ctx);
     }
+
     // [手順] - 暗号化しない場合とする場合の上限を求める。
     ctx.service.encrypt_enabled = 0;
+
     // Assert
     EXPECT_EQ(3U, plain[0]);      // [確認_正常系] - max_payload 64 では (64 − 2) ÷ 20 = 3 であること。
     EXPECT_EQ(2U, encrypted[0]);  // [確認_正常系] - 暗号化する場合は (64 − 16 − 2) ÷ 20 = 2 であること。
@@ -509,15 +553,19 @@ TEST_F(potrFlowControlWindowTest, receiver_query_is_split_by_capacity)
     ctx.role = POTR_ROLE_SENDER;
     ctx.global.max_payload = 1400U;
     ctx.send_window.next_seq = 77U;
+
     for (size_t i = 0U; i < receivers.size(); i++)
     {
         receivers[i].session_id = 100U + (uint32_t)i;
     }
+
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 問い合わせを 2 パケットで送出すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(2);
+
     // Act
     potr_internal_flow_control_send_receiver_query(&ctx, receivers.data(), receivers.size()); // [手順] - 問い合わせる。
+
     // Assert
     ASSERT_EQ(2U, queries.size());              // [確認_正常系] - 問い合わせを 2 回組み立てること。
     EXPECT_EQ(64U, queries[0].count);           // [確認_正常系] - 1 個目に 64 個を載せること。
@@ -540,6 +588,7 @@ TEST_F(potrFlowControlWindowTest, one_to_one_query_carries_next_seq_and_window_s
     std::vector<QueryRecord> actual_bidir;
     ctx.send_window.next_seq = 500U;
     ctx.global.window_size = 64U;
+
     // Pre-Assert
     // Act
     ctx.role = POTR_ROLE_SENDER;
@@ -552,6 +601,7 @@ TEST_F(potrFlowControlWindowTest, one_to_one_query_carries_next_seq_and_window_s
     potr_internal_flow_control_send_query(&ctx, nullptr);
     ctx.service.type = POTR_TYPE_MULTICAST;
     potr_internal_flow_control_send_query(&ctx, nullptr); // [手順] - tcp と multicast の送信者で呼び出す。
+
     // Assert
     ASSERT_EQ(1U, actual_unicast.size());          // [確認_正常系] - unicast で 1 回送出すること。
     EXPECT_EQ(500U, actual_unicast[0].next_seq);   // [確認_正常系] - 次に送る番号の 500 が載ること。

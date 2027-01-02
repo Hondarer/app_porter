@@ -238,6 +238,7 @@ TEST_P(apiCloseUdpDeadlineTest, stalled_sends_to_many_peers_end_at_deadline)
     // Assert
     // [確認_異常系 回数=PARAM] - 期限を超える時間が、1 回の送出の待ち (100 ミリ秒) までであること。
     EXPECT_LE(now_ms, kCloseTimeoutMs + kSendWaitMs);
+
     // [確認_異常系 回数=PARAM] - 1 つ目の問い合わせの 2 本の経路と、2 つ目の問い合わせの 1 本目の経路だけに送出を試みること。
     EXPECT_EQ(3, send_count);
     EXPECT_EQ(POTR_ERR_TIMEOUT, result); // [確認_異常系 回数=PARAM] - 戻り値が POTR_ERR_TIMEOUT であること。

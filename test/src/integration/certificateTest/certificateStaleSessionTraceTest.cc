@@ -114,6 +114,7 @@ class packet_sender
         cplat_ipv4_endpoint local = {};
 
         local.address = cplat_hton32(kLoopbackAddress);
+
         return cplat_ipv4_parse(kMulticastGroup, &destination_.address) == CPLAT_OK &&
                cplat_socket_open(CPLAT_SOCKET_UDP, &socket_, nullptr) == CPLAT_OK &&
                cplat_socket_bind(socket_, &local, nullptr) == CPLAT_OK &&
@@ -139,6 +140,7 @@ class packet_sender
         header.session_tv_sec = session.tv_sec;
         header.session_tv_nsec = session.tv_nsec;
         header.session_id = session.id;
+
         if (is_encrypted_ != 0)
         {
             key.kind = POTR_INTERNAL_SEAL_KEY_PSK;
@@ -149,6 +151,7 @@ class packet_sender
             key.session_tv_nsec = session.tv_nsec;
             key.session_id = session.id;
         }
+
         potr_internal_tx_session_init(&transmission);
         transmission.next_counter_lo = seq_num;
 
@@ -236,9 +239,11 @@ TEST_P(certificateStaleSessionTraceTest, older_session_data_is_recorded_with_rea
     global.max_message_size = 8192U;
     global.send_queue_depth = 16U;
     std::vector<uint16_t> ports;
+
     // [状態] - 受信側が使うポートを allocateTestPorts() で 1 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(1U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
@@ -250,6 +255,7 @@ TEST_P(certificateStaleSessionTraceTest, older_session_data_is_recorded_with_rea
     service.ttl = 1U;
     cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
     cplat_strcpy(service.multicast_group, sizeof(service.multicast_group), kMulticastGroup);
+
     if (param.is_encrypted != 0)
     {
         // [状態] - param.is_encrypted が 1 の場合は、事前共有鍵で暗号化する設定にする。
@@ -257,13 +263,16 @@ TEST_P(certificateStaleSessionTraceTest, older_session_data_is_recorded_with_rea
         service.encrypt_enabled = 1;
         std::memset(service.encrypt_key, kKeyByte, sizeof(service.encrypt_key));
     }
+
     // [状態] - 本文を含む全文の記録を有効にした専用ファイルを用意する。
     porter_test_write_trace_config(config_path, kServiceId, output_dir);
     service_handle receiver;
+
     // [状態確認] - 受信側の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          record_data, &receiver.value, config_path.c_str()));
     packet_sender sender(ports[0], param.is_encrypted);
+
     // [状態] - セッションを試験が決めて DATA を送るソケットを用意する。
     // [状態確認] - sender.open() の戻り値が true であること。
     ASSERT_TRUE(sender.open());
@@ -273,11 +282,14 @@ TEST_P(certificateStaleSessionTraceTest, older_session_data_is_recorded_with_rea
     // Act
     const bool sent_b1 = sender.send(kSessionB, 10U, "B1"); // [手順] - 送信者 B から通番 10 の DATA "B1" を送る。
     const bool arrived_b1 = wait_for_data("B1");            // [手順] - "B1" の通知を待つ。
+
     // [手順] - 送信者 A の、B より古いセッションから、通番 11 の DATA "A2" を送る。
     const bool sent_a2 = sender.send(param.session_a, 11U, "A2");
+
     // 受信側は届いた順に処理するため、後から送った "B3" の通知は、"A2" の処理が済んだことを表す。
     const bool sent_b3 = sender.send(kSessionB, 11U, "B3"); // [手順] - 送信者 B から通番 11 の DATA "B3" を送る。
     const bool arrived_b3 = wait_for_data("B3");            // [手順] - "B3" の通知を待つ。
+
     // [手順] - 受信側の potr_service_close() を呼び出し、記録ファイルを書き終える。
     const int close_result = potr_service_close(receiver.value);
     receiver.value = nullptr;
@@ -289,25 +301,34 @@ TEST_P(certificateStaleSessionTraceTest, older_session_data_is_recorded_with_rea
     EXPECT_TRUE(sent_b3);             // [確認_正常系 回数=PARAM] - sent_b3 が true であること。
     EXPECT_TRUE(arrived_b3);          // [確認_正常系 回数=PARAM] - arrived_b3 が true であること。
     EXPECT_EQ(POTR_OK, close_result); // [確認_正常系 回数=PARAM] - potr_service_close() の戻り値が POTR_OK であること。
+
     // [確認_異常系 回数=PARAM] - s_received が "B1"、"B3" の順の 2 件であること。("B1" の通知が 1 回、"A2" の通知が 0 回であることの確認)
     EXPECT_EQ((std::vector<std::string>{"B1", "B3"}), s_received);
     const std::vector<porter_test_trace_packet> entries = porter_test_read_trace_packets(output_dir);
     const std::vector<porter_test_trace_packet> from_b = select_received(entries, kSessionB);
     const std::vector<porter_test_trace_packet> from_a = select_received(entries, param.session_a);
+
     // [状態確認] - B の開始時刻と ID を持つ DATA の受信の記録が 2 件 ("B1" と "B3") であること。
     ASSERT_EQ(2U, from_b.size());
+
     // [状態確認] - A の開始時刻と ID を持つ DATA の受信の記録が 1 件 ("A2") であること。
     ASSERT_EQ(1U, from_a.size());
+
     // [確認_正常系 回数=PARAM] - from_b[0].seq_num が 10 であること。("B1" の記録であることの確認)
     EXPECT_EQ(10U, from_b[0].seq_num);
+
     // [確認_正常系 回数=PARAM] - from_b[0].result が POTR_TRACE_RESULT_OK であること。
     EXPECT_EQ(static_cast<int>(POTR_TRACE_RESULT_OK), from_b[0].result);
+
     // [確認_正常系 回数=PARAM] - from_b[0].saved が、ヘッダーを除いた通信時の長さと一致すること。(受理した入力では本文を残す設定であることの確認)
     EXPECT_EQ(from_b[0].wire_size - POTR_PACKET_HEADER_SIZE, from_b[0].saved);
+
     // [確認_正常系 回数=PARAM] - from_b[1].seq_num が 11 であること。("B3" の記録であり、"B1" の記録が 1 件だけであることの確認)
     EXPECT_EQ(11U, from_b[1].seq_num);
+
     // [確認_異常系 回数=PARAM] - from_a[0].result が param.expected_result であること。(記録が 1 件だけのため、OK の記録が 0 件であることの確認)
     EXPECT_EQ(param.expected_result, from_a[0].result);
+
     // [確認_異常系 回数=PARAM] - from_a[0].saved が 0 であること。(破棄した入力の本文を残さないことの確認)
     EXPECT_EQ(0U, from_a[0].saved);
 }

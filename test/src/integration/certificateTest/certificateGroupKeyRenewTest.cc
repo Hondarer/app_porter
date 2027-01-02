@@ -1494,6 +1494,7 @@ TEST_F(certificateGroupKeyRenewTest, close_during_distribution_does_not_wait_for
     global_.udp_health_timeout = porter_test_time_setting_ms(20000U);
     ASSERT_EQ(POTR_OK, open_sender());               // [状態確認] - open_sender() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_receiver(0U, "client")); // [状態確認] - open_receiver() の戻り値が POTR_OK であること。
+
     // [状態確認] - 受信役が接続を通知してから送信を始められること。
     ASSERT_TRUE(wait_for([] { return snapshot(0U).connected != 0U; }));
     size_t accepted = 0U;
@@ -1523,6 +1524,7 @@ TEST_F(certificateGroupKeyRenewTest, close_during_distribution_does_not_wait_for
     // Assert
     EXPECT_EQ(POTR_OK, close_ret); // [確認_正常系] - close_ret が POTR_OK であること。
     EXPECT_GT(10000, elapsed_ms);  // [確認_正常系] - 閉じる処理が 10 秒以内に終わること。
+
     // [確認_正常系] - 接続後に送信に成功した "ready" が、再試行を含めて全件届くこと。
     EXPECT_EQ(std::vector<std::string>(accepted, "ready"), snapshot(0U).data);
 }

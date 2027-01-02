@@ -20,6 +20,7 @@ MOCK_WEAK_IMPL(int, potr_internal_in_own_callback, const potr_context *ctx)
     if (getTraceLevel() > TRACE_NONE)
     {
         printf("  > %s 0x%p", __func__, (const void *)ctx);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

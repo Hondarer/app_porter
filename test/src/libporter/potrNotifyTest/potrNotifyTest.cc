@@ -27,13 +27,16 @@ std::vector<int> s_values;
 void capture(int64_t, potr_peer_id, potr_event event, const void *data, size_t)
 {
     std::unique_lock<std::mutex> lock(s_mutex);
+
     if (!s_entered)
     {
         s_entered = true;
         s_cv.notify_all();
         s_cv.wait(lock, [] { return s_release; });
     }
+
     s_events.push_back(event);
+
     if (event == POTR_EVENT_ERROR)
     {
         s_values.push_back(*static_cast<const int *>(data));
@@ -48,6 +51,7 @@ class potrNotifyTest : public Test
 {
   protected:
     potr_context ctx = {};
+
     // [サブ手順 名前=potrNotifyTest.SetUp]
     void SetUp() override
     {
@@ -56,8 +60,10 @@ class potrNotifyTest : public Test
         s_events.clear();
         s_values.clear();
         ctx.callback = capture;
+
         // [状態確認] - potr_internal_send_queue_init() が成功すること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_init(&ctx.send_queue, 2U, 64U));
+
         // [状態確認] - potr_internal_notify_start() が成功すること。
         ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
     }
@@ -91,20 +97,25 @@ TEST_F(potrNotifyTest, owns_data_and_drains_in_order)
     // Arrange
     unsigned char first = 17;
     unsigned char second = 23;
+
     // Pre-Assert
     // Act
     potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &first, 1U);
+
     // [手順] - 先行通知を登録する。
     bool entered = wait_entered(); // [手順] - 通知スレッドがコールバックへ入るまで待つ。
     potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &second, 1U);
+
     // [手順] - コールバックを実行中に後続通知を登録する。
     first = 99;
     second = 99;
     release();
     potr_internal_notify_stop(&ctx); // [手順] - 登録済み通知を完了させる。
+
     // Assert
     EXPECT_TRUE(entered);                  // [確認_正常系] - 通知スレッドが先行通知を開始したこと。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 通知をすべて処理して停止したこと。
+
     // [確認_正常系] - 元領域の変更から独立した内容と順序を保持すること。
     EXPECT_EQ((std::vector<int>{17, 23}), s_values);
 }
@@ -118,6 +129,7 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
     unsigned char data = 31;
     potr_internal_send_waiter send_waiter;
     potr_internal_send_queue_waiter_begin(&ctx.send_queue, &send_waiter, 1U); // [状態] - 1 件分の受け皿を登録する。
+
     // [状態確認] - 未完了のエントリを登録できること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 1U, 0U, &data, 1U));
     potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
@@ -133,6 +145,7 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
                 waiter_entered.store(true);
                 return delegate_real_cplat_condvar_wait(cv, mutex, timeout);
             }); // [状態] - 送信の完了の待機へ入った時点を記録する。
+
     // Pre-Assert
     // Act
     std::thread waiter(
@@ -146,24 +159,31 @@ TEST_F(potrNotifyTest, allocation_failure_uses_reserved_error_and_wakes_senders)
     {
         std::this_thread::yield();
     }
+
     {
         // [手順] - 通知領域を確保できない通知を登録する。
         potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
+
         // [手順] - 異常確定後も通知を試みる。
         potr_internal_notify_enqueue(&ctx, 1U, POTR_EVENT_DATA, &data, 1U);
     }
+
     waiter.join(); // [手順] - 異常通知で送信待機が解除されるまで待つ。
+
     // [手順] - 受け皿の登録を外す。中断した送信の結果は確かめないため、戻り値は明示的に破棄する。
     (void)potr_internal_send_queue_waiter_end(&ctx.send_queue, &send_waiter);
     release();
     potr_internal_notify_stop(&ctx); // [手順] - 先行通知と異常通知を処理する。
+
     // Assert
     EXPECT_TRUE(waiter_entered.load());    // [確認_正常系] - 送信の完了の待機中に確保を失敗させたこと。
     EXPECT_TRUE(waiter_done.load());       // [確認_異常系] - 異常理由によって送信待機が解除されること。
     EXPECT_TRUE(entered);                  // [確認_正常系] - 先行コールバックの実行を確認したこと。
     EXPECT_EQ(nullptr, ctx.notifications); // [確認_正常系] - 異常通知後に回収できること。
+
     // [確認_異常系] - 先行通知の後に異常通知だけを一度実行すること。
     EXPECT_EQ((std::vector<potr_event>{POTR_EVENT_DATA, POTR_EVENT_ERROR}), s_events);
+
     // [確認_異常系] - 予約領域から原因コードを渡すこと。
     EXPECT_EQ((std::vector<int>{31, POTR_ERR_OUT_OF_MEMORY}), s_values);
     EXPECT_EQ(POTR_ERR_OUT_OF_MEMORY, ctx.send_queue.failure); // [確認_異常系] - 送信待機にメモリ不足を設定すること。

@@ -75,6 +75,7 @@ class porter_test_tcp_pair
         service.service_id = 7331;
         service.type = bidirectional_ != 0 ? POTR_TYPE_TCP_BIDIR : POTR_TYPE_TCP;
         service.dst_port = ports_[1];
+
         for (int i = 0; i < 2; ++i)
         {
             cplat_strcpy(service.dst_addr[i], sizeof(service.dst_addr[i]),
@@ -82,6 +83,7 @@ class porter_test_tcp_pair
         }
 
         global.max_message_size = static_cast<uint32_t>(receiver_max_message_size_);
+
         if (potr_service_open(&global, &service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U, on_receiver_event,
                               &receiver_, nullptr) != POTR_OK)
         {
@@ -89,16 +91,19 @@ class porter_test_tcp_pair
         }
 
         global.max_message_size = 65535U;
+
         /* 中継役の待ち受けは試験の途中で始めるため、それまでの接続の失敗を短い間隔でやり直す。 */
         service.connect_timeout = porter_test_time_setting_ms(200U);
         service.reconnect_interval = porter_test_time_setting_ms(10U);
         service.dst_port = ports_[0];
+
         for (int i = 0; i < 2; ++i)
         {
             cplat_strcpy(service.src_addr[i], sizeof(service.src_addr[i]), "127.0.0.1");
             cplat_strcpy(service.dst_addr[i], sizeof(service.dst_addr[i]),
                          porter_test_tcp_relay::front_address(i).c_str());
         }
+
         if (bidirectional_ != 0)
         {
             sender_callback = on_sender_event;
@@ -138,6 +143,7 @@ class porter_test_tcp_pair
                 return false;
             }
         }
+
         return true;
     }
 
@@ -157,6 +163,7 @@ class porter_test_tcp_pair
                 return false;
             }
         }
+
         return true;
     }
 
@@ -165,6 +172,7 @@ class porter_test_tcp_pair
     {
         message_log &log = at_receiver();
         std::unique_lock<std::mutex> lock(log.mutex);
+
         return log.changed.wait_for(
             lock, std::chrono::seconds(10),
             [&] { return std::find(log.numbers.begin(), log.numbers.end(), number) != log.numbers.end(); });
@@ -182,6 +190,7 @@ class porter_test_tcp_pair
     {
         message_log &log = at_sender();
         std::unique_lock<std::mutex> lock(log.mutex);
+
         return log.changed.wait_for(lock, std::chrono::seconds(20), [&] { return log.disconnects != 0U; });
     }
 
@@ -208,6 +217,7 @@ class porter_test_tcp_pair
 
     static constexpr size_t message_size = 1000U;
     static constexpr uint32_t probe_number = UINT32_MAX;
+
     /* 経路が DATA を運んだと判断する、中継したバイト数。同じ間に中継する PING の合計より十分に大きくする。 */
     static constexpr int64_t carried_bytes = 20 * static_cast<int64_t>(message_size);
 
@@ -234,12 +244,15 @@ class porter_test_tcp_pair
             log.changed.notify_all();
             return;
         }
+
         if (event != POTR_EVENT_DATA || size != message_size)
         {
             return;
         }
+
         memcpy(&number, data, sizeof(number));
         std::lock_guard<std::mutex> lock(log.mutex);
+
         if (number == probe_number)
         {
             log.probes++;
@@ -248,6 +261,7 @@ class porter_test_tcp_pair
         {
             log.numbers.push_back(number);
         }
+
         log.changed.notify_all();
     }
 
@@ -265,6 +279,7 @@ class porter_test_tcp_pair
     {
         std::vector<uint8_t> message(size, 'n');
         memcpy(message.data(), &number, sizeof(number));
+
         return potr_service_send(handle, POTR_PEER_NA, message.data(), message.size(), flags, nullptr);
     }
 
@@ -280,11 +295,13 @@ class porter_test_tcp_pair
             {
                 return false;
             }
+
             lock.unlock();
             (void)send_number(handle, probe_number, 0);
             lock.lock();
             (void)log.changed.wait_for(lock, std::chrono::milliseconds(20), [&] { return log.probes != before; });
         }
+
         return true;
     }
 
@@ -294,10 +311,12 @@ class porter_test_tcp_pair
         const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         std::vector<uint32_t> expected;
         size_t first;
+
         {
             std::lock_guard<std::mutex> lock(log.mutex);
             first = log.numbers.size();
         }
+
         for (uint32_t number = 0U; number < first; ++number)
         {
             expected.push_back(number);
@@ -313,15 +332,18 @@ class porter_test_tcp_pair
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 ret = send_number(handle, number, flags);
             }
+
             if (ret != POTR_OK)
             {
                 return false;
             }
+
             expected.push_back(number);
         }
 
         std::unique_lock<std::mutex> lock(log.mutex);
         (void)log.changed.wait_until(lock, limit, [&] { return log.numbers.size() >= expected.size(); });
+
         return log.numbers == expected;
     }
 
@@ -331,8 +353,10 @@ class porter_test_tcp_pair
         {
             return POTR_ERR_INVALID_HANDLE;
         }
+
         const int ret = potr_service_close(handle);
         handle = nullptr;
+
         return ret;
     }
 

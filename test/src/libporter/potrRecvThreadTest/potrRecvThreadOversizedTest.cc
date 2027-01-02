@@ -29,6 +29,7 @@ std::vector<uint8_t> make_received(uint16_t claimed_payload)
     const uint16_t claimed_nbo = cplat_hton16(claimed_payload);
 
     std::memcpy(wire.data() + POTR_PACKET_PAYLOAD_SIZE_OFFSET, &claimed_nbo, sizeof(claimed_nbo));
+
     return wire;
 }
 
@@ -86,6 +87,7 @@ TEST_P(potrRecvThreadOversizedReceiveTest, only_datagram_over_capacity_is_discar
     pkt.service_id = kServiceId;
     pkt.flags = POTR_FLAG_PING;
     const cplat_ipv4_endpoint *recorded_sender = nullptr;
+
     // [状態] - 受信容量が 64 の、UNICAST_BIDIR の受信者を用意する。
     ctx.role = POTR_ROLE_RECEIVER;
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
@@ -95,9 +97,11 @@ TEST_P(potrRecvThreadOversizedReceiveTest, only_datagram_over_capacity_is_discar
     ctx.recv_payload_capacity = kCapacity;
     ctx.recv_buf = wire.data();
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+
     // [状態] - cplat_thread_create() から、entry にスレッド本体を保存して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(nullptr), SaveArg<1>(&entry), Return(CPLAT_OK)));
+
     // [状態] - cplat_socket_watch_wait_readable_multi() から、2 件を受信するまで経路 0 を受信可能にし、その後は停止するように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_watch_wait_readable_multi(_, _, _, _, _, _))
         .WillByDefault(
@@ -112,13 +116,17 @@ TEST_P(potrRecvThreadOversizedReceiveTest, only_datagram_over_capacity_is_discar
                 ready[0] = 1U;
                 return CPLAT_OK;
             });
+
     // [状態] - potr_internal_packet_parse() から、サービス ID が一致する PING を設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
+
     // [状態] - thread_recv_check_src_addr() から 1 を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_check_src_addr(_, _)).WillByDefault(Return(1));
+
     // [状態] - potr_internal_certificate_receive() から POTR_ERR_NOT_FOUND を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_certificate_receive(_, _, _, _, _)).WillByDefault(Return(POTR_ERR_NOT_FOUND));
+
     // [状態] - thread_recv_slot_init_ctx() でスロットに ctx を設定するように既定動作を設定する。
     ON_CALL(mock_porter, thread_recv_slot_init_ctx(_, _))
         .WillByDefault([](thread_recv_slot *slot, potr_context *context) { slot->ctx = context; });
@@ -138,11 +146,13 @@ TEST_P(potrRecvThreadOversizedReceiveTest, only_datagram_over_capacity_is_discar
                 *recv_len = (received == 1) ? param.first_size : (POTR_PACKET_HEADER_SIZE + (size_t)kCapacity);
                 return (received == 1) ? param.first_result : CPLAT_OK;
             });
+
     // [Pre-Assert確認_異常系] - 1 件目を、ヘッダーが示す長さと POTR_TRACE_DISCARD_TOO_LARGE を指定して 1 回記録すること。
     EXPECT_CALL(mock_porter,
                 potr_internal_trace_point_record_recv(&ctx, 0, wire.data(), POTR_PACKET_HEADER_SIZE + 1376U, NotNull(),
                                                       _, static_cast<int>(POTR_TRACE_DISCARD_TOO_LARGE)))
         .WillOnce(SaveArg<5>(&recorded_sender)); // [Pre-Assert手順] - 記録に渡した送信元を残す。
+
     // [Pre-Assert確認_正常系] - 上限ちょうどの 2 件目だけを、1 回処理へ渡すこと。
     EXPECT_CALL(mock_porter,
                 thread_recv_dispatch_packet(_, _, 0, _, wire.data(), POTR_PACKET_HEADER_SIZE + (size_t)kCapacity))
@@ -156,6 +166,7 @@ TEST_P(potrRecvThreadOversizedReceiveTest, only_datagram_over_capacity_is_discar
 
     // Assert
     EXPECT_EQ(2, received); // [確認_正常系] - 2 件とも受信したこと。
+
     // [確認_異常系] - 送信元を取得できる場合だけ、記録に送信元を渡すこと。
     EXPECT_EQ(param.has_sender != 0, recorded_sender != nullptr);
 }
@@ -187,6 +198,7 @@ TEST_P(potrRecvThreadOversizedHeaderTest, header_decides_record_and_warning)
     ctx.service.service_id = kServiceId;
     ctx.recv_payload_capacity = kCapacity;
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
+
     // [状態] - potr_internal_packet_parse() から、param のサービス ID を設定して param の結果を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(param.parse_result)));
@@ -196,6 +208,7 @@ TEST_P(potrRecvThreadOversizedHeaderTest, header_decides_record_and_warning)
     EXPECT_CALL(mock_porter,
                 potr_internal_trace_point_record_recv(&ctx, 1, wire.data(), _, _, &sender, param.expected_result))
         .Times(1);
+
     // [Pre-Assert確認_異常系] - "packet too large" を含む WARNING を、param.expected_warnings 回出力すること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("packet too large")))
@@ -236,24 +249,29 @@ TEST(potrRecvThreadOversizedTest, warning_is_written_each_time_count_doubles)
     pkt.service_id = kServiceId;
     sender.address = cplat_hton32(0x7F000001U);
     sender.port = cplat_hton16(5000U);
+
     // [状態] - 受信容量が 64 の受信者を用意する。
     ctx.service.service_id = kServiceId;
     ctx.recv_payload_capacity = kCapacity;
+
     // [状態] - potr_internal_packet_parse() から、サービス ID が一致するパケットを設定して POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_packet_parse(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<0>(pkt), Return(POTR_OK)));
 
     // Pre-Assert
     InSequence order;
+
     // [Pre-Assert確認_異常系] - 1 件目で、送った長さ、受け取れる長さ、送信元、件数を含む WARNING を 1 回出力すること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                        HasSubstr("(payload=1376 receivable=64 src=127.0.0.1:5000 count=1)")))
         .Times(1);
+
     // [Pre-Assert確認_異常系] - 送信元を取得できない 2 件目で、送信元を unknown とした WARNING を 1 回出力すること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("(payload=1376 receivable=64 src=unknown:0 count=2)")))
         .Times(1);
+
     // [Pre-Assert確認_異常系] - 4 件目で WARNING を 1 回出力すること。(3 件目と 5 件目では出力しないことの確認)
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("count=4)")))
         .Times(1);
@@ -279,16 +297,17 @@ TEST(potrRecvThreadOversizedTest, threads_do_not_start_without_receive_capacity)
     potr_context ctx = {}; // [状態] - recv_payload_capacity が 0 のコンテキストを用意する。
 
     // Pre-Assert
-    EXPECT_CALL(mock_cplat, cplat_thread_create(_, _, _))
-        .Times(0); // [Pre-Assert確認_異常系] - cplat_thread_create() が呼び出されないこと。
+    // [Pre-Assert確認_異常系] - cplat_thread_create() が呼び出されないこと。
+    EXPECT_CALL(mock_cplat, cplat_thread_create(_, _, _)).Times(0);
 
     // Act
     int actual_udp = potr_internal_comm_recv_thread_start(&ctx);   // [手順] - UDP の受信スレッドを開始する。
     int actual_tcp = potr_internal_tcp_recv_thread_start(&ctx, 0); // [手順] - TCP の受信スレッドを開始する。
 
     // Assert
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              actual_udp); // [確認_異常系] - UDP の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
-    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT,
-              actual_tcp); // [確認_異常系] - TCP の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    // [確認_異常系] - UDP の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_udp);
+
+    // [確認_異常系] - TCP の戻り値が POTR_ERR_INVALID_ARGUMENT であること。
+    EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_tcp);
 }

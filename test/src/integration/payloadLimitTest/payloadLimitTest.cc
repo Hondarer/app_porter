@@ -102,6 +102,7 @@ template <size_t Index> void on_event(int64_t, potr_peer_id peer_id, potr_event 
     {
         station.disconnected++;
     }
+
     s_changed.notify_all();
 }
 
@@ -122,6 +123,7 @@ std::vector<uint8_t> make_message(size_t size, uint32_t number)
     {
         message[i] = static_cast<uint8_t>(number * 31U + i * 7U + (i >> 8U));
     }
+
     return message;
 }
 
@@ -204,6 +206,7 @@ std::vector<LimitCase> limit_cases()
                                       static_cast<int>(row % 2U)});
         }
     }
+
     return cases;
 }
 
@@ -218,12 +221,15 @@ class payloadLimitFixture : public Test
     {
         {
             std::lock_guard<std::mutex> lock(s_mutex);
+
             for (Station &station : s_stations)
             {
                 station = Station{};
             }
+
             s_owner.clear();
         }
+
         // [状態] - cplat_net_local_ipv4_mtu() から、いま開いている局の MTU を設定して CPLAT_OK を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_net_local_ipv4_mtu(_, _))
             .WillByDefault(
@@ -233,6 +239,7 @@ class payloadLimitFixture : public Test
                     *mtu_out = s_stations[s_opening].mtu;
                     return CPLAT_OK;
                 });
+
         // [状態] - cplat_net_local_ipv4_addresses() から、unicast_raw_group の局のアドレスを返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _))
             .WillByDefault(
@@ -245,6 +252,7 @@ class payloadLimitFixture : public Test
                     }
                     return CPLAT_OK;
                 });
+
         // [状態] - cplat_socket_open() から、開いた局を記録して実関数の結果を返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_open(_, _, _))
             .WillByDefault(
@@ -258,6 +266,7 @@ class payloadLimitFixture : public Test
                     }
                     return ret;
                 });
+
         // [状態] - cplat_socket_recvfrom() から、届いたデータグラムを記録し、局の MTU を超えるものを捨てて返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_socket_recvfrom(_, _, _, _, _, _)).WillByDefault(receive_datagram);
     }
@@ -295,6 +304,7 @@ class payloadLimitFixture : public Test
             {
                 return ret;
             }
+
             Station &station = s_stations[owner->second];
             const uint32_t flags =
                 (static_cast<uint32_t>(bytes[POTR_PACKET_FLAGS_OFFSET]) << 8U) | bytes[POTR_PACKET_FLAGS_OFFSET + 1U];
@@ -303,16 +313,20 @@ class payloadLimitFixture : public Test
                 station.data_arrivals.push_back(
                     Arrival{flags, static_cast<uint32_t>(*received - POTR_PACKET_HEADER_SIZE)});
             }
+
             s_changed.notify_all();
+
             if (station.drop_all != 0 || (station.drop_fin != 0 && (flags & POTR_FLAG_FIN) != 0U) ||
                 *received + kIpUdpHeader > station.mtu)
             {
                 continue;
             }
+
             if ((flags & POTR_FLAG_REPORT) != 0U)
             {
                 station.reports++;
             }
+
             return ret;
         }
     }
@@ -342,22 +356,27 @@ class payloadLimitFixture : public Test
         service.max_peers = 16U;
         service.type = type;
         service.encrypt_enabled = encrypt;
+
         for (size_t i = 0U; i < sizeof(service.encrypt_key); i++)
         {
             service.encrypt_key[i] = static_cast<uint8_t>(i + 1U);
         }
+
         cplat_strcpy(service.src_addr[0], sizeof(service.src_addr[0]), "127.0.0.1");
         cplat_strcpy(service.dst_addr[0], sizeof(service.dst_addr[0]), "127.0.0.1");
         service.dst_port = ports[0];
+
         if (type == POTR_TYPE_MULTICAST || type == POTR_TYPE_MULTICAST_RAW)
         {
             cplat_strcpy(service.multicast_group, sizeof(service.multicast_group), "239.255.75.1");
         }
+
         if (type == POTR_TYPE_BROADCAST || type == POTR_TYPE_BROADCAST_RAW)
         {
             cplat_strcpy(service.broadcast_addr, sizeof(service.broadcast_addr), "127.255.255.255");
             service.dst_addr[0][0] = '\0';
         }
+
         if (type == POTR_TYPE_UNICAST_BIDIR_N1)
         {
             // 局 0 をサーバー、ほかの局をクライアントとする。クライアントは unicast_bidir の送信者として開く。
@@ -365,11 +384,13 @@ class payloadLimitFixture : public Test
             service.type = (index == 0U) ? POTR_TYPE_UNICAST_BIDIR_N1 : POTR_TYPE_UNICAST_BIDIR;
             service.src_port = (index == 0U) ? static_cast<uint16_t>(0U) : ports[index];
         }
+
         // 証明書方式の一対多では、受信者が鍵の確立を始める先を、送信者のポートで決める。
         if (type == POTR_TYPE_UNICAST_BIDIR || type == POTR_TYPE_UNICAST || (use_certificate != 0 && is_oneway(type)))
         {
             service.src_port = ports[1];
         }
+
         if (type == POTR_TYPE_UNICAST_RAW_GROUP)
         {
             for (size_t i = 0U; i < kStations; i++)
@@ -377,6 +398,7 @@ class payloadLimitFixture : public Test
                 members[i].member_id = static_cast<uint32_t>(i + 1U);
                 members[i].addr[0] = kGroupAddresses[i];
             }
+
             service.src_addr[0][0] = '\0';
             service.dst_addr[0][0] = '\0';
             service.dst_port = 0U;
@@ -386,14 +408,17 @@ class payloadLimitFixture : public Test
             role = POTR_ROLE_MEMBER;
             member_id = static_cast<uint32_t>(index + 1U);
         }
+
         if (is_tcp(type))
         {
             service.src_addr[0][0] = '\0';
+
             if (index == 0U)
             {
                 service.reconnect_interval = porter_test_time_setting_ms(100U);
             }
         }
+
         // potr_service_open() の中だけで参照されるため、文字列の実体はこの関数の中に置く。
         const std::string identity = (index == 0U) ? "server" : "client";
         const std::string directory = findWorkspaceRoot() + "/app/porter/test/src/libporter/potrAuthTest/data/";
@@ -401,6 +426,7 @@ class payloadLimitFixture : public Test
         const std::string key_file = directory + identity + "-key.pem";
         const std::string ca_file = directory + "ca.pem";
         const char *const peer_names[] = {"porter.test", "urn:porter:peer"};
+
         if (use_certificate != 0)
         {
             service.auth = POTR_AUTH_CERT;
@@ -412,12 +438,15 @@ class payloadLimitFixture : public Test
             service.peer_names = peer_names;
             service.peer_name_count = CPLAT_COUNTOF(peer_names);
         }
+
         {
             std::lock_guard<std::mutex> lock(s_mutex);
             s_opening = index;
             s_stations[index].mtu = mtu;
         }
+
         const bool sends_only = (role == POTR_ROLE_SENDER) && !is_bidirectional(service.type);
+
         // [状態] - 局の MTU を mtu、設定を max_payload として、サービスを開く。
         // [状態確認] - potr_service_open() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_open(&global, &service, role, member_id, nullptr, 0U, nullptr, 0U,
@@ -441,6 +470,7 @@ class payloadLimitFixture : public Test
         // [状態] - 局が使うポートを allocateTestPorts() で 3 個払い出す。
         // [状態確認] - allocateTestPorts() の戻り値が true であること。
         ASSERT_TRUE(allocateTestPorts(3U, ports));
+
         // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
         // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
         ASSERT_TRUE(porter_test_start_error_trace());
@@ -454,15 +484,18 @@ class payloadLimitFixture : public Test
         {
             return wait_for([=] { return s_stations[index].connected > 0; });
         }
+
         if (is_oneway(type))
         {
             // 受信報告は届いた順に処理されるため、2 個目が届いた時点で、1 個目の値は反映されている。
             return wait_for([=] { return s_stations[index].connected > 0 && s_stations[0].reports >= 2; });
         }
+
         if (type == POTR_TYPE_TCP)
         {
             return wait_for([=] { return s_stations[index].connected > 0; });
         }
+
         return wait_for([=] { return s_stations[index].connected > 0 && s_stations[0].connected > 0; });
     }
 
@@ -483,6 +516,7 @@ class payloadLimitFixture : public Test
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         } while (ret == POTR_ERR_DISCONNECTED && std::chrono::steady_clock::now() < deadline);
+
         return ret;
     }
     // [サブ手順終了]
@@ -496,6 +530,7 @@ class payloadLimitFixture : public Test
         {
             largest = (std::max)(largest, arrival.payload_size);
         }
+
         return largest;
     }
 
@@ -522,10 +557,12 @@ class payloadLimitFixture : public Test
         {
             return POTR_PEER_ALL;
         }
+
         if (type == POTR_TYPE_UNICAST_BIDIR_N1 && index == 0U)
         {
             return snapshot(0U).last_peer;
         }
+
         return POTR_PEER_NA;
     }
 
@@ -552,25 +589,30 @@ TEST_P(payloadLimitCombinationTest, delivers_within_limits_of_both_ends)
     const LimitCase &param = GetParam();
     const uint32_t own[2] = {own_limit(param.type, param.mtu[0], param.max_payload[0]),
                              own_limit(param.type, param.mtu[1], param.max_payload[1])};
+
     // 片方向の RAW の 3 種は、受信側の値を知る手段がないため、自局の上限で送る。
     const uint32_t expected_size = is_oneway_raw(param.type) ? own[0] : (std::min)(own[0], own[1]);
     const bool deliverable =
         !is_oneway_raw(param.type) ||
         (expected_size + kHeaderTotal <= param.mtu[1] &&
          expected_size <= (std::max)(param.max_payload[1], static_cast<uint32_t>(POTR_DEFAULT_MAX_PAYLOAD)));
+
     // 受信用の領域に入りきらないデータグラムは切り詰めて受信するため、届いた長さは、領域の長さより 1 バイト大きい値になる。
     const uint32_t expected_arrival =
         (std::min)(expected_size,
                    (std::max)(param.max_payload[1], static_cast<uint32_t>(POTR_DEFAULT_MAX_PAYLOAD)) + 1U);
     std::vector<std::vector<uint8_t>> messages;
     preparePorts(); // [サブ手順参照 名前=payloadLimitFixture.preparePorts]
+
     // [サブ手順参照 名前=payloadLimitFixture.openStation 回数=2]
     openStation(1U, param.type, param.mtu[1], param.max_payload[1], param.encrypt);
     openStation(0U, param.type, param.mtu[0], param.max_payload[0], param.encrypt);
+
     // [状態] - param の MTU と max_payload の 2 局を開く。
     // [状態確認] - 両端が、互いの値を知った状態になること。
     ASSERT_TRUE(wait_until_known(param.type, 1U));
     clear_arrivals();
+
     for (const size_t size : {static_cast<size_t>(20000U), static_cast<size_t>(10U), static_cast<size_t>(3000U)})
     {
         messages.push_back(make_message(size, static_cast<uint32_t>(messages.size() + 1U)));
@@ -584,6 +626,7 @@ TEST_P(payloadLimitCombinationTest, delivers_within_limits_of_both_ends)
         // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
         // [状態確認] - sendMessage() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, sendMessage(0U, peer_of(param.type, 0U), message));
+
         if (is_bidirectional(param.type))
         {
             // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
@@ -591,6 +634,7 @@ TEST_P(payloadLimitCombinationTest, delivers_within_limits_of_both_ends)
             ASSERT_EQ(POTR_OK, sendMessage(1U, peer_of(param.type, 1U), message));
         }
     }
+
     // [手順] - 届くはずのメッセージが、すべて届くまで待つ。
     // 受信側が捨てる組み合わせでは通知がないため、代わりに、最大のパケットの到着を待つ。
     const bool delivered =
@@ -609,23 +653,27 @@ TEST_P(payloadLimitCombinationTest, delivers_within_limits_of_both_ends)
 
     // Assert
     EXPECT_TRUE(delivered); // [確認_正常系] - 届くはずのメッセージが、すべて届くこと。
+
     if (deliverable)
     {
         // [確認_正常系] - 局 1 が、送った順に、元のメッセージを受け取ること。
         EXPECT_EQ(messages, second.received);
         EXPECT_EQ(0, second.disconnected); // [確認_正常系] - 局 1 が切断を通知しないこと。
     }
+
     if (is_bidirectional(param.type))
     {
         // [確認_正常系] - 双方向の種別では、局 0 も元のメッセージを受け取ること。
         EXPECT_EQ(messages, first.received);
         EXPECT_EQ(0, first.disconnected); // [確認_正常系] - 局 0 が切断を通知しないこと。
     }
+
     if (!is_tcp(param.type))
     {
         // [確認_正常系] - 局 1 に向けて送った最大のパケットが、両端の上限の小さいほうと一致すること。
         // (片方向の RAW の 3 種では、送信者の上限と一致すること)
         EXPECT_EQ(expected_arrival, largest_arrival(1U));
+
         if (is_bidirectional(param.type))
         {
             // [確認_正常系] - 双方向の種別では、局 0 に向けて送った最大のパケットも、同じ大きさであること。
@@ -677,6 +725,7 @@ TEST_P(payloadLimitReplacementTest, follows_replaced_peer)
     // Arrange
     // [サブ手順参照 名前=payloadLimitFixture.SetUp]
     const ReplacementCase &param = GetParam();
+
     // TCP の大きさは MTU によらず設定だけで決まるため、同じ大きさになる max_payload を設定する。
     const auto payload_of = [&](uint32_t mtu)
     { return is_tcp(param.type) ? mtu - kHeaderTotal : static_cast<uint32_t>(POTR_DEFAULT_MAX_PAYLOAD); };
@@ -685,21 +734,28 @@ TEST_P(payloadLimitReplacementTest, follows_replaced_peer)
     const std::vector<uint8_t> last_message = make_message(5000U, 2U);
     health_timeout_ms = 1000U;
     preparePorts(); // [サブ手順参照 名前=payloadLimitFixture.preparePorts]
+
     // [サブ手順参照 名前=payloadLimitFixture.openStation 回数=2]
     openStation(1U, param.type, param.first_mtu, payload_of(param.first_mtu));
     openStation(0U, param.type, 1500U, POTR_DEFAULT_MAX_PAYLOAD);
+
     // [状態] - MTU が 1,500 の局 0 と、param.first_mtu の局 1 を開く。
     ASSERT_TRUE(wait_until_known(param.type, 1U)); // [状態確認] - 両端が、互いの値を知った状態になること。
+
     // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
     // [状態確認] - sendMessage() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, sendMessage(0U, peer_of(param.type, 0U), message));
+
     // [状態確認] - 交代の前に、局 1 へメッセージが届くこと。
     ASSERT_TRUE(wait_for([] { return !s_stations[1].received.empty(); }));
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_stations[0].drop_fin = 1; // [状態] - 局 0 では、局 1 が閉じたことを知らせるパケットを捨てる。
     }
+
     closeStation(1U); // [サブ手順参照 名前=payloadLimitFixture.closeStation]
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_stations[1] = Station{};
@@ -709,8 +765,9 @@ TEST_P(payloadLimitReplacementTest, follows_replaced_peer)
 
     // Act
     // [サブ手順参照 名前=payloadLimitFixture.openStation]
-    openStation(1U, param.type, param.second_mtu,
-                payload_of(param.second_mtu)); // [手順] - 同じアドレスとポートで、MTU が param.second_mtu の局を開く。
+    // [手順] - 同じアドレスとポートで、MTU が param.second_mtu の局を開く。
+    openStation(1U, param.type, param.second_mtu, payload_of(param.second_mtu));
+
     // [状態確認] - 交代した局が、接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_stations[1].connected > 0; }));
     bool converged = false;
@@ -720,12 +777,15 @@ TEST_P(payloadLimitReplacementTest, follows_replaced_peer)
         // [手順] - 送る大きさが新しい相手に合うまで、メッセージを繰り返し送る。
         clear_arrivals();
         const size_t before = snapshot(1U).received.size();
-        const int ret =
-            sendMessage(0U, peer_of(param.type, 0U), message); // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
+
+        // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
+        const int ret = sendMessage(0U, peer_of(param.type, 0U), message);
         const bool arrived = wait_for([&] { return s_stations[1].received.size() > before; }, 300);
         converged = (ret == POTR_OK) && arrived && (is_tcp(param.type) || largest_arrival(1U) == expected_size);
     }
+
     clear_arrivals();
+
     // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
     // [手順] - 大きさが合った後に、もう 1 件を送る。
     const int last_ret = sendMessage(0U, peer_of(param.type, 0U), last_message);
@@ -736,6 +796,7 @@ TEST_P(payloadLimitReplacementTest, follows_replaced_peer)
     EXPECT_TRUE(converged);       // [確認_正常系] - 送る大きさが、新しい相手の値に合うこと。
     EXPECT_EQ(POTR_OK, last_ret); // [確認_正常系] - 合った後の送信が成功すること。
     EXPECT_TRUE(last_arrived);    // [確認_正常系] - 合った後のメッセージが届くこと。
+
     if (!is_tcp(param.type))
     {
         // [確認_正常系] - 合った後は、新しい相手の値の大きさで送ること。
@@ -772,10 +833,12 @@ TEST_P(payloadLimitTypeTest, smaller_receiver_joins_while_streaming)
     std::atomic<int> stop{0};
     std::atomic<int> failed{0};
     preparePorts(); // [サブ手順参照 名前=payloadLimitFixture.preparePorts]
+
     // [サブ手順参照 名前=payloadLimitFixture.openStation 回数=2]
     openStation(1U, type, 1500U, POTR_DEFAULT_MAX_PAYLOAD);
     openStation(0U, type, 1500U, POTR_DEFAULT_MAX_PAYLOAD); // [状態] - MTU が 1,500 の送信者と受信者を開く。
     ASSERT_TRUE(wait_until_known(type, 1U));                // [状態確認] - 送信者が、受信者の値を知った状態になること。
+
     // [状態] - 5,000 バイトのメッセージを、1 ミリ秒ごとに送り続けるスレッドを動かす。
     std::thread streamer(
         [&]
@@ -800,10 +863,12 @@ TEST_P(payloadLimitTypeTest, smaller_receiver_joins_while_streaming)
     // Act
     // [サブ手順参照 名前=payloadLimitFixture.openStation]
     openStation(2U, type, 700U, POTR_DEFAULT_MAX_PAYLOAD); // [手順] - 送信中に、MTU が 700 の受信者を加える。
+
     // [手順] - 加わった受信者が 20 件を受け取るまで待つ。
     const bool joined = wait_for([] { return s_stations[2].received.size() >= 20U; });
     stop.store(1);
     streamer.join(); // [手順] - 送信を止める。
+
     // [手順] - 両方の受信者が、最後のメッセージを受け取るまで待つ。
     const bool finished = wait_for(
         [&]
@@ -821,13 +886,16 @@ TEST_P(payloadLimitTypeTest, smaller_receiver_joins_while_streaming)
     EXPECT_EQ(0, failed.load());         // [確認_正常系] - 送信が失敗しないこと。
     EXPECT_EQ(sent, existing.received);  // [確認_正常系] - 先の受信者には、すべてのメッセージが順に届くこと。
     EXPECT_EQ(0, existing.disconnected); // [確認_正常系] - 先の受信者が、切断を通知しないこと。
-    ASSERT_GE(sent.size(),
-              joiner.received.size());      // [確認_正常系] - 加わった受信者の件数が、送った件数を超えないこと。
+
+    // [確認_正常系] - 加わった受信者の件数が、送った件数を超えないこと。
+    ASSERT_GE(sent.size(), joiner.received.size());
     ASSERT_LE(20U, joiner.received.size()); // [確認_正常系] - 加わった受信者が、20 件以上を受け取ること。
+
     // [確認_正常系] - 加わった受信者が最後に受け取った 20 件が、送った最後の 20 件と一致すること。
     EXPECT_EQ(std::vector<std::vector<uint8_t>>(sent.end() - 20, sent.end()),
               std::vector<std::vector<uint8_t>>(joiner.received.end() - 20, joiner.received.end()));
     EXPECT_GE(3, joiner.disconnected); // [確認_正常系] - 加わった受信者の切断の通知が、繰り返されないこと。
+
     // [確認_正常系] - 最後に送った大きさが、加わった受信者の値を超えないこと。
     EXPECT_GE(700U - kHeaderTotal, existing.data_arrivals.back().payload_size);
 }
@@ -853,18 +921,23 @@ TEST_P(payloadLimitRejectTest, oversized_data_is_rejected_and_receiver_resumes)
     const std::vector<uint8_t> lost_message = make_message(5000U, 1U);
     const std::vector<uint8_t> next_message = make_message(5000U, 2U);
     preparePorts(); // [サブ手順参照 名前=payloadLimitFixture.preparePorts]
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_stations[0].drop_all = 1; // [状態] - 送信者には、受信者からのパケットが届かないものとする。
     }
+
     // [サブ手順参照 名前=payloadLimitFixture.openStation 回数=2]
     openStation(1U, type, 700U, POTR_DEFAULT_MAX_PAYLOAD);
     openStation(0U, type, 1500U, POTR_DEFAULT_MAX_PAYLOAD); // [状態] - MTU が 700 の受信者と、1,500 の送信者を開く。
+
     // [状態確認] - 受信者が、送信者の PING から接続を通知すること。
     ASSERT_TRUE(wait_for([] { return s_stations[1].connected == 1; }));
+
     // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
     // [状態確認] - 値を知る前の sendMessage() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, sendMessage(0U, POTR_PEER_NA, lost_message));
+
     // [状態確認] - 受信者の MTU を超える 4 個の DATA が、受信者の手前まで届いて失われること。
     ASSERT_TRUE(wait_for([] { return s_stations[1].data_arrivals.size() >= 4U; }));
     clear_arrivals();
@@ -876,8 +949,10 @@ TEST_P(payloadLimitRejectTest, oversized_data_is_rejected_and_receiver_resumes)
         std::lock_guard<std::mutex> lock(s_mutex);
         s_stations[0].drop_all = 0; // [手順] - 受信者からのパケットが、送信者に届くようにする。
     }
+
     // [手順] - 受信者が、切断と 2 回目の接続を通知するまで待つ。
     const bool resumed = wait_for([] { return s_stations[1].connected >= 2; });
+
     // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
     const int next_ret = sendMessage(0U, POTR_PEER_NA, next_message); // [手順] - 次のメッセージを送る。
     const bool arrived = wait_for([] { return !s_stations[1].received.empty(); });
@@ -887,9 +962,11 @@ TEST_P(payloadLimitRejectTest, oversized_data_is_rejected_and_receiver_resumes)
     EXPECT_TRUE(resumed);         // [確認_異常系] - 受信者が、切断の後に受信を再開すること。
     EXPECT_EQ(POTR_OK, next_ret); // [確認_正常系] - 次の送信が成功すること。
     EXPECT_TRUE(arrived);         // [確認_正常系] - 次のメッセージが届くこと。
+
     // [確認_異常系] - 失われたメッセージは一部も引き渡さず、次のメッセージだけを引き渡すこと。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{next_message}), receiver.received);
     EXPECT_EQ(1, receiver.disconnected); // [確認_異常系] - 切断の通知が 1 回だけであること。
+
     // [確認_正常系] - 値を知った後は、大きすぎる DATA を再送せず、受信者の値を超える大きさで送らないこと。
     EXPECT_GE(700U - kHeaderTotal, largest_arrival(1U));
 }
@@ -916,10 +993,12 @@ TEST_P(payloadLimitPeerTest, each_peer_receives_its_own_size)
     const std::vector<uint8_t> message = make_message(20000U, 1U);
     member_count = kStations;
     preparePorts(); // [サブ手順参照 名前=payloadLimitFixture.preparePorts]
+
     // [サブ手順参照 名前=payloadLimitFixture.openStation 回数=3]
     openStation(0U, type, 9000U, 8876U);
     openStation(1U, type, 1400U, POTR_DEFAULT_MAX_PAYLOAD);
     openStation(2U, type, 9000U, 8876U); // [状態] - 上限が 8,876、1,276、8,876 の 3 局を開く。
+
     // [状態確認] - 局 0 が 2 台の相手と接続し、相手も接続の通知を受け取ること。
     ASSERT_TRUE(wait_for(
         [] { return s_stations[0].peers.size() >= 2U && s_stations[1].connected > 0 && s_stations[2].connected > 0; }));
@@ -937,8 +1016,10 @@ TEST_P(payloadLimitPeerTest, each_peer_receives_its_own_size)
     EXPECT_TRUE(arrived);                  // [確認_正常系] - 両方の相手に届くこと。
     EXPECT_EQ(1276U, largest_arrival(1U)); // [確認_正常系] - 小さい相手には、1,276 の大きさで送ること。
     EXPECT_EQ(8876U, largest_arrival(2U)); // [確認_正常系] - 大きい相手には、8,876 の大きさのまま送ること。
+
     // [確認_正常系] - 小さい相手が、元のメッセージを受け取ること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{message}), snapshot(1U).received);
+
     // [確認_正常系] - 大きい相手が、元のメッセージを受け取ること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{message}), snapshot(2U).received);
 }
@@ -995,19 +1076,23 @@ TEST_P(payloadLimitCertificateTest, different_mtu_establishes_keys)
     // [サブ手順参照 名前=payloadLimitFixture.openStation 回数=2]
     openStation(1U, param.type, param.second_mtu, POTR_DEFAULT_MAX_PAYLOAD);
     openStation(0U, param.type, param.first_mtu, POTR_DEFAULT_MAX_PAYLOAD); // [手順] - 証明書方式の 2 局を開く。
+
     // [手順] - 鍵を確立し、両端が、互いの値を知った状態になるまで待つ。
     const bool established = wait_until_known(param.type, 1U);
     clear_arrivals();
-    const int actual_ret =
-        sendMessage(0U, peer_of(param.type, 0U), message); // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
+
+    // [サブ手順参照 名前=payloadLimitFixture.sendMessage]
+    const int actual_ret = sendMessage(0U, peer_of(param.type, 0U), message);
     const bool arrived = wait_for([] { return !s_stations[1].received.empty(); });
 
     // Assert
     EXPECT_TRUE(established);       // [確認_正常系] - 鍵を確立し、接続を通知すること。
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 送信が成功すること。
     EXPECT_TRUE(arrived);           // [確認_正常系] - メッセージが届くこと。
+
     // [確認_正常系] - 元のメッセージを受け取ること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{message}), snapshot(1U).received);
+
     // [確認_正常系] - 最大の DATA が、両端の上限の小さいほうと一致すること。
     EXPECT_EQ(expected_size, largest_arrival(1U));
 }

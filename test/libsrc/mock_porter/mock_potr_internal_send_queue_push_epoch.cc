@@ -10,9 +10,11 @@ MOCK_WEAK_IMPL(int, potr_internal_send_queue_push_epoch, potr_internal_send_queu
                uint64_t drop_epoch, uint16_t flags, const void *payload, uint16_t payload_size)
 {
     int mock_ret = POTR_OK;
+
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_send_queue_push_epoch(q, peer_id, drop_epoch, flags, payload, payload_size);
     }
+
     return mock_ret;
 }

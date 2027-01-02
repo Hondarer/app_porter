@@ -56,6 +56,7 @@ void record_event(station_events &events, potr_event event, const void *data, si
     {
         events.disconnected++;
     }
+
     s_changed.notify_all();
 }
 
@@ -112,17 +113,21 @@ TEST_P(porterSendRecvBidirLossTest, lost_data_is_retransmitted_by_either_role)
     std::vector<int> expected;
     std::atomic<int64_t> data_count{0};
     std::atomic<int64_t> lost_count{0};
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         s_sender_events = station_events{};
         s_receiver_events = station_events{};
     }
+
     // [状態] - 2 局と中継役が使うポートを allocateTestPorts() で 4 個払い出す。
     // [状態確認] - allocateTestPorts() の戻り値が true であること。
     ASSERT_TRUE(allocateTestPorts(4U, ports));
+
     // [状態] - porter のトレーサーの標準エラー出力を ERROR で開始する。
     // [状態確認] - porter_test_start_error_trace() の戻り値が true であること。
     ASSERT_TRUE(porter_test_start_error_trace());
+
     // [状態] - param.lost_direction の向きの、4 個目の DATA だけを 1 回捨てる中継役を用意する。
     porter_test_udp_relay relay(ports);
     const auto pass = [&](porter_test_udp_relay::direction direction, const uint8_t *wire, size_t size)
@@ -136,10 +141,12 @@ TEST_P(porterSendRecvBidirLossTest, lost_data_is_retransmitted_by_either_role)
         {
             return true;
         }
+
         if (data_count.fetch_add(1) != kLostMessage)
         {
             return true;
         }
+
         lost_count.fetch_add(1);
         return false;
     };
@@ -148,6 +155,7 @@ TEST_P(porterSendRecvBidirLossTest, lost_data_is_retransmitted_by_either_role)
     global.max_payload = 1376;
     global.max_message_size = 8192;
     global.send_queue_depth = 64;
+
     // [状態] - PING を 100 [ms] ごとに送る unicast_bidir の 2 局を、中継役を通して接続する。
     global.udp_health_interval = porter_test_time_setting_ms(100U);
     global.udp_health_timeout = porter_test_time_setting_ms(10000U);
@@ -160,12 +168,15 @@ TEST_P(porterSendRecvBidirLossTest, lost_data_is_retransmitted_by_either_role)
     sender_service.dst_port = ports[1];
     receiver_service.src_port = ports[2];
     receiver_service.dst_port = ports[3];
+
     // [状態確認] - 受信者の役割の局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &receiver_service, POTR_ROLE_RECEIVER, 0U, nullptr, 0U, nullptr, 0U,
                                          receiver_callback, &receiver, nullptr));
+
     // [状態確認] - 送信者の役割の局の potr_service_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_service_open(&global, &sender_service, POTR_ROLE_SENDER, 0U, nullptr, 0U, nullptr, 0U,
                                          sender_callback, &sender, nullptr));
+
     // [状態確認] - 両方の局が接続の通知を受け取ること。
     ASSERT_TRUE(wait_for([] { return s_sender_events.connected > 0 && s_receiver_events.connected > 0; }));
     const bool sends_from_receiver = (param.role == POTR_ROLE_RECEIVER);
@@ -180,16 +191,19 @@ TEST_P(porterSendRecvBidirLossTest, lost_data_is_retransmitted_by_either_role)
         const uint8_t message = static_cast<uint8_t>(i);
 
         expected.push_back(i);
+
         // [手順] - param.role の局から、1 バイトのメッセージを 10 件、1 件ずつ送る。
         // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_service_send(source, POTR_PEER_NA, &message, 1U, POTR_SEND_BLOCKING, nullptr));
     }
+
     // [手順] - 相手の局が 10 件を受け取るまで待つ。
     const bool delivered = wait_for([&] { return destination.received.size() == static_cast<size_t>(kMessageCount); });
 
     // Assert
     EXPECT_TRUE(delivered);          // [確認_正常系] - 相手の局が 10 件を受け取ること。
     EXPECT_EQ(1, lost_count.load()); // [確認_正常系] - 中継役が DATA を 1 個だけ捨てたこと。
+
     {
         std::lock_guard<std::mutex> lock(s_mutex);
         EXPECT_EQ(expected, destination.received); // [確認_正常系] - 受け取った順序が、送った順序と一致すること。

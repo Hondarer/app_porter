@@ -650,6 +650,7 @@ static int open_service_impl(const potr_global_config *global, const potr_servic
     {
         result = potr_internal_bind_addrs_validate(&ctx->service, member_id, bind_addrs, bind_addr_count);
     }
+
     if (result == POTR_OK && check_config != 0)
     {
         if ((ctx->service.type < POTR_TYPE_UNICAST_RAW || ctx->service.type > POTR_TYPE_TCP_BIDIR) &&

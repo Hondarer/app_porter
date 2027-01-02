@@ -21,6 +21,7 @@ MOCK_WEAK_IMPL(potr_internal_peer_context *, potr_internal_peer_find_by_id, cons
     if (getTraceLevel() > TRACE_NONE)
     {
         printf("  > %s 0x%p, %d", __func__, (const void *)ctx, (int)peer_id);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> 0x%p\n", (void *)mock_ret);

@@ -52,6 +52,7 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
     std::vector<uint8_t> plain(kMaxMessageSize, 0x41);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + kMaxMessageSize + 64U);
     size_t compressed_len = compressed.size();
+
     // [状態確認] - max_message_size ちょうどのテスト入力を圧縮できること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
 
@@ -95,6 +96,7 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
 
     // Assert
     EXPECT_EQ(plain, actual_delivered); // [確認_正常系] - 展開結果が元データと一致すること。
+
     // [確認_正常系] - 単一圧縮パケットの展開後の大きさが slot.packet_expanded_size に記録されること。
     EXPECT_EQ(kMaxMessageSize, slot.packet_expanded_size);
 }
@@ -109,6 +111,7 @@ TEST(threadRecvSlotTest, compressed_message_one_over_max_message_size_skips_data
     std::vector<uint8_t> over_plain(kMaxMessageSize + 1U, 0x42);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + over_plain.size() + 64U);
     size_t compressed_len = compressed.size();
+
     // [状態確認] - max_message_size + 1 のテスト入力を圧縮できること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, over_plain.data(), over_plain.size()));
 
@@ -154,6 +157,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
     std::vector<uint8_t> plain(kMaxMessageSize, 0x43);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + kMaxMessageSize + 64U);
     size_t compressed_len = compressed.size();
+
     // [状態確認] - max_message_size ちょうどの入力を cplat_compress() で圧縮できること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
     ASSERT_GE(compressed_len, 2U); // [状態確認] - 圧縮結果が 2 フラグメントへ分割できる長さ (2 バイト以上) であること。
@@ -184,6 +188,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
     frag2.payload_size = static_cast<uint16_t>(compressed_len - split);
 
     std::vector<uint8_t> actual_delivered;
+
     // [状態] - 境界ちょうどの圧縮データを 2 フラグメントへ分割した受信入力を用意する。
 
     // Pre-Assert
@@ -206,6 +211,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_at_max_message_size_deliv
 
     // Assert
     EXPECT_EQ(plain, actual_delivered); // [確認_正常系] - 展開結果が元データと一致すること。
+
     // [確認_正常系] - 2 フラグメント圧縮メッセージの 1 パケットあたりの展開後の大きさが記録されること。
     EXPECT_EQ((kMaxMessageSize + 1U) / 2U, slot.packet_expanded_size);
 }
@@ -220,9 +226,11 @@ TEST(threadRecvSlotTest, fragments_in_same_packet_are_counted_as_one_packet)
     const std::vector<uint8_t> plain(kMaxMessageSize, 0x5AU);
     std::vector<uint8_t> compressed(kMaxMessageSize + 64U);
     size_t compressed_len = compressed.size();
+
     // [状態確認] - cplat_compress() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
     ASSERT_GE(compressed_len, 3U); // [状態確認] - 3 個の断片に分けられる長さであること。
+
     // [状態] - 圧縮したメッセージを 3 個に分けた断片を用意する。
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
@@ -275,6 +283,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     std::vector<uint8_t> over_plain(kMaxMessageSize + 1U, 0x44);
     std::vector<uint8_t> compressed(CPLAT_COMPRESS_HEADER_SIZE + over_plain.size() + 64U);
     size_t compressed_len = compressed.size();
+
     // [状態確認] - max_message_size + 1 の入力を cplat_compress() で圧縮できること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, over_plain.data(), over_plain.size()));
     ASSERT_GE(compressed_len, 2U); // [状態確認] - 圧縮結果が 2 フラグメントへ分割できる長さ (2 バイト以上) であること。
@@ -303,6 +312,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
     frag2.flags = POTR_FLAG_CONTINUATION;
     frag2.payload = compressed.data() + split;
     frag2.payload_size = static_cast<uint16_t>(compressed_len - split);
+
     // [状態] - max_message_size + 1 の圧縮データを 2 フラグメントへ分割した受信入力を用意する。
 
     // Pre-Assert
@@ -385,11 +395,14 @@ void PrintTo(const FragmentLossParam &, std::ostream *);
 void PrintTo(const FragmentLossParam &p, std::ostream *os)
 {
     *os << "name: \"" << p.name << "\", inputs:";
+
     for (const ElementInput &input : p.inputs)
     {
         *os << " " << input.first << "/" << input.second;
     }
+
     *os << ", expected:";
+
     for (const std::string &message : p.expected)
     {
         *os << " " << message;
@@ -440,6 +453,7 @@ TEST_P(threadRecvSlotFragmentLossTest, notifies_only_complete_messages)
         elem.flags = input.first;
         elem.payload = body.data();
         elem.payload_size = static_cast<uint16_t>(body.size());
+
         // [手順] - param.inputs の順に、エレメントを thread_recv_slot_deliver_payload_elem() へ渡す。
         thread_recv_slot_deliver_payload_elem(&slot, &elem);
     }
@@ -501,6 +515,7 @@ TEST_P(threadRecvSlotMessageLimitTest, message_over_limit_is_dropped_with_warnin
     std::vector<uint8_t> frag_buf(kMaxMessageSize);
     potr_context ctx = {};
     thread_recv_slot slot = {};
+
     // [状態] - max_message_size が 512 で、接続中の受信スロットを用意する。
     ctx.service.service_id = 1;
     ctx.global.max_message_size = kMaxMessageSize;
@@ -513,8 +528,10 @@ TEST_P(threadRecvSlotMessageLimitTest, message_over_limit_is_dropped_with_warnin
     // [Pre-Assert確認_正常系] - 上限ちょうどの 512 バイトのデータを、param.expected_deliveries 回通知すること。
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, kMaxMessageSize))
         .Times(static_cast<int>(param.expected_deliveries));
+
     // [Pre-Assert確認_異常系] - ほかの出力を、任意の回数行うこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _)).Times(AnyNumber());
+
     // [Pre-Assert確認_異常系] - 通知しない場合は、"message too large" を含む WARNING を 1 回出力すること。
     EXPECT_CALL(mock_cplat,
                 cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("message too large")))
@@ -556,6 +573,7 @@ TEST(threadRecvSlotTest, too_large_message_warning_is_written_each_time_count_do
     potr_context ctx = {};
     thread_recv_slot slot = {};
     potr_packet elem = {};
+
     // [状態] - max_message_size が 512 で、接続中の受信スロットを用意する。
     ctx.service.service_id = 1;
     ctx.global.max_message_size = 512U;
@@ -567,13 +585,16 @@ TEST(threadRecvSlotTest, too_large_message_warning_is_written_each_time_count_do
 
     // Pre-Assert
     InSequence order;
+
     // [Pre-Assert確認_異常系] - 1 件目で、受信した長さ、上限、件数を含む WARNING を 1 回出力すること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr,
                                                    HasSubstr("(received=1000 max_message_size=512 count=1)")))
         .Times(1);
+
     // [Pre-Assert確認_異常系] - 2 件目で WARNING を 1 回出力すること。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("count=2)")))
         .Times(1);
+
     // [Pre-Assert確認_異常系] - 4 件目で WARNING を 1 回出力すること。(3 件目と 5 件目では出力しないことの確認)
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_WARNING, nullptr, HasSubstr("count=4)")))
         .Times(1);
@@ -637,12 +658,14 @@ TEST_P(threadRecvSlotDroppedDataTest, dropped_data_is_recorded_only_for_tcp)
     ctx.recv_compress_buf = expand_buf.data();
     ctx.compress_buf_size = expand_buf.size();
     ctx.callback = dummy_callback;
+
     // [状態] - 論理接続の成立を param.is_alive にする。
     cplat_atomic_store_i32(&ctx.health_alive, param.is_alive, CPLAT_MEMORY_ORDER_RELEASE);
     thread_recv_slot_init_ctx(&slot, &ctx);
     elem.payload = input.data();
     elem.payload_size = param.payload_size;
     elem.flags = param.flags;
+
     // [状態] - potr_internal_flow_control_admit() から param.is_admitted に応じた結果を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _))
         .WillByDefault(Return((param.is_admitted != 0) ? POTR_OK : POTR_ERR_FULL));
@@ -655,6 +678,7 @@ TEST_P(threadRecvSlotDroppedDataTest, dropped_data_is_recorded_only_for_tcp)
     // Assert
     // [確認_正常系 回数=PARAM] - 捨てた記録が param.expected_dropped であること。
     EXPECT_EQ(param.expected_dropped, ctx.tcp_recv_data_dropped);
+
     // [確認_正常系 回数=PARAM] - 通知キューの超過の記録が param.expected_overflow であること。
     EXPECT_EQ(param.expected_overflow, slot.flow_overflow);
 }
@@ -729,6 +753,7 @@ TEST_P(threadRecvSlotLostDataTest, lost_data_is_recorded_with_first_fragment_num
     ctx.compress_buf_size = expand_buf.size();
     ctx.callback = dummy_callback;
     thread_recv_slot_init_ctx(&slot, &ctx);
+
     // [状態] - potr_internal_flow_control_admit() から is_admitted に応じた結果を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _))
         .WillByDefault([&is_admitted](potr_context *, potr_peer_id, uint32_t, const cplat_utc_time *, size_t)
@@ -753,6 +778,7 @@ TEST_P(threadRecvSlotLostDataTest, lost_data_is_recorded_with_first_fragment_num
         elem.payload = input.data();
         elem.payload_size = step.payload_size;
         elem.flags = step.flags;
+
         // [手順] - param.steps の順に、エレメントを受信スロットへ渡す。
         thread_recv_slot_deliver_payload_elem(&slot, &elem);
     }
@@ -868,6 +894,7 @@ TEST_P(threadRecvSlotJoinedTest, only_first_element_after_start_is_recorded)
     // [Pre-Assert確認_正常系 回数=PARAM] - 最初の続きの番号 10 を、param.expected_marks 回記録すること。
     EXPECT_CALL(mock_porter, thread_recv_session_note_lost_data(&slot, 10U, StrEq("first_fragment_missing")))
         .Times(param.expected_marks);
+
     // [Pre-Assert確認_正常系 回数=PARAM] - 続きの後に届いた、分割していないメッセージだけを通知すること。
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(&ctx, POTR_PEER_NA, POTR_EVENT_DATA, _, 100U)).Times(1);
 
@@ -882,6 +909,7 @@ TEST_P(threadRecvSlotJoinedTest, only_first_element_after_start_is_recorded)
         elem.payload = input.data();
         elem.payload_size = static_cast<uint16_t>(input.size());
         elem.flags = flags[i];
+
         // [手順] - 番号 10 から、途中の断片、最後の断片、分割していないメッセージ、先頭のない断片の順に渡す。
         thread_recv_slot_deliver_payload_elem(&slot, &elem);
     }

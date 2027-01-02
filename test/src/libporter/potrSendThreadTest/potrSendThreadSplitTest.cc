@@ -76,6 +76,7 @@ std::vector<uint8_t> make_data(size_t size, uint8_t seed)
     {
         data[i] = static_cast<uint8_t>(seed + i * 7U + (i >> 8U));
     }
+
     return data;
 }
 
@@ -107,12 +108,15 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         ctx.sock[0] = static_cast<cplat_socket>(5);
         ctx.tcp_conn_fd[0] = static_cast<cplat_socket>(7);
         cplat_atomic_store_i32(&ctx.tcp_active_paths, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
         for (size_t i = 0U; i < sizeof(ctx.service.encrypt_key); i++)
         {
             ctx.service.encrypt_key[i] = static_cast<uint8_t>(0xA0U + i);
         }
-        use_type(POTR_TYPE_UNICAST_BIDIR,
-                 POTR_SEND_BATCH_MAX_PACKETS); // [状態] - 自局の上限が 1,400 の unicast_bidir とする。
+
+        // [状態] - 自局の上限が 1,400 の unicast_bidir とする。
+        use_type(POTR_TYPE_UNICAST_BIDIR, POTR_SEND_BATCH_MAX_PACKETS);
+
         for (size_t i = 0U; i < 2U; i++)
         {
             peers[i] = {};
@@ -122,11 +126,13 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
             peers[i].dest_addr[0].port = cplat_hton16(static_cast<uint16_t>(9000U + i));
             delegate_real_cplat_local_lock_create(&peers[i].send_window_mutex);
         }
+
         // [状態] - ピア 5 とピア 6 を、lost_peer に指定されていない間だけ検索できるようにする。
         ON_CALL(mock_porter, potr_internal_peer_find_by_id(&ctx, _))
             .WillByDefault(
                 [this](const potr_context *, potr_peer_id id)
                 { return (id == lost_peer || id < 5U || id > 6U) ? nullptr : &peers[static_cast<size_t>(id - 5U)]; });
+
         // [状態] - DATA を控えに保持するときに、送信の通番を進め、送った時点で相手に届いたものとする。
         ON_CALL(mock_porter, potr_internal_window_send_push(_, _))
             .WillByDefault(
@@ -148,6 +154,7 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         {
             delegate_real_cplat_local_lock_dispose(peer.send_window_mutex);
         }
+
         delegate_real_cplat_local_lock_dispose(ctx.tcp_send_mutex[0]);
         delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
         delegate_real_cplat_local_lock_dispose(ctx.peers_mutex);
@@ -162,6 +169,7 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         {
             ctx.delivery.confirmed_seq = window->next_seq;
         }
+
         for (potr_internal_peer_context &peer : peers)
         {
             if (window == &peer.send_window)
@@ -265,6 +273,7 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
     void after_batch()
     {
         completions_at_batch.push_back(completions.size() + deferred_completions.size());
+
         if (on_batch)
         {
             on_batch(batch_sizes.size());
@@ -304,7 +313,9 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         {
             capacity -= POTR_CRYPTO_TAG_SIZE;
         }
+
         messages.push_back(make_data(size, seed));
+
         while (offset < size)
         {
             potr_internal_payload_elem entry = {};
@@ -315,10 +326,12 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
             {
                 flags |= POTR_FLAG_MORE_FRAG;
             }
+
             if (offset != 0U)
             {
                 flags |= POTR_FLAG_CONTINUATION;
             }
+
             entry.peer_id = peer_id;
             entry.flags = static_cast<uint16_t>(flags);
             entry.payload_size = static_cast<uint16_t>(chunk);
@@ -337,12 +350,15 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
 
         completed.store(0U);
         const int ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
+
         // [手順] - 登録したすべてのエントリの完了が記録されるまで待つ。
         while (completed.load() < n_entries && std::chrono::steady_clock::now() < deadline)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+
         potr_internal_send_thread_stop(&ctx); // [手順] - 送信スレッドを停止して終了を待つ。
+
         return ret;
     }
     // [サブ手順終了]
@@ -353,11 +369,14 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         {
             return empty_result;
         }
+
         *out = queue.front();
+
         if (remove != 0)
         {
             queue.pop_front();
         }
+
         return POTR_OK;
     }
 
@@ -376,10 +395,12 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
                                                                       : static_cast<potr_peer_id>(6U));
         const int parse_ret = potr_internal_packet_parse(&packet, wire, size);
         EXPECT_EQ(POTR_OK, parse_ret);
+
         if (parse_ret != POTR_OK || (packet.flags & POTR_FLAG_DATA) == 0U)
         {
             return;
         }
+
         if (ctx.service.encrypt_enabled != 0)
         {
             uint8_t key[POTR_CRYPTO_KEY_SIZE] = {};
@@ -401,6 +422,7 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
                             static_cast<uint32_t>(elem.payload_size),
                             std::vector<uint8_t>(elem.payload, elem.payload + elem.payload_size)});
         }
+
         packets.push_back(sent);
     }
 
@@ -416,6 +438,7 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
             {
                 continue;
             }
+
             for (const SentElement &element : packet.elements)
             {
                 if ((element.flags & POTR_FLAG_CONTINUATION) == 0U)
@@ -426,7 +449,9 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
                 {
                     continue;
                 }
+
                 message.insert(message.end(), element.data.begin(), element.data.end());
+
                 if ((element.flags & POTR_FLAG_MORE_FRAG) == 0U)
                 {
                     result.push_back(message);
@@ -434,6 +459,7 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
                 }
             }
         }
+
         return result;
     }
 
@@ -445,6 +471,7 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         {
             largest = (std::max)(largest, packets[i].payload_size);
         }
+
         return largest;
     }
 
@@ -456,12 +483,15 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
         for (const SentPacket &packet : packets)
         {
             std::vector<std::pair<uint32_t, uint32_t>> elements;
+
             for (const SentElement &element : packet.elements)
             {
                 elements.emplace_back(element.size, element.flags);
             }
+
             result.push_back(elements);
         }
+
         return result;
     }
 
@@ -497,8 +527,10 @@ TEST_P(potrSendThreadSplitTest, splits_to_peer_limit_and_fills_remainder)
     ctx.service.encrypt_enabled = param.encrypt_enabled;
     use_type(param.type, param.batch_cap);
     set_peer_limit(param.peer_limit);
+
     // [状態] - 通信種別が param.type、相手の値が param.peer_limit、まとめ送りの上限が param.batch_cap の送信者とする。
     const potr_peer_id peer_id = is_multi_peer_type(param.type) ? 5U : POTR_PEER_NA;
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage]
     addMessage(param.message_size, 0x10U, peer_id); // [状態] - param.message_size バイトのメッセージを登録する。
     const size_t n_entries = queue.size();
@@ -511,12 +543,16 @@ TEST_P(potrSendThreadSplitTest, splits_to_peer_limit_and_fills_remainder)
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 送信スレッドの開始に成功すること。
+
     // [確認_正常系] - 認証タグを含むペイロードの長さが、相手の値を超えないこと。
     EXPECT_GE(static_cast<size_t>(param.peer_limit), largest_payload());
+
     // [確認_正常系] - 外側パケットの数が param.expected_packets であること。
     EXPECT_EQ(param.expected_packets, packets.size());
+
     // [確認_正常系] - 受信側の規則で復元すると、元のメッセージ 1 件になること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[0]}), reassemble(peer_id));
+
     // [確認_正常系] - 登録した件数と同じ回数だけ、成功として完了を記録すること。
     EXPECT_EQ(std::vector<int>(n_entries, POTR_OK), completions);
 }
@@ -552,12 +588,13 @@ TEST_F(potrSendThreadSplitRuleTest, pieces_keep_flags_and_following_message_is_p
 {
     // Arrange
     set_peer_limit(100U); // [状態] - 相手の値を 100 とする。
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=4]
-    addMessage(200U, 0x10U, POTR_PEER_NA,
-               POTR_FLAG_COMPRESSED); // [状態] - 圧縮済みで 200 バイトのメッセージを登録する。
-    addMessage(20U, 0x20U);           // [状態] - 20 バイトのメッセージを登録する。
-    addMessage(94U, 0x30U);           // [状態] - 相手の値ちょうどのエレメントになる 94 バイトのメッセージを登録する。
-    addMessage(95U, 0x40U);           // [状態] - 相手の値を 1 バイト超える 95 バイトのメッセージを登録する。
+    // [状態] - 圧縮済みで 200 バイトのメッセージを登録する。
+    addMessage(200U, 0x10U, POTR_PEER_NA, POTR_FLAG_COMPRESSED);
+    addMessage(20U, 0x20U); // [状態] - 20 バイトのメッセージを登録する。
+    addMessage(94U, 0x30U); // [状態] - 相手の値ちょうどのエレメントになる 94 バイトのメッセージを登録する。
+    addMessage(95U, 0x40U); // [状態] - 相手の値を 1 バイト超える 95 バイトのメッセージを登録する。
 
     // Pre-Assert
 
@@ -575,6 +612,7 @@ TEST_F(potrSendThreadSplitRuleTest, pieces_keep_flags_and_following_message_is_p
                   {{94U, POTR_FLAG_MORE_FRAG}},
                   {{1U, POTR_FLAG_CONTINUATION}}}),
               layout());
+
     // [確認_正常系] - 4 件の完了を、1 回ずつ成功として記録すること。
     EXPECT_EQ(std::vector<int>(4U, POTR_OK), completions);
 }
@@ -586,13 +624,15 @@ TEST_F(potrSendThreadSplitRuleTest, entry_over_batch_is_continued_within_allowan
 {
     // Arrange
     set_peer_limit(64U);
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(8U, 0x10U);
-    addMessage(
-        1394U,
-        0x20U); // [状態] - 相手の値を 64 とし、1 件で 25 個に分かれるメッセージを、短いメッセージの後に登録する。
+
+    // [状態] - 相手の値を 64 とし、1 件で 25 個に分かれるメッセージを、短いメッセージの後に登録する。
+    addMessage(1394U, 0x20U);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD, CPLAT_MEMORY_ORDER_RELAXED);
     int judged = 0;
+
     // [状態] - 相手から送出上限を受けていて、送出できる数を、1 回目は 1 個、以降は 7 個と判定するものとする。
     ON_CALL(mock_porter, potr_internal_flow_control_suppressed(&ctx, _, _, _))
         .WillByDefault(
@@ -612,10 +652,13 @@ TEST_F(potrSendThreadSplitRuleTest, entry_over_batch_is_continued_within_allowan
     // [確認_正常系] - 1 回のまとめ送りで、判定した数を超えて送らないこと。
     EXPECT_EQ((std::vector<size_t>{1U, 7U, 7U, 7U, 4U}), batch_sizes);
     EXPECT_EQ(5, judged); // [確認_正常系] - まとめ送りのたびに、送出できる数を判定し直すこと。
+
     // [確認_正常系] - 短いメッセージの完了は 1 回目の後に、分けた 1 件の完了は最後のまとめ送りの後に記録すること。
     EXPECT_EQ((std::vector<size_t>{0U, 1U, 1U, 1U, 1U}), completions_at_batch);
-    EXPECT_EQ((std::vector<int>{POTR_OK, POTR_OK}),
-              completions); // [確認_正常系] - 完了を 1 件に 1 回だけ記録すること。
+
+    // [確認_正常系] - 完了を 1 件に 1 回だけ記録すること。
+    EXPECT_EQ((std::vector<int>{POTR_OK, POTR_OK}), completions);
+
     // [確認_正常系] - 受信側の規則で復元すると、元の 2 件になること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[0], messages[1]}), reassemble(POTR_PEER_NA));
 }
@@ -627,8 +670,9 @@ TEST_F(potrSendThreadSplitRuleTest, changed_limit_is_applied_from_next_batch)
 {
     // Arrange
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage]
-    addMessage(40U * (kOwnLimit - POTR_PAYLOAD_ELEM_HDR_SIZE),
-               0x10U); // [状態] - 相手の値が分からない間に、40 個の断片に分かれるメッセージを登録する。
+    // [状態] - 相手の値が分からない間に、40 個の断片に分かれるメッセージを登録する。
+    addMessage(40U * (kOwnLimit - POTR_PAYLOAD_ELEM_HDR_SIZE), 0x10U);
+
     // [状態] - 1 回目のまとめ送りの後に相手の値を 200 とし、2 回目の後に 1,000 へ大きくする。
     on_batch = [this](size_t n_batches)
     {
@@ -650,12 +694,14 @@ TEST_F(potrSendThreadSplitRuleTest, changed_limit_is_applied_from_next_batch)
 
     // Assert
     ASSERT_LT(32U, packets.size()); // [確認_正常系] - 3 回以上のまとめ送りに分かれること。
+
     // [確認_正常系] - 値が分からない間は、待たずに自局の上限の大きさで送ること。
     EXPECT_EQ(kOwnLimit, packets[0].payload_size);
     EXPECT_EQ(200U, packets[16].payload_size);  // [確認_正常系] - 2 回目のまとめ送りから、200 に合わせること。
     EXPECT_GE(200U, packets[31].payload_size);  // [確認_正常系] - 2 回目のまとめ送りの最後も、200 以下であること。
     EXPECT_EQ(1000U, packets[32].payload_size); // [確認_正常系] - 3 回目のまとめ送りから、1,000 に合わせること。
     EXPECT_GE(1000U, largest_payload(32U));     // [確認_正常系] - 以降は、1,000 を超えないこと。
+
     // [確認_正常系] - 受信側の規則で復元すると、元のメッセージになること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[0]}), reassemble(POTR_PEER_NA));
     EXPECT_EQ(std::vector<int>(40U, POTR_OK), completions); // [確認_正常系] - 40 件の完了を 1 回ずつ記録すること。
@@ -673,6 +719,7 @@ TEST_F(potrSendThreadSplitRuleTest, failure_in_middle_of_entry_completes_once)
     available.data_paths = 1U;
     available.selected_paths = 1U;
     disconnected.disconnected = 1U;
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(3000U, 0x10U); // [状態] - 3 件に分かれるメッセージを登録する。
     addMessage(8U, 0x20U);    // [状態] - 分割されないメッセージを登録する。
@@ -693,6 +740,7 @@ TEST_F(potrSendThreadSplitRuleTest, failure_in_middle_of_entry_completes_once)
     // [確認_異常系] - 途中まで送った 1 件と残りの 2 件を失敗、次のメッセージを成功として、1 回ずつ記録すること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_DISCONNECTED, POTR_ERR_DISCONNECTED, POTR_ERR_DISCONNECTED, POTR_OK}),
               completions);
+
     // [確認_正常系] - 受信側の規則で復元すると、次のメッセージだけになること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[1]}), reassemble(POTR_PEER_NA));
 }
@@ -704,8 +752,10 @@ TEST_F(potrSendThreadSplitRuleTest, fatal_error_in_middle_of_entry_completes_onc
 {
     // Arrange
     set_peer_limit(64U); // [状態] - 相手の値を 64 とする。
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage]
     addMessage(1394U, 0x10U); // [状態] - 1 件で 25 個に分かれるメッセージを登録する。
+
     // [状態] - 1 回目のまとめ送りの後に、サービスを POTR_ERR_IO の異常とする。
     on_batch = [this](size_t) { cplat_atomic_store_i32(&ctx.fatal_error, POTR_ERR_IO, CPLAT_MEMORY_ORDER_RELEASE); };
 
@@ -717,6 +767,7 @@ TEST_F(potrSendThreadSplitRuleTest, fatal_error_in_middle_of_entry_completes_onc
 
     // Assert
     EXPECT_EQ((std::vector<size_t>{16U}), batch_sizes); // [確認_異常系] - 異常の後は、続きを送らないこと。
+
     // [確認_異常系] - 途中の 1 件を、異常の理由で 1 回だけ失敗とすること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_IO}), completions);
 }
@@ -728,8 +779,10 @@ TEST_F(potrSendThreadSplitRuleTest, service_stop_in_middle_of_entry_sends_rest)
 {
     // Arrange
     set_peer_limit(64U); // [状態] - 相手の値を 64 とする。
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage]
     addMessage(1394U, 0x10U); // [状態] - 1 件で 25 個に分かれるメッセージを登録する。
+
     // [状態] - 1 回目のまとめ送りの後に、終了要求を出す。
     on_batch = [this](size_t) { cplat_atomic_store_i32(&ctx.send_thread_running, 0, CPLAT_MEMORY_ORDER_RELEASE); };
 
@@ -753,6 +806,7 @@ TEST_F(potrSendThreadSplitRuleTest, entry_to_be_split_does_not_wait_for_packing)
     set_peer_limit(100U);
     ctx.service.pack_wait.control = POTR_TIME_CONTROL_VALUE;
     ctx.service.pack_wait.value = cplat_timespan{1, 0}; // [状態] - 相手の値を 100、パッキング待ちを 1 秒とする。
+
     // [状態] - 待つ前に期限が過ぎないよう、cplat_monotonic_time_now() から、出力引数に 1 秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
@@ -761,6 +815,7 @@ TEST_F(potrSendThreadSplitRuleTest, entry_to_be_split_does_not_wait_for_packing)
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(94U, 0x10U); // [状態] - 相手の値ちょうどのメッセージを登録する。
     addMessage(95U, 0x20U); // [状態] - 相手の値を 1 バイト超えるメッセージを登録する。
@@ -792,6 +847,7 @@ TEST_F(potrSendThreadSplitRuleTest, pack_wait_fills_up_to_peer_limit)
     set_peer_limit(100U);
     ctx.service.pack_wait.control = POTR_TIME_CONTROL_VALUE;
     ctx.service.pack_wait.value = cplat_timespan{1, 0}; // [状態] - 相手の値を 100、パッキング待ちを 1 秒とする。
+
     // [状態] - 待つ前に期限が過ぎないよう、cplat_monotonic_time_now() から、出力引数に 1 秒の時刻を設定して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
@@ -800,6 +856,7 @@ TEST_F(potrSendThreadSplitRuleTest, pack_wait_fills_up_to_peer_limit)
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+
     // [状態] - エレメントが 50 バイトになるメッセージを 3 件登録する。
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=3]
     addMessage(44U, 0x10U);
@@ -828,6 +885,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_peers_have_own_limit)
     cplat_atomic_store_u32(&peers[0].payload_limit, 600U, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u32(&peers[1].payload_limit, 9000U, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u32(&ctx.peer_payload_limit, 64U, CPLAT_MEMORY_ORDER_RELEASE);
+
     // [状態] - ピア 5 の値が 600、ピア 6 の値が自局の上限より大きい 9,000 の N:1 サーバーとする。
     // [状態] - 両方のピア宛てに、5,000 バイトのメッセージを登録する。
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
@@ -844,8 +902,10 @@ TEST_F(potrSendThreadSplitRuleTest, n1_peers_have_own_limit)
     ASSERT_EQ(13U, packets.size());                // [確認_正常系] - ピア 5 宛てが 9 個、ピア 6 宛てが 4 個であること。
     EXPECT_EQ(600U, packets[0].payload_size);      // [確認_正常系] - ピア 5 には、600 の大きさで送ること。
     EXPECT_EQ(kOwnLimit, packets[9].payload_size); // [確認_正常系] - ピア 6 には、自局の上限の大きさで送ること。
+
     // [確認_正常系] - ピア 5 宛てが、元のメッセージに戻ること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[0]}), reassemble(5U));
+
     // [確認_正常系] - ピア 6 宛てが、元のメッセージに戻ること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[1]}), reassemble(6U));
 }
@@ -859,6 +919,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_rest_of_entry_is_deferred_when_suppressed
     use_type(POTR_TYPE_UNICAST_BIDIR_N1, POTR_SEND_BATCH_MAX_PACKETS);
     set_peer_limit(64U);
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
+
     // [状態] - ピアの値が 64 で、送出上限を保持しているピアがある N:1 サーバーとする。
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=3]
     addMessage(1394U, 0x10U, 5U); // [状態] - ピア 5 宛てに、1 件で 25 個に分かれるメッセージを登録する。
@@ -866,6 +927,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_rest_of_entry_is_deferred_when_suppressed
     addMessage(8U, 0x30U, 6U);    // [状態] - ピア 6 宛てに、短いメッセージを登録する。
     int suppressed = 0;
     int deferred_sends = 0;
+
     // [状態] - ピア 5 は、suppressed が 1 の間は抑制中とし、それ以外は 10 個まで送れるものとする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, _, _, _, _))
         .WillByDefault(
@@ -878,6 +940,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_rest_of_entry_is_deferred_when_suppressed
                 }
                 return (id == 5U) ? suppressed : 0;
             });
+
     // [状態] - 1 回目のまとめ送りの後にピア 5 を抑制中とし、保留した残りを 3 個送った時点でも、もう一度抑制中とする。
     on_batch = [&](size_t n_batches)
     {
@@ -887,6 +950,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_rest_of_entry_is_deferred_when_suppressed
         }
     };
     on_idle = [&]() { suppressed = 0; }; // [状態] - 送信キューが空になった後の待ちで、抑制を解く。
+
     // [状態] - 保留したエントリがなくなった後の取り出しでは、停止を返す。
 
     // Pre-Assert
@@ -898,16 +962,21 @@ TEST_F(potrSendThreadSplitRuleTest, n1_rest_of_entry_is_deferred_when_suppressed
     // Assert
     ASSERT_LT(11U, packets.size()); // [確認_正常系] - まとめ送りの 10 個の後にも送ること。
     EXPECT_EQ(10U, batch_sizes[0]); // [確認_正常系] - 1 回目のまとめ送りが、送出できる数の 10 個であること。
+
     // [確認_正常系] - ピア 5 の抑制中に、ピア 6 宛てのメッセージを先に送ること。
     EXPECT_EQ(static_cast<potr_peer_id>(6U), packets[10].peer_id);
+
     // [確認_正常系] - ピア 5 宛ての 2 件が、登録した順に元のメッセージに戻ること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[0], messages[1]}), reassemble(5U));
     EXPECT_GE(64U, largest_payload()); // [確認_正常系] - 保留した残りも、相手の値を超えない大きさで送ること。
+
     // [確認_正常系] - 保留しなかったピア 6 宛ての 1 件だけを、キューの順序で完了させること。
     EXPECT_EQ((std::vector<int>{POTR_OK}), completions);
+
     // [確認_正常系] - 途中から保留した 1 件と、次の 1 件を、1 回ずつ成功として完了させること。
     EXPECT_EQ((std::vector<std::pair<uint64_t, int>>{{1U, POTR_OK}, {2U, POTR_OK}}), deferred_completions);
     EXPECT_EQ(0, peers[0].flow_deferred_entries); // [確認_正常系] - ピア 5 の保留の件数が 0 に戻ること。
+
     // [確認_正常系] - 保留の総数が 0 に戻ること。
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
@@ -922,10 +991,12 @@ TEST_F(potrSendThreadSplitRuleTest, n1_deferred_fragments_fill_remainder)
     set_peer_limit(1276U);
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     int suppressed = 1;
+
     // [状態] - ピアの値が 1,276 で、ピア 5 が最初から抑制中の N:1 サーバーとする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, _, _, _, _))
         .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
                        { return suppressed; });
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(3000U, 0x10U, 5U);        // [状態] - ピア 5 宛てに、3 件の断片に分かれるメッセージを登録する。
     addMessage(8U, 0x20U, 5U);           // [状態] - ピア 5 宛てに、短いメッセージを登録する。
@@ -945,10 +1016,12 @@ TEST_F(potrSendThreadSplitRuleTest, n1_deferred_fragments_fill_remainder)
                   {{254U, kFragmentFlags}, {212U, POTR_FLAG_CONTINUATION}},
                   {{8U, 0U}}}),
               layout());
+
     // [確認_正常系] - 4 件を、登録した順に 1 回ずつ成功として完了させること。
     EXPECT_EQ((std::vector<std::pair<uint64_t, int>>{{1U, POTR_OK}, {2U, POTR_OK}, {3U, POTR_OK}, {4U, POTR_OK}}),
               deferred_completions);
     EXPECT_EQ(0, peers[0].flow_deferred_entries); // [確認_正常系] - ピア 5 の保留の件数が 0 に戻ること。
+
     // [確認_正常系] - 保留の総数が 0 に戻ること。
     EXPECT_EQ(0, cplat_atomic_load_i32(&ctx.flow_deferred_total, CPLAT_MEMORY_ORDER_ACQUIRE));
 }
@@ -964,10 +1037,12 @@ TEST_F(potrSendThreadSplitRuleTest, n1_deferred_failure_completes_packed_fragmen
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     int suppressed = 1;
     int selections = 0;
+
     // [状態] - ピアの値が 1,276 で、ピア 5 が最初から抑制中の N:1 サーバーとする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, _, _, _, _))
         .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
                        { return suppressed; });
+
     // [状態] - 2 個目のパケットだけ、送れる経路がないことを表す結果を返す。
     ON_CALL(mock_porter, potr_internal_path_group_select(&ctx, &peers[0], _))
         .WillByDefault(
@@ -979,6 +1054,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_deferred_failure_completes_packed_fragmen
                 selection->disconnected = (++selections == 2) ? 1U : 0U;
                 return POTR_OK;
             });
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(3000U, 0x10U, 5U);        // [状態] - ピア 5 宛てに、3 件の断片に分かれるメッセージを登録する。
     addMessage(8U, 0x20U, 5U);           // [状態] - ピア 5 宛てに、短いメッセージを登録する。
@@ -996,6 +1072,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_deferred_failure_completes_packed_fragmen
         (std::vector<std::pair<uint64_t, int>>{
             {1U, POTR_ERR_DISCONNECTED}, {2U, POTR_ERR_DISCONNECTED}, {3U, POTR_ERR_DISCONNECTED}, {4U, POTR_OK}}),
         deferred_completions);
+
     // [確認_正常系] - 受信側の規則で復元すると、次のメッセージだけになること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[1]}), reassemble(5U));
     EXPECT_EQ(0, peers[0].flow_deferred_entries); // [確認_正常系] - ピア 5 の保留の件数が 0 に戻ること。
@@ -1011,12 +1088,15 @@ TEST_F(potrSendThreadSplitRuleTest, n1_service_stop_in_middle_of_deferred_entry_
     set_peer_limit(64U);
     cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     int suppressed = 1;
+
     // [状態] - ピアの値が 64 で、ピア 5 が最初から抑制中の N:1 サーバーとする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(&ctx, _, _, _, _))
         .WillByDefault([&](potr_context *, potr_peer_id, cplat_monotonic_time, int *, uint32_t *)
                        { return suppressed; });
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage]
     addMessage(1394U, 0x10U, 5U); // [状態] - ピア 5 宛てに、1 件で 25 個に分かれるメッセージを登録する。
+
     // [状態] - 保留した後の待ちで抑制を解き、2 個送った時点で再び抑制中とし、次の待ちで終了要求を出す。
     on_idle = [&]()
     {
@@ -1039,6 +1119,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_service_stop_in_middle_of_deferred_entry_
 
     // Assert
     EXPECT_EQ(2U, packets.size()); // [確認_正常系] - 再び抑制に入った後は、続きを送らないこと。
+
     // [確認_異常系] - 途中の 1 件を、中止として 1 回だけ完了させること。
     EXPECT_EQ((std::vector<std::pair<uint64_t, int>>{{1U, POTR_ERR_CANCELED}}), deferred_completions);
     EXPECT_TRUE(completions.empty()); // [確認_正常系] - キューの順序での完了を記録しないこと。
@@ -1057,6 +1138,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_failure_before_end_of_entry_completes_onc
     available.data_paths = 1U;
     available.selected_paths = 1U;
     disconnected.disconnected = 1U;
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(2000U, 0x10U, 5U); // [状態] - ピア 5 宛てに、2 件の断片に分かれるメッセージを登録する。
     addMessage(8U, 0x20U, 5U);    // [状態] - ピア 5 宛てに、短いメッセージを登録する。
@@ -1075,6 +1157,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_failure_before_end_of_entry_completes_onc
     // Assert
     // [確認_異常系] - 途中の 1 件と残りの 1 件を失敗、次のメッセージを成功として、1 回ずつ記録すること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_DISCONNECTED, POTR_ERR_DISCONNECTED, POTR_OK}), completions);
+
     // [確認_正常系] - 受信側の規則で復元すると、次のメッセージだけになること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[1]}), reassemble(5U));
 }
@@ -1087,6 +1170,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_disconnect_in_middle_of_entry_completes_o
     // Arrange
     use_type(POTR_TYPE_UNICAST_BIDIR_N1, POTR_SEND_BATCH_MAX_PACKETS);
     set_peer_limit(64U); // [状態] - ピアの値が 64 の N:1 サーバーとする。
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(2000U, 0x10U, 5U);                  // [状態] - ピア 5 宛てに、2 件の断片に分かれるメッセージを登録する。
     addMessage(8U, 0x20U, 6U);                     // [状態] - ピア 6 宛てに、短いメッセージを登録する。
@@ -1100,6 +1184,7 @@ TEST_F(potrSendThreadSplitRuleTest, n1_disconnect_in_middle_of_entry_completes_o
 
     // Assert
     EXPECT_EQ(17U, packets.size()); // [確認_異常系] - 切断の後は、ピア 6 宛ての 1 個だけを送ること。
+
     // [確認_異常系] - ピア 5 宛ての 2 件を切断による失敗、ピア 6 宛てを成功として、1 回ずつ記録すること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_DISCONNECTED, POTR_ERR_DISCONNECTED, POTR_OK}), completions);
 }
@@ -1112,10 +1197,12 @@ TEST_F(potrSendThreadSplitRuleTest, group_drop_in_middle_of_entry_completes_once
     // Arrange
     use_type(POTR_TYPE_UNICAST_RAW_GROUP, POTR_SEND_BATCH_MAX_PACKETS);
     set_peer_limit(64U); // [状態] - 相手の値が 64 の unicast_raw_group とする。
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(2000U, 0x10U, 5U);      // [状態] - 相手 5 宛てに、2 件の断片に分かれるメッセージを登録する。
     addMessage(8U, 0x20U, 5U);         // [状態] - 相手 5 宛てに、短いメッセージを登録する。
     queue.back().peer_drop_epoch = 1U; // [状態] - 最後の 1 件だけを、捨てた後の世代 1 で登録した DATA とする。
+
     // [状態] - 1 回目のまとめ送りの後に、相手 5 宛ての未送信の DATA を捨て、世代を 1 に進める。
     on_batch = [this](size_t) { peers[0].send_drop_epoch = 1U; };
 
@@ -1128,6 +1215,7 @@ TEST_F(potrSendThreadSplitRuleTest, group_drop_in_middle_of_entry_completes_once
     // Assert
     // [確認_異常系] - 捨てた 2 件を失敗、捨てた後に登録した 1 件を成功として、1 回ずつ記録すること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_DISCONNECTED, POTR_ERR_DISCONNECTED, POTR_OK}), completions);
+
     // [確認_正常系] - 受信側の規則で復元すると、捨てた後に登録したメッセージだけになること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[1]}), reassemble(5U));
 }
@@ -1139,10 +1227,12 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_does_not_write_oversized_packet_to_repla
 {
     // Arrange
     use_type(POTR_TYPE_TCP, POTR_SEND_BATCH_MAX_PACKETS); // [状態] - 相手の値が分からない TCP の送信者とする。
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(1394U, 0x10U); // [状態] - 自局の上限ちょうどのメッセージを登録する。
     addMessage(1394U, 0x20U); // [状態] - 同じ長さのメッセージを、もう 1 件登録する。
     int selections = 0;
+
     // [状態] - 経路を選ぶ 1 回目の時点で、相手の値を 600 に替える。
     ON_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _))
         .WillByDefault(
@@ -1169,6 +1259,7 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_does_not_write_oversized_packet_to_repla
     // [確認_異常系] - 替わる前に組み立てた 1 件を切断による失敗、次の 1 件を成功として記録すること。
     EXPECT_EQ((std::vector<int>{POTR_ERR_DISCONNECTED, POTR_OK}), completions);
     EXPECT_GE(600U, largest_payload()); // [確認_正常系] - 相手の値を超えるパケットを書き込まないこと。
+
     // [確認_正常系] - 受信側の規則で復元すると、次のメッセージだけになること。
     EXPECT_EQ((std::vector<std::vector<uint8_t>>{messages[1]}), reassemble(POTR_PEER_NA));
 }
@@ -1183,6 +1274,7 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_replay_is_skipped_when_retained_data_exc
     ctx.path_group_state.resend_group = 1U;
     const std::vector<uint8_t> retained_small(100U, 0U);
     const std::vector<uint8_t> retained_large(600U, 0U);
+
     // [状態] - 平文が 100 バイトと 600 バイトの DATA を、控えに保持した TCP の送信者とする。
     ON_CALL(mock_porter, potr_internal_window_send_get(&ctx.send_window, _, _))
         .WillByDefault(
@@ -1192,6 +1284,7 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_replay_is_skipped_when_retained_data_exc
                 const potr_internal_packet_session_hdr identity = {};
                 return potr_internal_packet_build_packed(out, &identity, seq, payload.data(), payload.size(), 256U);
             });
+
     // [状態] - 経路の切り替えにより、控えの送り直しが必要な状態とする。
     ON_CALL(mock_porter, potr_internal_path_group_select(&ctx, nullptr, _))
         .WillByDefault(
@@ -1210,8 +1303,10 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_replay_is_skipped_when_retained_data_exc
     // Act
     ctx.send_window.next_seq = 2U;
     set_peer_limit(600U);
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage]
     addMessage(8U, 0x10U);
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.runQueue]
     (void)runQueue(); // [手順] - 控えがすべて収まる値 600 の相手へ、短いメッセージを送る。
     const size_t exact_packets = packets.size();
@@ -1220,8 +1315,10 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_replay_is_skipped_when_retained_data_exc
     ctx.path_group_state.resend_group = 1U;
     ctx.send_window.next_seq = 2U;
     set_peer_limit(599U);
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage]
     addMessage(8U, 0x20U);
+
     // [サブ手順参照 名前=potrSendThreadSplitTest.runQueue]
     (void)runQueue(); // [手順] - 控えの 1 個が 1 バイト超える値 599 の相手へ、短いメッセージを送る。
     const size_t over_packets = packets.size();
@@ -1229,8 +1326,10 @@ TEST_F(potrSendThreadSplitRuleTest, tcp_replay_is_skipped_when_retained_data_exc
     // Assert
     EXPECT_EQ(3U, exact_packets);      // [確認_正常系] - 収まる場合は、控えの 2 個と新しい 1 個を送ること。
     EXPECT_EQ(0U, exact_resend_group); // [確認_正常系] - 送り直しの後は、送り直しの要求を消すこと。
-    EXPECT_EQ(1U,
-              over_packets); // [確認_正常系] - 収まらない控えがある場合は、控えを送らず、新しい 1 個だけを送ること。
+
+    // [確認_正常系] - 収まらない控えがある場合は、控えを送らず、新しい 1 個だけを送ること。
+    EXPECT_EQ(1U, over_packets);
+
     // [確認_正常系] - 控えを送らない場合も、送り直しの要求を消すこと。
     EXPECT_EQ(0U, static_cast<uint32_t>(ctx.path_group_state.resend_group));
     EXPECT_EQ((std::vector<int>{POTR_OK, POTR_OK}), completions); // [確認_正常系] - どちらの送信も成功すること。

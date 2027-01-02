@@ -73,6 +73,7 @@ class PorterLongTempDir
   private:
     /** 一時ディレクトリの配下へ加える長さの下限 [文字]。 */
     static constexpr size_t ADDED_MIN_LEN = 300U;
+
     /** 加える階層 1 つの名前の長さ [文字]。 */
     static constexpr size_t NAME_LEN = 50U;
 
@@ -82,7 +83,9 @@ class PorterLongTempDir
         {
             return false;
         }
+
         created_.push_back(dir);
+
         return true;
     }
 

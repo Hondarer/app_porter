@@ -40,6 +40,7 @@ MOCK_WEAK_IMPL(int, potr_service_open_from_config, const char *config_path, int6
         printf("  > %s %p, %lld, %d, %u, %p, %zu, %p, %zu, %p, %p", __func__, (const void *)config_path,
                (long long)service_id, (int)role, (unsigned int)member_id, (const void *)bind_addrs, bind_addr_count,
                (const void *)blocks, block_count, (void *)callback, (void *)handle);
+
         if (getTraceLevel() >= TRACE_DETAIL)
         {
             printf(" -> %d\n", mock_ret);

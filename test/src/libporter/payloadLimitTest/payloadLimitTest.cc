@@ -62,6 +62,7 @@ TEST_P(payloadLimitTest, takes_only_valid_and_newest_value)
     packet.tx_counter = param.counter_low;
     window.highest.hi = param.highest_high;
     window.highest.lo = param.highest_low;
+
     // [状態] - 自局の上限が param.announced、送出番号が param.counter_high と param.counter_low の、受理済みのパケットを用意する。
     // [状態] - 受信済みの最大の番号が param.highest_high と param.highest_low の、受信の記録を用意する。
     cplat_atomic_store_u32(&limit, 9000U, CPLAT_MEMORY_ORDER_RELAXED); // [状態] - いまの値を 9,000 とする。
@@ -71,15 +72,18 @@ TEST_P(payloadLimitTest, takes_only_valid_and_newest_value)
     // Act
     // [手順] - 採用してよい値を取り出す。
     const uint32_t actual = potr_internal_payload_limit_from_packet(&window, &packet, wire);
+
     // [手順] - 同じパケットの値を 2 回取り込む。
     const int first_changed = potr_internal_payload_limit_observe(&limit, &window, &packet, wire);
     const int second_changed = potr_internal_payload_limit_observe(&limit, &window, &packet, wire);
 
     // Assert
     EXPECT_EQ(param.expected, actual); // [確認_正常系] - 採用する値が param.expected であること。
+
     // [確認_正常系] - 採用する値がある場合だけ、1 回目の取り込みで値が変わったことを返すこと。
     EXPECT_EQ((param.expected != 0U) ? 1 : 0, first_changed);
     EXPECT_EQ(0, second_changed); // [確認_正常系] - 同じ値の 2 回目の取り込みでは、変わらないことを返すこと。
+
     // [確認_正常系] - 採用する値がある場合はその値に、ない場合はいまの値のままになること。
     EXPECT_EQ((param.expected != 0U) ? param.expected : 9000U,
               cplat_atomic_load_u32(&limit, CPLAT_MEMORY_ORDER_RELAXED));

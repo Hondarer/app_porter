@@ -29,12 +29,14 @@ TEST(potrContextTest, raw_base_types)
         POTR_TYPE_TCP,       POTR_TYPE_TCP_BIDIR, POTR_TYPE_UNICAST_RAW_GROUP,
     };
     potr_type actual[CPLAT_COUNTOF(s_types)] = {};
+
     // Pre-Assert
     // Act
     for (size_t i = 0; i < CPLAT_COUNTOF(s_types); ++i)
     {
         actual[i] = raw_base_type(s_types[i]); // [手順] - 各通信種別のベース通信種別を取得する。
     }
+
     // Assert
     for (size_t i = 0; i < CPLAT_COUNTOF(s_types); ++i)
     {
@@ -70,6 +72,7 @@ TEST(potrContextTest, type_properties)
         {is_group_requiring_fixed_member, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}},
     };
     int actual[CPLAT_COUNTOF(cases)][CPLAT_COUNTOF(s_types)] = {};
+
     // Pre-Assert
     // Act
     for (size_t i = 0; i < CPLAT_COUNTOF(cases); ++i)
@@ -79,6 +82,7 @@ TEST(potrContextTest, type_properties)
             actual[i][j] = cases[i].predicate(s_types[j]); // [手順] - 各通信種別の性質を判定する。
         }
     }
+
     // Assert
     for (size_t i = 0; i < CPLAT_COUNTOF(cases); ++i)
     {
@@ -100,6 +104,7 @@ TEST(potrContextTest, role_properties)
         int sender[CPLAT_COUNTOF(s_types)];
         int receiver[CPLAT_COUNTOF(s_types)];
     };
+
     // 各行の左が送信者、右が受信者。各経路の呼び出し前提にかかわらず、元の条件式を全種別で評価する。
     // 最後の列の GROUP には送信者と受信者の区別がないため、左右とも POTR_ROLE_MEMBER で評価する。
     const row cases[] = {
@@ -116,6 +121,7 @@ TEST(potrContextTest, role_properties)
     };
     int sender[CPLAT_COUNTOF(cases)][CPLAT_COUNTOF(s_types)] = {};
     int receiver[CPLAT_COUNTOF(cases)][CPLAT_COUNTOF(s_types)] = {};
+
     // Pre-Assert
     // Act
     for (size_t i = 0; i < CPLAT_COUNTOF(cases); ++i)
@@ -124,16 +130,19 @@ TEST(potrContextTest, role_properties)
         {
             potr_role left = POTR_ROLE_SENDER;
             potr_role right = POTR_ROLE_RECEIVER;
+
             if (s_types[j] == POTR_TYPE_UNICAST_RAW_GROUP)
             {
                 left = POTR_ROLE_MEMBER;
                 right = POTR_ROLE_MEMBER;
             }
+
             // [手順] - 各通信種別の送信者と受信者について同じ性質を判定する。GROUP では、どちらもメンバーとして判定する。
             sender[i][j] = cases[i].predicate(s_types[j], left);
             receiver[i][j] = cases[i].predicate(s_types[j], right);
         }
     }
+
     // Assert
     for (size_t i = 0; i < CPLAT_COUNTOF(cases); ++i)
     {
@@ -141,6 +150,7 @@ TEST(potrContextTest, role_properties)
         {
             // [確認_正常系 回数=10*11] - 送信者の各判定関数の戻り値が通信種別ごとの期待値と一致すること。
             EXPECT_EQ(cases[i].sender[j], sender[i][j]) << "row=" << i << " type=" << s_types[j];
+
             // [確認_正常系 回数=10*11] - 受信者の各判定関数の戻り値が通信種別ごとの期待値と一致すること。
             EXPECT_EQ(cases[i].receiver[j], receiver[i][j]) << "row=" << i << " type=" << s_types[j];
         }

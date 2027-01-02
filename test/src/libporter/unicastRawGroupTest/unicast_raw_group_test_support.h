@@ -75,6 +75,7 @@ inline std::string cidr24(const std::string &ip)
     {
         return ip + "/32";
     }
+
     return ip.substr(0U, pos) + ".0/24";
 }
 
@@ -94,6 +95,7 @@ inline int fakeLocalIpv4Addresses(uint32_t *addresses_out, size_t capacity, size
     std::vector<std::string> texts = getStationIps();
     texts.insert(texts.begin(), "127.0.0.1");
     *count_out = texts.size();
+
     if (addresses_out == nullptr)
     {
         return CPLAT_OK;
@@ -127,6 +129,7 @@ inline potr_time_setting makeMs(int64_t ms)
     s.control = POTR_TIME_CONTROL_VALUE;
     s.value.tv_sec = ms / 1000;
     s.value.tv_nsec = (int32_t)((ms % 1000) * 1000000);
+
     return s;
 }
 
@@ -134,6 +137,7 @@ inline potr_time_setting makeInherit()
 {
     potr_time_setting s{};
     s.control = POTR_TIME_CONTROL_INHERIT;
+
     return s;
 }
 
@@ -141,6 +145,7 @@ inline potr_time_setting makeDisabled()
 {
     potr_time_setting s{};
     s.control = POTR_TIME_CONTROL_DISABLED;
+
     return s;
 }
 
@@ -148,6 +153,7 @@ inline potr_time_setting makeOsDefault()
 {
     potr_time_setting s{};
     s.control = POTR_TIME_CONTROL_OS_DEFAULT;
+
     return s;
 }
 
@@ -169,6 +175,7 @@ inline potr_global_config makeGlobal(int64_t health_interval_ms = 120, int64_t h
     g.flow_control_request_lifetime = makeMs(1000);
     g.flow_control_grace = makeMs(200);
     g.group_key_renew_interval = makeMs(3600000);
+
     return g;
 }
 
@@ -193,6 +200,7 @@ inline potr_service_def makeBaseGroupService(uint16_t port, const potr_member_de
     s.flow_control_grace = makeInherit();
     s.group_key_renew_interval = makeInherit();
     s.udp_receive_buffer_size = POTR_FLOW_CONTROL_DISABLED;
+
     return s;
 }
 
@@ -218,6 +226,7 @@ struct EventLog
         rec.service_id = sid;
         rec.peer_id = pid;
         rec.event = ev;
+
         if (ev == POTR_EVENT_DATA && data != nullptr && size > 0U)
         {
             rec.payload.assign(static_cast<const char *>(data), size);
@@ -231,6 +240,7 @@ struct EventLog
             std::lock_guard<std::mutex> lk(mu);
             events.push_back(std::move(rec));
         }
+
         cv.notify_all();
     }
 
@@ -244,6 +254,7 @@ struct EventLog
     {
         std::lock_guard<std::mutex> lk(mu);
         size_t n = 0U;
+
         for (const auto &e : events)
         {
             if (e.event == ev && (!filter_peer || e.peer_id == pid))
@@ -251,6 +262,7 @@ struct EventLog
                 n++;
             }
         }
+
         return n;
     }
 
@@ -264,6 +276,7 @@ struct EventLog
     {
         auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         std::unique_lock<std::mutex> lk(mu);
+
         return cv.wait_until(lk, deadline,
                              [&]
                              {
@@ -283,6 +296,7 @@ struct EventLog
     {
         auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         std::unique_lock<std::mutex> lk(mu);
+
         return cv.wait_until(lk, deadline,
                              [&]
                              {
@@ -300,6 +314,7 @@ struct EventLog
     bool findFirstPeer(potr_event ev, potr_peer_id &out)
     {
         std::lock_guard<std::mutex> lk(mu);
+
         for (const auto &e : events)
         {
             if (e.event == ev)
@@ -308,12 +323,14 @@ struct EventLog
                 return true;
             }
         }
+
         return false;
     }
 
     bool findLastPeer(potr_event ev, potr_peer_id &out)
     {
         std::lock_guard<std::mutex> lk(mu);
+
         for (auto it = events.rbegin(); it != events.rend(); ++it)
         {
             if (it->event == ev)
@@ -322,6 +339,7 @@ struct EventLog
                 return true;
             }
         }
+
         return false;
     }
 
@@ -333,9 +351,11 @@ struct EventLog
     {
         std::lock_guard<std::mutex> lk(mu);
         std::string out;
+
         for (const auto &e : events)
         {
             std::string token = e.payload;
+
             if (e.event == POTR_EVENT_DISCONNECTED)
             {
                 token = "D";
@@ -348,11 +368,13 @@ struct EventLog
             {
                 continue;
             }
+
             if (!filter_peer || e.peer_id == pid)
             {
                 out += (out.empty() ? "" : " ") + token;
             }
         }
+
         return out;
     }
 
@@ -360,6 +382,7 @@ struct EventLog
     {
         std::lock_guard<std::mutex> lk(mu);
         std::vector<std::string> out;
+
         for (const auto &e : events)
         {
             if (e.event == POTR_EVENT_DATA)
@@ -367,6 +390,7 @@ struct EventLog
                 out.push_back(e.payload);
             }
         }
+
         return out;
     }
 };
@@ -449,10 +473,12 @@ inline std::vector<uint8_t> buildPlainDataPayload(const std::string &msg, uint16
     std::vector<uint8_t> out(POTR_PAYLOAD_ELEM_HDR_SIZE + msg.size());
     writeBe16(out.data(), elem_flags);
     writeBe32(out.data() + 2, static_cast<uint32_t>(msg.size()));
+
     if (!msg.empty())
     {
         std::memcpy(out.data() + POTR_PAYLOAD_ELEM_HDR_SIZE, msg.data(), msg.size());
     }
+
     return out;
 }
 
@@ -463,14 +489,17 @@ inline std::vector<uint8_t> buildPlainPacket(uint32_t member_id, int64_t tv_sec,
                                              const std::string &msg, uint16_t elem_flags = 0U)
 {
     std::vector<uint8_t> body;
+
     if (!msg.empty())
     {
         body = buildPlainDataPayload(msg, elem_flags);
     }
+
     std::vector<uint8_t> pkt(POTR_PACKET_HEADER_WIRE_SIZE + body.size());
     writeHeader(pkt.data(), kServiceId, tv_sec, 0, session_id, seq_num, ack_num, flags,
                 static_cast<uint16_t>(body.size()), POTR_PROTOCOL_VERSION, member_id, 0U, tx_counter);
     std::copy(body.begin(), body.end(), pkt.begin() + POTR_PACKET_HEADER_WIRE_SIZE);
+
     return pkt;
 }
 
@@ -494,6 +523,7 @@ inline void derivePskKey(const uint8_t psk[POTR_CRYPTO_KEY_SIZE], int64_t servic
     writeBe32(info + 53, session_id);
     info[57] = 1U;
     writeBe32(info + 58, dest_member_id);
+
     // 128-bit generation = full_counter >> 23 (tx_hi は完全な番号の上位 64 ビット。ヘッダーには下位 32 ビットだけを載せる)
     uint64_t gen_hi = tx_hi >> 23U;
     uint64_t gen_lo = (tx_hi << 41U) | (tx_lo >> 23U);
@@ -527,13 +557,16 @@ inline std::vector<uint8_t> buildPskPacket(const uint8_t psk[POTR_CRYPTO_KEY_SIZ
     std::vector<uint8_t> pkt(POTR_PACKET_HEADER_WIRE_SIZE + payload_size + CPLAT_CRYPTO_TAG_SIZE);
     std::memcpy(pkt.data(), hdr, POTR_PACKET_HEADER_WIRE_SIZE);
     size_t out_sz = payload_size + CPLAT_CRYPTO_TAG_SIZE;
+
     // [状態確認] - cplat_crypto_encrypt() の戻り値が CPLAT_OK であること。
     EXPECT_EQ(CPLAT_OK, cplat_crypto_encrypt(pkt.data() + POTR_PACKET_HEADER_WIRE_SIZE, &out_sz, payload, payload_size,
                                              key, nonce, hdr, POTR_PACKET_HEADER_WIRE_SIZE));
+
     if (corrupt_tag && !pkt.empty())
     {
         pkt.back() ^= 0xFFU;
     }
+
     return pkt;
 }
 // [サブ手順終了]
@@ -543,6 +576,7 @@ inline bool makeEndpoint(const char *ip, uint16_t port, cplat_ipv4_endpoint *ep_
     ep_out->address = 0U;
     ep_out->port = cplat_hton16(port);
     ep_out->pad = 0U;
+
     return cplat_ipv4_parse(ip, &ep_out->address) == CPLAT_OK;
 }
 
@@ -554,22 +588,26 @@ class RawUdpSender
     bool open(const char *bind_ip, uint16_t bind_port)
     {
         cplat_ipv4_endpoint ep{};
+
         if (cplat_socket_open(CPLAT_SOCKET_UDP, &sock, nullptr) != CPLAT_OK)
         {
             return false;
         }
+
         if (!makeEndpoint(bind_ip, bind_port, &ep))
         {
             cplat_socket_close(sock);
             sock = CPLAT_INVALID_SOCKET;
             return false;
         }
+
         if (cplat_socket_bind(sock, &ep, nullptr) != CPLAT_OK)
         {
             cplat_socket_close(sock);
             sock = CPLAT_INVALID_SOCKET;
             return false;
         }
+
         return true;
     }
 
@@ -587,6 +625,7 @@ class RawUdpSender
         cplat_ipv4_endpoint dst{};
         ASSERT_TRUE(makeEndpoint(dst_ip, dst_port, &dst)); // [状態確認] - makeEndpoint() の戻り値が true であること。
         size_t sent = 0U;
+
         // [状態確認] - cplat_socket_sendto() の戻り値が CPLAT_OK であること。
         ASSERT_EQ(CPLAT_OK, cplat_socket_sendto(sock, buf, len, &dst, &sent, nullptr));
         ASSERT_EQ(len, sent); // [状態確認] - sent が len と一致すること。
@@ -605,8 +644,10 @@ inline bool waitUntil(const std::function<bool()> &condition, int64_t timeout_ms
         {
             return false;
         }
+
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+
     return true;
 }
 
@@ -618,6 +659,7 @@ inline uint64_t readBe(const uint8_t *p, size_t size)
     {
         value = (value << 8U) | p[i];
     }
+
     return value;
 }
 
@@ -641,6 +683,7 @@ struct SentPacket
     {
         return static_cast<uint32_t>(readBe(wire.data() + 40, 4U));
     }
+
     /** ヘッダーに載った 96 ビットの送出番号の、上位 32 ビットと下位 64 ビットです。 */
     std::pair<uint64_t, uint64_t> counter() const
     {
@@ -688,6 +731,7 @@ class SendRecorder
                 out.push_back(packet);
             }
         }
+
         return out;
     }
 
@@ -707,6 +751,7 @@ class SendRecorder
         {
             return;
         }
+
         packet.wire.assign(bytes, bytes + size);
         packet.thread = std::this_thread::get_id();
         packet.destination = to->address;
@@ -809,7 +854,9 @@ inline PeerState readPeerState(potr_context *handle, uint32_t member_id)
     {
         return state;
     }
+
     cplat_local_lock_lock(access.ctx->peers_mutex, cplat_timespan_infinity());
+
     for (int i = 0; i < access.ctx->max_peers; i++)
     {
         const potr_internal_peer_context &peer = access.ctx->peers[i];
@@ -826,7 +873,9 @@ inline PeerState readPeerState(potr_context *handle, uint32_t member_id)
             break;
         }
     }
+
     cplat_local_lock_unlock(access.ctx->peers_mutex);
+
     return state;
 }
 
@@ -854,12 +903,14 @@ inline void setNextCounter(potr_context *handle, uint64_t hi, uint64_t lo)
     {
         return;
     }
+
     potr_internal_tx_session &session = access.ctx->tx_session;
     while (cplat_atomic_compare_exchange_i32(&session.counter_lock, &expected, 1, CPLAT_MEMORY_ORDER_ACQUIRE) == 0)
     {
         expected = 0;
         std::this_thread::yield();
     }
+
     session.next_counter_hi = hi;
     session.next_counter_lo = lo;
     cplat_atomic_store_i32(&session.counter_lock, 0, CPLAT_MEMORY_ORDER_RELEASE);
@@ -905,12 +956,16 @@ inline int countDirEntries(const char *path)
     {
         return -1;
     }
+
     int count = 0;
+
     while (readdir(d) != nullptr)
     {
         count++;
     }
+
     closedir(d);
+
     return count;
 }
 
@@ -932,6 +987,7 @@ inline int countRunningThreads()
     {
         return -1;
     }
+
     for (struct dirent *entry = readdir(directory); entry != nullptr; entry = readdir(directory))
     {
         if (entry->d_name[0] == '.')
@@ -952,16 +1008,20 @@ inline int countRunningThreads()
         std::istringstream fields(line.substr(name_end + 1U));
         std::string skipped;
         unsigned int flags = 0U;
+
         for (int i = 0; i < 6; i++)
         {
             fields >> skipped;
         }
+
         fields >> flags;
+
         if ((flags & kExitingFlag) == 0U)
         {
             count++;
         }
     }
+
     closedir(directory);
 
     return count;
@@ -984,9 +1044,11 @@ class unicastRawGroupTest : public Test
     {
         // [状態] - cplat_net_local_ipv4_addresses() から、127.0.0.1 と getStationIps() のアドレスを返すように既定動作を設定する。
         ON_CALL(mock_cplat, cplat_net_local_ipv4_addresses(_, _, _)).WillByDefault(fakeLocalIpv4Addresses);
+
         for (size_t i = 0; i < 4; ++i)
         {
             logs[i].clear();
+
             // [状態] - コールバックのスロット 0 から 3 へ、空にした同じ番号のイベント ログを割り当てる。
             g_logs[i] = &logs[i];
         }
