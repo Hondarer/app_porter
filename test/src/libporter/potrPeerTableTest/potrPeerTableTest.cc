@@ -354,6 +354,7 @@ INSTANTIATE_TEST_SUITE_P(
 TEST(potrPeerTableTest, released_fixed_peer_rejects_unreceived_smaller_counter)
 {
     // Arrange
+    // [状態確認] - 番号 5 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -370,11 +371,10 @@ TEST(potrPeerTableTest, released_fixed_peer_rejects_unreceived_smaller_counter)
     packet.session_id = 42U;
     packet.session_tv_sec = 2000;
     potr_internal_replay_window_prepare(&peer.replay_window, &packet);
-    // [状態確認] - 番号 5 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 5U}));
     // [状態確認] - 番号 9 を指定した potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 9U}));
+    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 5U}));
     // [状態] - 番号 5 と 9 を受け取り、6 から 8 が届いていない固定の相手を用意する。
+    ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&peer.replay_window, &packet, {0U, 9U}));
 
     // Pre-Assert
 
@@ -399,6 +399,7 @@ TEST(potrPeerTableTest, released_fixed_peer_rejects_unreceived_smaller_counter)
 TEST(potrPeerTableTest, record_of_same_session_is_updated_in_place)
 {
     // Arrange
+    // [状態] - 100 秒の時点で、最大の番号が 9 の FIN の記録を作る。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -412,7 +413,6 @@ TEST(potrPeerTableTest, record_of_same_session_is_updated_in_place)
     ctx.health_timeout.value = cplat_timespan{10, 0};
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 42U, &session_ts, {0U, 9U},
                                                 cplat_monotonic_time{100, 0});
-    // [状態] - 100 秒の時点で、最大の番号が 9 の FIN の記録を作る。
 
     // Pre-Assert
 
@@ -438,6 +438,7 @@ TEST(potrPeerTableTest, record_of_same_session_is_updated_in_place)
 TEST(potrPeerTableTest, full_records_evict_oldest_except_fin_within_deadline)
 {
     // Arrange
+    // [状態] - 3 つの枠を、10 秒の FIN (セッション 1)、11 秒の期限切れ (セッション 2)、12 秒の FIN (セッション 3) で満杯にする。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -456,7 +457,6 @@ TEST(potrPeerTableTest, full_records_evict_oldest_except_fin_within_deadline)
                                                 cplat_monotonic_time{11, 0});
     potr_internal_group_record_released_session(&ctx, POTR_INTERNAL_RELEASED_CLOSED, 3U, 3U, &session_ts, counter,
                                                 cplat_monotonic_time{12, 0});
-    // [状態] - 3 つの枠を、10 秒の FIN (セッション 1)、11 秒の期限切れ (セッション 2)、12 秒の FIN (セッション 3) で満杯にする。
 
     // Pre-Assert
 
@@ -487,6 +487,7 @@ TEST(potrPeerTableTest, full_records_evict_oldest_except_fin_within_deadline)
 TEST(potrPeerTableTest, older_session_is_new_after_released_deadline)
 {
     // Arrange
+    // [状態] - 開始時刻が 2000 秒のセッション 42 で通信した後、期限切れで切断し、110 秒に監視の期限が過ぎる固定の相手を用意する。
     potr_internal_peer_context peer = {};
     const cplat_utc_time known_ts = {2000, 0};
     const cplat_utc_time older_ts = {1000, 0};
@@ -495,7 +496,6 @@ TEST(potrPeerTableTest, older_session_is_new_after_released_deadline)
     peer.peer_session_ts = known_ts;
     peer.released_kind = POTR_INTERNAL_RELEASED_EXPIRED;
     peer.released_expire_at = cplat_monotonic_time{110, 0};
-    // [状態] - 開始時刻が 2000 秒のセッション 42 で通信した後、期限切れで切断し、110 秒に監視の期限が過ぎる固定の相手を用意する。
 
     // Pre-Assert
 

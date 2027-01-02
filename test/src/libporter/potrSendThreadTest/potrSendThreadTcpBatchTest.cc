@@ -461,9 +461,9 @@ TEST_F(potrSendThreadTcpBatchTest, batch_seal_failure_writes_nothing)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadTcpBatchTest.addMessage]
     addMessage(5000U, 0x78U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
+    // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
     ctx.tx_session.next_counter_hi = UINT64_MAX;
     ctx.tx_session.next_counter_lo = UINT64_MAX - 2U;
-    // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 封緘できたパケットも含めて書き込まないこと。

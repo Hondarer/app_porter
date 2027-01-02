@@ -256,8 +256,8 @@ TEST_F(threadRecvWindowRejectTest, reject_at_next_seq_disconnects_and_discards_r
     const PackedDataFixture buffered = makePackedDataPacket(101U, 42U, 1000, 500, "hold");
     // [状態確認] - 欠番 100 より先の通番 101 を受信ウィンドウへ事前保持できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&ctx.recv_window, &buffered.packet));
-    const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
     // [状態] - next_seq と同じ通番 100 の REJECT パケットを用意する。
+    const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
 
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
 
@@ -304,8 +304,8 @@ TEST_F(threadRecvWindowRejectTest, reject_beyond_window_disconnects_and_discards
     const PackedDataFixture buffered = makePackedDataPacket(101U, 42U, 1000, 500, "hold");
     // [状態確認] - 受信ウィンドウ内の通番 101 を事前保持できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&ctx.recv_window, &buffered.packet));
-    const potr_packet reject_pkt = makeRejectPacket(108U, 42U, 1000, 500);
     // [状態] - 受信ウィンドウ上限 107 より先の通番 108 の REJECT パケットを用意する。
+    const potr_packet reject_pkt = makeRejectPacket(108U, 42U, 1000, 500);
 
     // Pre-Assert
 
@@ -345,8 +345,8 @@ TEST_F(threadRecvWindowRejectTest, reject_already_delivered_seq_is_ignored)
     const PackedDataFixture buffered = makePackedDataPacket(101U, 42U, 1000, 500, "hold");
     // [状態確認] - 受信ウィンドウ内の通番 101 を事前保持できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&ctx.recv_window, &buffered.packet));
-    const potr_packet reject_pkt = makeRejectPacket(99U, 42U, 1000, 500);
     // [状態] - 配信済み通番 99 の遅着 REJECT パケットを用意する。
+    const potr_packet reject_pkt = makeRejectPacket(99U, 42U, 1000, 500);
 
     // Pre-Assert
 
@@ -381,8 +381,8 @@ TEST_F(threadRecvWindowRejectTest, reject_already_buffered_in_window_is_ignored)
     const PackedDataFixture buffered = makePackedDataPacket(101U, 42U, 1000, 500, "hold");
     // [状態確認] - 受信ウィンドウ内の通番 101 を事前保持できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&ctx.recv_window, &buffered.packet));
-    const potr_packet reject_pkt = makeRejectPacket(101U, 42U, 1000, 500);
     // [状態] - 受信ウィンドウ内で保持済みの通番 101 の遅着 REJECT パケットを用意する。
+    const potr_packet reject_pkt = makeRejectPacket(101U, 42U, 1000, 500);
 
     // Pre-Assert
 
@@ -414,9 +414,9 @@ TEST_F(threadRecvWindowRejectTest, reject_already_buffered_in_window_is_ignored)
 TEST_F(threadRecvWindowRejectTest, reject_without_path_state_change_returns_zero)
 {
     // Arrange
+    // [状態] - 経路状態をすでに UNDEFINED にし、有効な欠番 REJECT を用意する。
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_UNDEFINED, CPLAT_MEMORY_ORDER_RELAXED);
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
-    // [状態] - 経路状態をすでに UNDEFINED にし、有効な欠番 REJECT を用意する。
 
     // Pre-Assert
 
@@ -438,10 +438,10 @@ TEST_F(threadRecvWindowRejectTest, reject_without_path_state_change_returns_zero
 TEST_F(threadRecvWindowRejectTest, reject_gap_with_pending_fin_fires_fin_and_returns_immediately)
 {
     // Arrange
+    // [状態] - 保留 FIN がある状態で欠番通番 100 の REJECT パケットを用意する。
     ctx.pending_fin = 1;
     ctx.fin_target_seq = 102U;
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
-    // [状態] - 保留 FIN がある状態で欠番通番 100 の REJECT パケットを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - thread_recv_fin_fire() が 1 回呼ばれること。
@@ -466,9 +466,9 @@ TEST_F(threadRecvWindowRejectTest, reject_gap_with_pending_fin_fires_fin_and_ret
 TEST_F(threadRecvWindowRejectTest, n1_reject_returns_path_state_change)
 {
     // Arrange
+    // [状態] - N:1 双方向 UDP で next_seq の欠番を示す REJECT を用意する。
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
-    // [状態] - N:1 双方向 UDP で next_seq の欠番を示す REJECT を用意する。
 
     // Pre-Assert
 
@@ -492,8 +492,8 @@ TEST_F(threadRecvWindowRejectTest, stale_and_unknown_reject_are_recorded_as_sess
     // Arrange
     // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
-    const potr_packet reject_pkt = makeRejectPacket(100U, 41U, 1000, 500);
     // [状態] - 開始時刻が一致し、ID が 1 小さい REJECT を用意する。
+    const potr_packet reject_pkt = makeRejectPacket(100U, 41U, 1000, 500);
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - ほかの結果を指定した potr_internal_trace_point_record_recv() が呼び出されないこと。
@@ -531,9 +531,9 @@ TEST_F(threadRecvWindowRejectTest, raw_reject_does_not_return_path_state_change)
     // Arrange
     // [サブ手順参照 名前=threadRecvWindowRejectTest.SetUp]
     ctx.service.type = POTR_TYPE_UNICAST_RAW;
+    // [状態] - RAW で既知の ID とそれより小さい ID の REJECT を用意する。
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
     const potr_packet stale_pkt = makeRejectPacket(100U, 41U, 1000, 500);
-    // [状態] - RAW で既知の ID とそれより小さい ID の REJECT を用意する。
 
     ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&ctx);
 
@@ -574,10 +574,10 @@ TEST_F(threadRecvWindowRejectTest, reject_then_new_data_readopts_session_and_del
     const PackedDataFixture buffered = makePackedDataPacket(101U, 42U, 1000, 500, "stale");
     // [状態確認] - REJECT 前に受信ウィンドウ内の通番 101 を保持できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_recv_push(&ctx.recv_window, &buffered.packet));
+    // [状態] - REJECT とその後に同一セッションから通番 200 で届く DATA を用意する。
     const potr_packet reject_pkt = makeRejectPacket(100U, 42U, 1000, 500);
     const PackedDataFixture next_data = makePackedDataPacket(200U, 42U, 1000, 500, "abcd");
     std::string delivered;
-    // [状態] - REJECT とその後に同一セッションから通番 200 で届く DATA を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - thread_recv_slot_deliver_payload_elem() が 1 回呼ばれること。
@@ -636,9 +636,9 @@ TEST_F(threadRecvWindowRejectTest, reject_then_new_data_readopts_session_and_del
 TEST_F(threadRecvWindowRejectTest, queue_overflow_returns_path_state_change)
 {
     // Arrange
+    // [状態] - 現在の通番で受理する DATA と双方向 UDP の通信種別を用意する。
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     const PackedDataFixture data = makePackedDataPacket(100U, 42U, 1000, 500, "overflow");
-    // [状態] - 現在の通番で受理する DATA と双方向 UDP の通信種別を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - DATA 配信時に通知キュー超過を設定する。
@@ -665,10 +665,10 @@ TEST_F(threadRecvWindowRejectTest, queue_overflow_returns_path_state_change)
 TEST_F(threadRecvWindowRejectTest, data_beyond_window_drops_and_sends_nack_for_next_seq)
 {
     // Arrange
+    // [状態] - 受信ウィンドウ範囲 100〜107 より先の通番 108 の DATA を用意する。
     const PackedDataFixture ahead_data = makePackedDataPacket(108U, 42U, 1000, 500, "ahead");
     std::vector<uint8_t> sent_wire;
     potr_packet sent_pkt = {};
-    // [状態] - 受信ウィンドウ範囲 100〜107 より先の通番 108 の DATA を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - thread_recv_slot_deliver_payload_elem() が呼ばれないこと。
@@ -706,8 +706,8 @@ TEST_F(threadRecvWindowRejectTest, data_beyond_window_drops_and_sends_nack_for_n
 TEST_F(threadRecvWindowRejectTest, data_already_delivered_drops_without_sending_nack)
 {
     // Arrange
-    const PackedDataFixture old_data = makePackedDataPacket(99U, 42U, 1000, 500, "old");
     // [状態] - 配信済みの古い通番 99 の DATA を用意する。
+    const PackedDataFixture old_data = makePackedDataPacket(99U, 42U, 1000, 500, "old");
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - thread_recv_slot_deliver_payload_elem() が呼ばれないこと。
@@ -769,8 +769,8 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
                             &ctx.flow_request_expire_at,
                             potr_internal_optional_monotonic_time_some(cplat_monotonic_time{9, 999000000})));
     cplat_atomic_store_i32(&ctx.flow_request_reasons, POTR_FLOW_CONTROL_REASON_TRACE, CPLAT_MEMORY_ORDER_RELEASE);
-    cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 5U, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - 相手から抑制の要求 (期限 9.999 秒、理由は通信記録) と送出上限 5 を受けている状態にする。
+    cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD | 5U, CPLAT_MEMORY_ORDER_RELEASE);
     // Pre-Assert
     // Act
     const int adopted_same = thread_recv_session_adopt(&slot, &same_session.packet);
@@ -804,14 +804,14 @@ TEST_F(threadRecvWindowRejectTest, new_session_adoption_clears_flow_control_stat
 TEST_F(threadRecvWindowRejectTest, new_session_adoption_resets_to_unnotified_at_next_seq)
 {
     // Arrange
+    // [状態] - 送信ウィンドウの次の通番を 50、送出上限を「上限なし (通知済み)」にする。
     const PackedDataFixture new_session = makePackedDataPacket(200U, 43U, 1000, 500, "new");
     ctx.send_window.next_seq = 50U;
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 送信ウィンドウの次の通番を 50、送出上限を「上限なし (通知済み)」にする。
     // Pre-Assert
     // Act
-    const int adopted_new = thread_recv_session_adopt(&slot, &new_session.packet);
     // [手順] - 新しいセッション (識別子 43) のパケットで呼び出す。
+    const int adopted_new = thread_recv_session_adopt(&slot, &new_session.packet);
     // Assert
     EXPECT_EQ(1, adopted_new); // [確認_正常系] - 新しいセッションを採用すること。
     // [確認_正常系] - 次の通番 50 を基準とする未通知へ戻ること。

@@ -119,9 +119,9 @@ TEST(potrRecvThreadEmissionTest, replayed_tcp_ping_does_not_change_receive_state
     // [Pre-Assert確認_異常系] - 経路の最終受信時刻を取得しないこと。
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(0);
     // Act
+    // [手順] - 受信済みの認証付き PING を再受信する。
     int actual_ret =
         test_tcp_handle_packet(&ctx, &slot, wire, static_cast<uint16_t>(wire_size - POTR_PACKET_HEADER_SIZE), 1U);
-    // [手順] - 受信済みの認証付き PING を再受信する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);           // [確認_正常系] - ストリームを切断せず破棄すること。
     EXPECT_EQ(17U, ctx.recv_window.base_seq); // [確認_異常系] - ウィンドウの先頭を変更しないこと。
@@ -220,6 +220,7 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
     int actual_ret[4] = {};
     // Pre-Assert
     // Act
+    // [手順] - セッション識別子の異なる返送元から同じ通番を受信し、各返送元で再受信する。
     packet.session_id = 2;
     actual_ret[0] = test_check_service_replay(&ctx, &packet, wire);
     packet.session_id = 1;
@@ -227,7 +228,6 @@ TEST(potrRecvThreadEmissionTest, one_way_udp_replay_records_are_per_return_sessi
     actual_ret[2] = test_check_service_replay(&ctx, &packet, wire);
     packet.session_id = 2;
     actual_ret[3] = test_check_service_replay(&ctx, &packet, wire);
-    // [手順] - セッション識別子の異なる返送元から同じ通番を受信し、各返送元で再受信する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret[0]);           // [確認_正常系] - 最初の返送元を受理すること。
     EXPECT_EQ(POTR_OK, actual_ret[1]);           // [確認_正常系] - 小さい識別子の別返送元も受理すること。

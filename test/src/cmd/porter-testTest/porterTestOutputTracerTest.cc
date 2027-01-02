@@ -20,6 +20,7 @@ using namespace testing;
 TEST(porterTestOutputTracerTest, retries_start_after_tracer_get_returns_null)
 {
     // Arrange
+    // [状態] - 開始前の状態と、2 回目に取得するトレーサーを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     NiceMock<Mock_stdio> mock_stdio;
@@ -27,7 +28,6 @@ TEST(porterTestOutputTracerTest, retries_start_after_tracer_get_returns_null)
     cplat_tracer_hook_entry *const hook_entry = reinterpret_cast<cplat_tracer_hook_entry *>(1);
     test_reset_tracer_started();
     test_reset_tracer_screen();
-    // [状態] - 開始前の状態と、2 回目に取得するトレーサーを用意する。
 
     // Pre-Assert
     InSequence sequence;
@@ -49,15 +49,15 @@ TEST(porterTestOutputTracerTest, retries_start_after_tracer_get_returns_null)
     EXPECT_CALL(mock_cplat, cplat_tracer_start(tracer)).WillOnce(Return(CPLAT_OK));
 
     // Act
-    test_ensure_tracer_started();
     // [手順] - トレーサーの取得が NULL になる最初の開始を試す。
+    test_ensure_tracer_started();
 
     // Assert
     EXPECT_EQ(0, test_get_tracer_started()); // [確認_異常系] - NULL では開始済みの印を設定しないこと。
 
     // Act_2
-    test_ensure_tracer_started();
     // [手順] - 後続の呼び出しで取得と開始を再試行する。
+    test_ensure_tracer_started();
 
     // Assert_2
     EXPECT_EQ(1, test_get_tracer_started()); // [確認_正常系] - 2 回目に取得と開始が成功すると開始済みにすること。

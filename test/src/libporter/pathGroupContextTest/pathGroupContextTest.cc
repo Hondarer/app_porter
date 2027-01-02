@@ -60,12 +60,12 @@ TEST(pathGroupContextTest, n1_peers_select_independently)
     // [Pre-Assert確認_正常系] - グループ選択で公開イベントを通知しないこと。
     EXPECT_CALL(mock_porter, potr_internal_callback_emit(_, _, _, _, _)).Times(0);
     // Act
+    // [手順] - 各ピアを選択し、1 者目だけを下位グループへ切り替える。
     int actual_ret_first = potr_internal_path_group_select(&ctx, &peers[0], &first);
     int actual_ret_second = potr_internal_path_group_select(&ctx, &peers[1], &second);
     peers[0].path_logical_alive[0] = 0;
     peers[0].path_logical_alive[1] = 1;
     int actual_ret_switch = potr_internal_path_group_select(&ctx, &peers[0], &switched);
-    // [手順] - 各ピアを選択し、1 者目だけを下位グループへ切り替える。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_first);              // [確認_正常系] - 1 者目を選択できること。
     EXPECT_EQ(POTR_OK, actual_ret_second);             // [確認_正常系] - 2 者目を選択できること。

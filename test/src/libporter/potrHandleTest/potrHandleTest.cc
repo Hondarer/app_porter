@@ -60,8 +60,8 @@ TEST(potrHandleTest, close_waits_for_reference_and_rejects_late_entries)
     potr_internal_handle_release(active); // [手順] - 先行 API の参照を返して close を進める。
     closer.join();
     potr_internal_handle_end_close(&ctx); // [手順] - 資源回収済みとしてハンドルを無効化する。
-    int stale_ret = potr_internal_handle_acquire(handle, &later);
     // [手順] - close 完了後の古いハンドルを使用する。
+    int stale_ret = potr_internal_handle_acquire(handle, &later);
     // Assert
     EXPECT_EQ(POTR_ERR_CANCELED, late_ret);        // [確認_異常系] - 受付停止後の API を拒否すること。
     EXPECT_TRUE(waited);                           // [確認_正常系] - 先行参照を返す前に close が完了しないこと。
@@ -90,8 +90,8 @@ TEST(potrHandleTest, closed_value_is_not_reused)
     int closed_again = potr_internal_handle_begin_close(old_handle, &resolved);
     // [手順] - 終了後に close を再度要求する。
     int prepared = potr_internal_handle_prepare(&second);
-    int stale = potr_internal_handle_acquire(old_handle, &resolved);
     // [手順] - 新しいハンドルを作成した後に古い値を使用する。
+    int stale = potr_internal_handle_acquire(old_handle, &resolved);
     // Assert
     EXPECT_EQ(POTR_OK, initial); // [確認_正常系] - 最初の終了処理を受け付けること。
     // [確認_異常系] - 終了後の close を無効ハンドルとして拒否すること。
@@ -119,10 +119,10 @@ TEST_P(potrHandleFatalErrorTest, rejects_normal_operation_but_allows_close)
     cplat_atomic_store_i32(&ctx.fatal_error, GetParam(), CPLAT_MEMORY_ORDER_RELEASE);
     // Pre-Assert
     // Act
+    // [手順] - 継続できない状態で、通常操作と close を要求する。
     int actual_ret_normal = potr_internal_handle_acquire(handle, &resolved);
     potr_context *resolved_normal = resolved;
     int actual_ret_close = potr_internal_handle_begin_close(handle, &resolved);
-    // [手順] - 継続できない状態で、通常操作と close を要求する。
     // Assert
     EXPECT_EQ(GetParam(), actual_ret_normal); // [確認_異常系] - 通常操作を、継続できない原因で拒否すること。
     EXPECT_EQ(nullptr, resolved_normal);      // [確認_異常系] - 通常操作で通信コンテキストを取得できないこと。

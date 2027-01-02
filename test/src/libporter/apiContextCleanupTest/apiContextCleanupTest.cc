@@ -200,6 +200,7 @@ TEST(apiContextCleanupTest, frees_return_source_replay_records_once)
     auto *second = static_cast<potr_internal_receiver *>(calloc(1, sizeof(potr_internal_receiver)));
     ASSERT_NE(nullptr, first);  // [状態確認] - 先頭の記録を確保できること。
     ASSERT_NE(nullptr, second); // [状態確認] - 後続の記録を確保できること。
+    // [状態] - 2 セッションの記録を持つ停止済みコンテキストを用意する。
     first->next = second;
     ctx.receivers = first;
     for (size_t i = 0; i < POTR_MAX_PATH; i++)
@@ -208,7 +209,6 @@ TEST(apiContextCleanupTest, frees_return_source_replay_records_once)
         ctx.tcp_conn_fd[i] = CPLAT_INVALID_SOCKET;
         ctx.tcp_listen_sock[i] = CPLAT_INVALID_SOCKET;
     }
-    // [状態] - 2 セッションの記録を持つ停止済みコンテキストを用意する。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 未確保の送信バッファーを各破棄で 1 回ずつ解放へ渡すこと。
     EXPECT_CALL(mock_cplat, cplat_free(nullptr)).Times(2);
@@ -219,9 +219,9 @@ TEST(apiContextCleanupTest, frees_return_source_replay_records_once)
     // [Pre-Assert手順] - 確保した記録を解放する。
     EXPECT_CALL(mock_cplat, cplat_free(second)).Times(1).WillOnce(delegate_real_cplat_free);
     // Act
-    api_context_dispose_resources(&ctx);
-    api_context_dispose_resources(&ctx);
     // [手順] - 共通資源の破棄を 2 回呼び出す。
+    api_context_dispose_resources(&ctx);
+    api_context_dispose_resources(&ctx);
     // Assert
     EXPECT_EQ(nullptr, ctx.receivers); // [確認_正常系] - 所有する記録が残らないこと。
 }

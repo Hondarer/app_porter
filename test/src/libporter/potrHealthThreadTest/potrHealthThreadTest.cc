@@ -275,8 +275,8 @@ TEST(potrHealthThreadTest, concurrent_tcp_stop_waits_for_single_join)
     release_join.set_value();
     // [手順] - 先行する join を復帰させる。
     first.get();
-    second.get();
     // [手順] - 両方の停止要求の復帰を待つ。
+    second.get();
 
     // Assert
     EXPECT_EQ(std::future_status::ready, entered);         // [確認_正常系] - 先行要求が join に入ること。

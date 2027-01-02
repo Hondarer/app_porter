@@ -241,6 +241,7 @@ TEST(receiverReportTest, register_update_and_require_every_receiver)
     uint8_t groups_after = 0;
     // Pre-Assert
     // Act
+    // [手順] - 2 受信者を登録し、片方だけをグループ 1 不達へ更新する。
     int actual_ret_first = potr_internal_receiver_accept(&ctx, &packet, wire);
     groups_before = potr_internal_receiver_groups_locked(&ctx, MonoMs(now_ms));
     packet.session_id = 2;
@@ -252,7 +253,6 @@ TEST(receiverReportTest, register_update_and_require_every_receiver)
     now_ms++;
     int actual_ret_update = potr_internal_receiver_accept(&ctx, &packet, wire);
     groups_after = potr_internal_receiver_groups_locked(&ctx, MonoMs(now_ms));
-    // [手順] - 2 受信者を登録し、片方だけをグループ 1 不達へ更新する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_first);  // [確認_正常系] - 1 者目を登録できること。
     EXPECT_EQ(POTR_OK, actual_ret_second); // [確認_正常系] - 別経路で同じグループに届く 2 者目を登録できること。
@@ -311,6 +311,7 @@ TEST(receiverReportTest, limit_expiry_and_oldest_entry_reuse)
     potr_internal_receiver *second = nullptr;
     // Pre-Assert
     // Act
+    // [手順] - 上限まで登録し、上限超過、先頭登録者の期限切れ、新規登録を順に処理する。
     int actual_ret_first = potr_internal_receiver_accept(&ctx, &packet, wire);
     first = ctx.receivers;
     packet.session_id = 2;
@@ -322,7 +323,6 @@ TEST(receiverReportTest, limit_expiry_and_oldest_entry_reuse)
     now_ms = 1100;
     uint8_t groups_after_expiry = potr_internal_receiver_groups_locked(&ctx, MonoMs(now_ms));
     int actual_ret_reuse = potr_internal_receiver_accept(&ctx, &packet, wire);
-    // [手順] - 上限まで登録し、上限超過、先頭登録者の期限切れ、新規登録を順に処理する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_first);      // [確認_正常系] - 1 者目を受理すること。
     EXPECT_EQ(POTR_OK, actual_ret_second);     // [確認_正常系] - 2 者目を受理すること。
@@ -383,6 +383,7 @@ TEST(receiverReportTest, departed_receiver_excluded_but_replay_retained)
     packet.tx_counter = 10;
     // Pre-Assert
     // Act
+    // [手順] - 一方を更新し、他方の期限切れ後に同じ通番の報告を再受信する。
     int actual_ret_first = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.session_id = 2;
     states[0] = POTR_PING_STATE_ABNORMAL;
@@ -399,7 +400,6 @@ TEST(receiverReportTest, departed_receiver_excluded_but_replay_retained)
     packet.session_id = 2;
     packet.tx_counter = 10;
     int actual_ret_replay = potr_internal_receiver_accept(&ctx, &packet, wire);
-    // [手順] - 一方を更新し、他方の期限切れ後に同じ通番の報告を再受信する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_first);            // [確認_正常系] - 最初の認証済み報告を受理すること。
     EXPECT_EQ(POTR_OK, actual_ret_second);           // [確認_正常系] - 別受信者の同じ通番を受理すること。
@@ -457,6 +457,7 @@ TEST(receiverReportTest, nack_and_report_share_replay_window)
     packet.tx_counter = 5;
     // Pre-Assert
     // Act
+    // [手順] - REPORT と同じ送出通番の NACK、および次の通番の NACK を検査する。
     int actual_ret_report = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.flags = POTR_FLAG_NACK;
     packet.payload_size = 0;
@@ -464,7 +465,6 @@ TEST(receiverReportTest, nack_and_report_share_replay_window)
     int actual_ret_duplicate = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.tx_counter++;
     int actual_ret_nack = potr_internal_receiver_accept(&ctx, &packet, wire);
-    // [手順] - REPORT と同じ送出通番の NACK、および次の通番の NACK を検査する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_report);              // [確認_正常系] - REPORT を受理すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_duplicate); // [確認_異常系] - 種別が違っても同じ通番を破棄すること。
@@ -518,6 +518,7 @@ TEST(receiverReportTest, malformed_report_does_not_register)
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // Pre-Assert
     // Act
+    // [手順] - ペイロード長、経路状態、送出上限がない (seq_num が 0) のに ack_num が 0 でない報告を順に検査する。
     packet.payload_size--;
     int actual_ret_short_payload = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.payload_size = POTR_MAX_PATH;
@@ -527,7 +528,6 @@ TEST(receiverReportTest, malformed_report_does_not_register)
     packet.seq_num = 0;
     packet.ack_num = 1;
     int actual_ret_ack_without_limit = potr_internal_receiver_accept(&ctx, &packet, wire);
-    // [手順] - ペイロード長、経路状態、送出上限がない (seq_num が 0) のに ack_num が 0 でない報告を順に検査する。
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_short_payload); // [確認_異常系] - 長さ不正を破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_state);         // [確認_異常系] - 未定義の経路状態を破棄すること。
@@ -631,8 +631,8 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     potr_internal_optional_monotonic_time expire_after_suppress = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
-    int actual_ret_suppress = potr_internal_receiver_accept(&ctx, &packet, wire);
     // [手順] - 受信報告を受けていない受信者から、抑制の要求を受理する。
+    int actual_ret_suppress = potr_internal_receiver_accept(&ctx, &packet, wire);
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_suppress); // [確認_正常系] - 抑制の要求を受理すること。
     ASSERT_NE(nullptr, ctx.receivers);       // [確認_正常系] - 受信報告を受けていない受信者の記録が作られること。
@@ -650,8 +650,8 @@ TEST(receiverReportTest, flow_control_suppress_records_expiry_and_resume_clears)
     payload[POTR_FLOW_CTRL_OFF_REASONS] = 0U; // [状態] - 解除の理由を 0 にする。
     now_ms = 1100;
     // Act_2
-    int actual_ret_resume = potr_internal_receiver_accept(&ctx, &packet, wire);
     // [手順] - 同じ受信者から、解除を受理する。
+    int actual_ret_resume = potr_internal_receiver_accept(&ctx, &packet, wire);
     // Assert_2
     EXPECT_TRUE(SameTime(MonoMs(1300U), expire_after_suppress)); // [確認_正常系] - 解除の前の期限が記録されていること。
     EXPECT_EQ(POTR_OK, actual_ret_resume);                       // [確認_正常系] - 解除を受理すること。
@@ -699,6 +699,7 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
     // Pre-Assert
     // Act
+    // [手順] - ペイロード長 (短い、長い)、状態 0、未定義の状態、ペイロードの不正を順に検査する。
     packet.payload_size = 1;
     int actual_ret_short_payload = potr_internal_receiver_accept(&ctx, &packet, wire);
     packet.payload_size = 7;
@@ -711,7 +712,6 @@ TEST(receiverReportTest, malformed_flow_control_is_rejected)
     state = POTR_FLOW_CONTROL_STATE_SUPPRESS;
     packet.payload = nullptr;
     int actual_ret_null_payload = potr_internal_receiver_accept(&ctx, &packet, wire);
-    // [手順] - ペイロード長 (短い、長い)、状態 0、未定義の状態、ペイロードの不正を順に検査する。
     // Assert
     // [確認_異常系] - ペイロード長が 1 (6 未満) のパケットを破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_short_payload);
@@ -750,8 +750,8 @@ TEST(receiverReportTest, flow_suppressed_unicast_valid_and_expired)
     potr_internal_optional_monotonic_time until_expired = potr_internal_optional_monotonic_time_none();
     // Pre-Assert
     // Act
-    int actual_valid = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // [手順] - 期限が現在時刻より後の要求が 1 つある状態で判定する。
+    int actual_valid = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // Assert
     EXPECT_EQ(1, actual_valid); // [確認_正常系] - 有効な要求が 1 つあれば抑制すること。
     EXPECT_EQ(1U, requesting);  // [確認_正常系] - 要求中の受信者数が 1 であること。
@@ -759,8 +759,8 @@ TEST(receiverReportTest, flow_suppressed_unicast_valid_and_expired)
     // Arrange_2
     potr_internal_optional_monotonic_time_set(&receiver->flow_request_expires_at, MonoMs(now_ms));
     // Act_2
-    int actual_expired = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_expired, &until_expired);
     // [手順] - 要求の期限が現在時刻と等しい状態で判定する。
+    int actual_expired = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_expired, &until_expired);
     // Assert_2
     EXPECT_EQ(0, actual_expired);      // [確認_正常系] - 期限切れの要求では抑制しないこと。
     EXPECT_EQ(0U, requesting_expired); // [確認_正常系] - 要求中の受信者数が 0 であること。
@@ -797,10 +797,10 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_threshold)
     potr_internal_optional_monotonic_time_set(&receivers[0]->flow_request_expires_at, MonoMs(1300));
     // Pre-Assert
     // Act
+    // [手順] - 活動中 10 台のうち 1 台、続いて 2 台が要求中の状態で判定する。
     int actual_one = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_one, &until_one);
     potr_internal_optional_monotonic_time_set(&receivers[1]->flow_request_expires_at, MonoMs(1300));
     int actual_two = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_two, &until_two);
-    // [手順] - 活動中 10 台のうち 1 台、続いて 2 台が要求中の状態で判定する。
     // Assert
     EXPECT_EQ(1, actual_one);      // [確認_正常系] - 要求中 1 台で抑制すること。
     EXPECT_EQ(1U, requesting_one); // [確認_正常系] - 要求中の受信者数が 1 であること。
@@ -832,8 +832,8 @@ TEST(receiverReportTest, flow_suppressed_multicast_active_below_count)
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, now_ms, 1300);
     // Pre-Assert
     // Act
-    int actual_all = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // [手順] - 活動中 1 台の受信者が要求中の状態で判定する。
+    int actual_all = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // Assert
     EXPECT_EQ(1, actual_all);   // [確認_正常系] - 要求中 1 台で抑制すること。
     EXPECT_EQ(1U, requesting);  // [確認_正常系] - 要求中の受信者数が 1 であること。
@@ -844,8 +844,8 @@ TEST(receiverReportTest, flow_suppressed_multicast_active_below_count)
     AddReceiver(&ctx, 1, now_ms, 0);
     potr_internal_optional_monotonic_time_set(&ctx.receivers->flow_request_expires_at, MonoMs(1300));
     // Act_2
-    int actual_partial = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_partial, &until_partial);
     // [手順] - 活動中 3 台のうち 1 台だけが要求中の状態で判定する。
+    int actual_partial = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_partial, &until_partial);
     // Assert_2
     EXPECT_EQ(1, actual_partial);      // [確認_正常系] - 活動中 3 台のうち 1 台の要求でも抑制すること。
     EXPECT_EQ(1U, requesting_partial); // [確認_正常系] - 要求中の受信者数が 1 であること。
@@ -881,10 +881,10 @@ TEST(receiverReportTest, flow_suppressed_multicast_count_exceeds_active)
     potr_internal_optional_monotonic_time_set(&receivers[1]->flow_request_expires_at, MonoMs(1300));
     // Pre-Assert
     // Act
+    // [手順] - 活動中 3 台のうち 2 台、続いて 3 台が要求中の状態で判定する。
     int actual_two = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_two, &until_two);
     potr_internal_optional_monotonic_time_set(&receivers[2]->flow_request_expires_at, MonoMs(1300));
     int actual_three = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_three, &until_three);
-    // [手順] - 活動中 3 台のうち 2 台、続いて 3 台が要求中の状態で判定する。
     // Assert
     EXPECT_EQ(1, actual_two);        // [確認_正常系] - 要求中 2 台で抑制すること。
     EXPECT_EQ(2U, requesting_two);   // [確認_正常系] - 要求中の受信者数が 2 であること。
@@ -924,10 +924,10 @@ TEST(receiverReportTest, flow_suppressed_multicast_percent_threshold)
     }
     // Pre-Assert
     // Act
+    // [手順] - 活動中 10 台のうち 4 台、続いて 5 台が要求中の状態で判定する。
     int actual_four = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_four, &until_four);
     potr_internal_optional_monotonic_time_set(&receivers[4]->flow_request_expires_at, MonoMs(1300));
     int actual_five = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting_five, &until_five);
-    // [手順] - 活動中 10 台のうち 4 台、続いて 5 台が要求中の状態で判定する。
     // Assert
     EXPECT_EQ(1, actual_four);      // [確認_正常系] - 要求中 4 台で抑制すること。
     EXPECT_EQ(4U, requesting_four); // [確認_正常系] - 要求中の受信者数が 4 であること。
@@ -958,8 +958,8 @@ TEST(receiverReportTest, flow_suppressed_broadcast_without_condition)
     AddReceiver(&ctx, 1, now_ms, 1400);
     // Pre-Assert
     // Act
-    int actual_ret = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // [手順] - broadcast で、要求中の受信者が 2 台いる状態を判定する。
+    int actual_ret = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // Assert
     EXPECT_EQ(1, actual_ret);  // [確認_正常系] - 要求中の受信者がいれば抑制すること。
     EXPECT_EQ(2U, requesting); // [確認_正常系] - 要求中の受信者数を返すこと。
@@ -988,8 +988,8 @@ TEST(receiverReportTest, flow_suppressed_counts_requesting_inactive_receivers)
     AddReceiver(&ctx, 0, now_ms, 1300);
     // Pre-Assert
     // Act
-    int actual_ret = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // [手順] - 受信報告を受けていない 2 台が有効な要求を送ってきている状態を判定する。
+    int actual_ret = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // Assert
     EXPECT_EQ(1, actual_ret);  // [確認_正常系] - 要求中の受信者がいれば抑制すること。
     EXPECT_EQ(2U, requesting); // [確認_正常系] - 要求中の受信者数が 2 であること。
@@ -1018,8 +1018,8 @@ TEST(receiverReportTest, flow_suppressed_until_is_earliest_expiry)
     AddReceiver(&ctx, 1, now_ms, 1200);
     // Pre-Assert
     // Act
-    int actual_ret = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // [手順] - 期限が 1500 と 1200 の 2 台が要求中の状態を判定する。
+    int actual_ret = JudgeSuppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms);
     // Assert
     EXPECT_EQ(1, actual_ret);   // [確認_正常系] - 有効な要求があるため抑制すること。
     EXPECT_EQ(2U, requesting);  // [確認_正常系] - 要求中の受信者数が 2 であること。
@@ -1049,6 +1049,7 @@ TEST(receiverReportTest, flow_suppressed_null_arguments_return_zero)
     AddReceiver(&ctx, 1, now_ms, 1300);
     // Pre-Assert
     // Act
+    // [手順] - ctx、tracked (要求または送出上限を保持している受信者数の格納先)、until_ms、allowance を順に NULL にして判定する。
     int actual_ctx =
         potr_internal_receiver_flow_suppressed(nullptr, MonoMs(now_ms), 0U, &requesting, &until_ms, &allowance);
     int actual_requesting =
@@ -1057,7 +1058,6 @@ TEST(receiverReportTest, flow_suppressed_null_arguments_return_zero)
         potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting, nullptr, &allowance);
     int actual_allowance =
         potr_internal_receiver_flow_suppressed(&ctx, MonoMs(now_ms), 0U, &requesting, &until_ms, nullptr);
-    // [手順] - ctx、tracked (要求または送出上限を保持している受信者数の格納先)、until_ms、allowance を順に NULL にして判定する。
     // Assert
     EXPECT_EQ(0, actual_ctx);        // [確認_異常系] - ctx が NULL なら 0 を返すこと。
     EXPECT_EQ(0, actual_requesting); // [確認_異常系] - tracked が NULL なら 0 を返すこと。
@@ -1091,10 +1091,10 @@ TEST(receiverReportTest, flow_suppressed_unicast_send_limit_reached)
     HoldSendLimit(receiver, 100U, 900U); // [状態] - 要求なしで、送出上限 100 (時刻 900 に受理) を保持する。
     // Pre-Assert
     // Act
-    int actual_below = JudgeSuppressed(&ctx, MonoMs(now_ms), 99U, &tracked_below, &until_below);
     // [手順] - 次の通番が 99 (送出上限の 1 つ手前) の状態で判定する。
-    int actual_reached = JudgeSuppressed(&ctx, MonoMs(now_ms), 100U, &tracked_reached, &until_reached);
+    int actual_below = JudgeSuppressed(&ctx, MonoMs(now_ms), 99U, &tracked_below, &until_below);
     // [手順] - 次の通番が 100 (送出上限ちょうど) の状態で判定する。
+    int actual_reached = JudgeSuppressed(&ctx, MonoMs(now_ms), 100U, &tracked_reached, &until_reached);
     // Assert
     EXPECT_EQ(0, actual_below);   // [確認_正常系] - 送出上限の手前では抑制しないこと。
     EXPECT_EQ(1U, tracked_below); // [確認_正常系] - 送出上限を保持している受信者を 1 として返すこと。
@@ -1141,8 +1141,8 @@ TEST(receiverReportTest, flow_suppressed_send_limit_expires_after_lifetime)
     potr_internal_optional_monotonic_time until_extended = until_ms;
     // [手順] - 時刻 1200 に同じ送出上限のフロー制御パケットを受理した後、時刻 1300 に判定する。
     int actual_expired = JudgeSuppressed(&ctx, MonoMs(1500U), 100U, &tracked, &until_ms);
-    size_t tracked_expired = tracked;
     // [手順] - 受理した時刻 1200 から有効期限 300 [ms] が経過した時刻 1500 に判定する。
+    size_t tracked_expired = tracked;
     // Assert
     EXPECT_EQ(1, actual_before);      // [確認_正常系] - 有効期限の経過前は抑制を続けること。
     EXPECT_EQ(1, actual_extended);    // [確認_正常系] - 止まった後に受理したパケットで抑制を続けること。
@@ -1180,12 +1180,12 @@ TEST(receiverReportTest, flow_suppressed_send_limit_wraps_sequence)
     HoldSendLimit(receiver, 5U, now_ms); // [状態] - 循環した後の通番 5 を送出上限として保持する (ループ 4 回)。
     // Pre-Assert
     // Act
+    // [手順] - 次の通番を 0xFFFFFFFE、0xFFFFFFFF、4、5 として判定する。
     for (size_t i = 0; i < 4; i++)
     {
         potr_internal_optional_monotonic_time_clear(&receiver->flow_limit_stalled_at);
         actual[i] = JudgeSuppressed(&ctx, MonoMs(now_ms), next_seqs[i], &tracked, &until_ms);
     }
-    // [手順] - 次の通番を 0xFFFFFFFE、0xFFFFFFFF、4、5 として判定する。
     // Assert
     for (size_t i = 0; i < 4; i++)
     {
@@ -1216,17 +1216,17 @@ TEST(receiverReportTest, flow_suppressed_multicast_counts_send_limit_reached)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    // [状態] - 活動中 3 台のうち 1 台が要求中、1 台が送出上限 50 を保持する。
     AddReceiver(&ctx, 1, now_ms, 1500);                                // 要求中の受信者
     potr_internal_receiver *limited = AddReceiver(&ctx, 1, now_ms, 0); // 送出上限を保持する受信者
     AddReceiver(&ctx, 1, now_ms, 0);                                   // 要求も送出上限もない受信者
     HoldSendLimit(limited, 50U, now_ms);
-    // [状態] - 活動中 3 台のうち 1 台が要求中、1 台が送出上限 50 を保持する。
     // Pre-Assert
     // Act
-    int actual_one = JudgeSuppressed(&ctx, MonoMs(now_ms), 49U, &tracked_one, &until_one);
     // [手順] - 次の通番 49 (送出上限の手前) で判定する。
-    int actual_two = JudgeSuppressed(&ctx, MonoMs(now_ms), 50U, &tracked_two, &until_two);
+    int actual_one = JudgeSuppressed(&ctx, MonoMs(now_ms), 49U, &tracked_one, &until_one);
     // [手順] - 次の通番 50 (送出上限ちょうど) で判定する。
+    int actual_two = JudgeSuppressed(&ctx, MonoMs(now_ms), 50U, &tracked_two, &until_two);
     // Assert
     EXPECT_EQ(1, actual_one);    // [確認_正常系] - 要求中の 1 台がいるため抑制すること。
     EXPECT_EQ(2U, tracked_one);  // [確認_正常系] - 要求中と送出上限の保持の 2 台を返すこと。
@@ -1357,10 +1357,10 @@ TEST(receiverReportTest, flow_control_query_and_unlimited_are_rejected)
     ASSERT_EQ(POTR_OK, AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 50U));
     // Pre-Assert
     // Act
-    int query_ret = potr_internal_receiver_accept(&ctx, &query, wire);
     // [手順] - 問い合わせパケットを potr_internal_receiver_accept() に渡す。
-    int unlimited_ret = AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U);
+    int query_ret = potr_internal_receiver_accept(&ctx, &query, wire);
     // [手順] - 状態「上限なし」(送出上限 0) を potr_internal_receiver_accept() に渡す。
+    int unlimited_ret = AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_UNLIMITED, 0U);
     // Assert
     // [確認_異常系] - 送信者宛の問い合わせを POTR_ERR_PROTOCOL で破棄すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, query_ret);
@@ -1473,16 +1473,16 @@ TEST(receiverReportTest, unicast_idle_send_clamps_limit_at_lifetime)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     // [状態] - 単一スレッドのテストとして排他操作を置換する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_)).WillByDefault(Return());
+    // [状態] - 受信者 1 が送出上限 100、最終 DATA 送出 1000、有効期限 500 [ms] の状態にする。
     potr_internal_receiver *receiver = AddReceiver(&ctx, 1, 1000U, 0);
     HoldSendLimit(receiver, 100U, 1000U);
-    // [状態] - 受信者 1 が送出上限 100、最終 DATA 送出 1000、有効期限 500 [ms] の状態にする。
     // Pre-Assert
     // Act
     int before = JudgeSuppressed(&ctx, MonoMs(1499U), 10U, &tracked, &until_ms);
+    // [手順] - 有効期限未満 (1499) とちょうど (1500) に、次の通番 10 で判定する。
     uint64_t limit_before = receiver->flow_send_limit;
     int at_boundary = JudgeSuppressed(&ctx, MonoMs(1500U), 10U, &tracked, &until_ms);
     uint64_t limit_after = receiver->flow_send_limit;
-    // [手順] - 有効期限未満 (1499) とちょうど (1500) に、次の通番 10 で判定する。
     // Assert
     EXPECT_EQ(0, before);                                      // [確認_正常系] - 1499 では抑制しないこと。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_HELD | 100U, limit_before); // [確認_正常系] - 有効期限未満では短縮しないこと。
@@ -1549,13 +1549,13 @@ TEST(receiverReportTest, unicast_report_recovers_send_limit_only_when_advancing)
     uint64_t limit_after_wrap_older = ctx.receivers != nullptr ? ctx.receivers->flow_send_limit : 0U;
     // [手順] - 通番の循環をまたぐ前進 (0xFFFFFFF0 -> 0x10) と後退 (0x10 -> 0xFFFFFFF8) を受理する。
     int ret_no_limit_report = AcceptReport(&ctx, 2U, 0U, 0U);
+    // [手順] - 受信者 2 で送出上限なし受信報告、未通知からの送出上限付き受信報告、相手なしからの送出上限付き受信報告を受理する。
     uint64_t limit_after_no_limit_report = FindReceiver(&ctx, 2U)->flow_send_limit;
     int ret_existing_unnotified = AcceptReport(&ctx, 2U, 1U, 60U);
     uint64_t limit_after_existing_unnotified = FindReceiver(&ctx, 2U)->flow_send_limit;
     FindReceiver(&ctx, 2U)->flow_send_limit = POTR_FLOW_SEND_LIMIT_NO_PEER;
     int ret_from_no_peer_with_limit = AcceptReport(&ctx, 2U, 1U, 70U);
     uint64_t limit_after_no_peer_with_limit = FindReceiver(&ctx, 2U)->flow_send_limit;
-    // [手順] - 受信者 2 で送出上限なし受信報告、未通知からの送出上限付き受信報告、相手なしからの送出上限付き受信報告を受理する。
     // Assert
     EXPECT_EQ(POTR_OK, ret_first); // [確認_正常系] - 初回の受信報告を受理すること。
     // [確認_正常系] - 未通知から最初の通知として 50 を保持すること。
@@ -1635,8 +1635,8 @@ TEST(receiverReportTest, multicast_report_recovers_send_limit_only_when_advancin
     int pending_after_advance = cplat_atomic_load_i32(&ctx.flow_request_pending, CPLAT_MEMORY_ORDER_RELAXED);
     // [手順] - 受信者 1 から先へ進んだ 135 の受信報告を受理する。
     int ret_other = AcceptReport(&ctx, 2U, 1U, 200U);
-    uint64_t limit_other = FindReceiver(&ctx, 2U)->flow_send_limit;
     // [手順] - 受信者 2 から送出上限 200 の受信報告を受理する。
+    uint64_t limit_other = FindReceiver(&ctx, 2U)->flow_send_limit;
     // Assert
     EXPECT_EQ(POTR_OK, ret_init_1); // [確認_正常系] - 受信者 1 の初回受信報告を受理すること。
     EXPECT_EQ(POTR_OK, ret_init_2); // [確認_正常系] - 受信者 2 の初回受信報告を受理すること。
@@ -1703,13 +1703,13 @@ TEST(receiverReportTest, unicast_new_receiver_inherits_handle_initial_base_seq)
     uint64_t limit_from_no_peer = FindReceiver(&ctx, 2U)->flow_send_limit;
     // [手順] - ハンドル側が相手なし、next_seq が 30 の状態で新しい受信者 2 の受信報告を受理する。
     ctx.send_window.next_seq = 50U;
+    // [手順] - ハンドル側が上限なし、next_seq が 50 の状態で新しい受信者 3 の NACK を受理する。
     potr_packet nack = {};
     uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE] = {};
     nack.flags = POTR_FLAG_NACK;
     nack.session_id = 3U;
     int ret_after_unlimited = potr_internal_receiver_accept(&ctx, &nack, wire);
     uint64_t limit_after_unlimited = FindReceiver(&ctx, 3U)->flow_send_limit;
-    // [手順] - ハンドル側が上限なし、next_seq が 50 の状態で新しい受信者 3 の NACK を受理する。
     // Assert
     EXPECT_EQ(POTR_OK, ret_report); // [確認_正常系] - 受信者 1 の受信報告を受理すること。
     // [確認_正常系] - ハンドル側の未通知の基準 10 を引き継ぎ、14 へ進めないこと。
@@ -1750,6 +1750,7 @@ void SetupExclusionSender(potr_context *ctx, uint32_t excluded_count, uint32_t e
 TEST(receiverReportTest, excluded_limit_cases)
 {
     // Arrange
+    // [状態] - 15 通りの入力を用意する (ループ 15 回)。
     const excluded_limit_case cases[] = {
         {0U, 1U, 10U, 0U},    // 活動中 0 (既定) → 0
         {1U, 1U, 10U, 0U},    // 活動中 1 (既定) → 0
@@ -1769,15 +1770,14 @@ TEST(receiverReportTest, excluded_limit_cases)
     };
     const size_t case_count = CPLAT_COUNTOF(cases);
     size_t actual[CPLAT_COUNTOF(cases)] = {};
-    // [状態] - 15 通りの入力を用意する (ループ 15 回)。
     // Pre-Assert
     // Act
+    // [手順] - 入力ごとに flow_excluded_limit() を呼び出し、上限を記録する。
     for (size_t i = 0; i < case_count; i++)
     {
         actual[i] = flow_excluded_limit(cases[i].active, (uint32_t)cases[i].excluded_count,
                                         (uint32_t)cases[i].excluded_percent);
     }
-    // [手順] - 入力ごとに flow_excluded_limit() を呼び出し、上限を記録する。
     // Assert
     for (size_t i = 0; i < case_count; i++)
     {
@@ -1833,9 +1833,9 @@ TEST(receiverReportTest, flow_suppressed_excludes_at_grace_boundary_and_resumes)
     potr_internal_optional_monotonic_time until_200 = until_ms;
     // [手順] - 猶予時間ちょうど (200 [ms]) で判定する。
     now_ms = 1210U;
+    // [手順] - 除外後の受信者 1 からさらに抑制の要求を受けて判定する。
     int ret_sup_after = AcceptFlowControl(&ctx, 1U, (uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS, 100U);
     int sup_after = JudgeSuppressed(&ctx, MonoMs(1210U), 100U, &tracked, &until_ms);
-    // [手順] - 除外後の受信者 1 からさらに抑制の要求を受けて判定する。
     // Assert
     EXPECT_EQ(1, sup_0);           // [確認_正常系] - 1 台が止める状態で抑制すること。
     EXPECT_EQ(1200U, until_0);     // [確認_正常系] - 猶予時間に達する時刻 1200 を返すこと。
@@ -1901,12 +1901,12 @@ TEST(receiverReportTest, flow_suppressed_accum_increases_decays_and_counts_delay
     size_t tracked_at_zero = tracked;
     // [手順] - 十分に時間を進めて積算が 0 で止まることを確認する。
     potr_internal_optional_monotonic_time_set(&r1->flow_request_expires_at, MonoMs(20000));
+    // [手順] - 止める状態で 90 [ms] 積算した後、許容上限 (150U) だけ間隔を空けて判定する。
     (void)JudgeSuppressed(&ctx, MonoMs(12000U), 0U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(12090U), 0U, &tracked, &until_ms);
     cplat_timespan accum_before_gap = r1->flow_stall_accum;
     (void)JudgeSuppressed(&ctx, MonoMs(12090U + 150U), 0U, &tracked, &until_ms);
     cplat_timespan accum_after_gap = r1->flow_stall_accum;
-    // [手順] - 止める状態で 90 [ms] 積算した後、許容上限 (150U) だけ間隔を空けて判定する。
     // Assert
     // [確認_正常系] - 90 [ms] 止めた後の積算が 90 [ms] であること。
     EXPECT_TRUE(SameSpan(SpanMs(90U), accum_after_90));
@@ -1979,11 +1979,11 @@ TEST(receiverReportTest, flow_suppressed_respects_excluded_limit_and_zero_limit)
     AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     // Act_3
+    // [手順] - 活動中 3 台、除外設定の両方が無効 (上限 0) で猶予時間まで進める。
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
     int sup_disabled = JudgeSuppressed(&ctx, MonoMs(1200U), 0U, &tracked, &until_ms);
     int disabled_excluded = dis->flow_excluded;
-    // [手順] - 活動中 3 台、除外設定の両方が無効 (上限 0) で猶予時間まで進める。
     // Assert
     EXPECT_EQ(1, sup_at_grace);    // [確認_正常系] - 上限 1 に達しても残る 1 台で抑制を続けること。
     EXPECT_EQ(1, sup_after_grace); // [確認_正常系] - さらに時間が経過しても抑制を続けること。
@@ -2040,12 +2040,12 @@ TEST(receiverReportTest, flow_suppressed_global_slow_prevents_exclusion_regardle
     potr_internal_receiver *r_tail = AddReceiver(&ctx, 1, 1000U, 5000U);
     potr_internal_receiver *r_head = AddReceiver(&ctx, 1, 1000U, 5000U);
     // Act_2
+    // [手順] - 同じ積算 (100 [ms]) で同時に達した場合に、管理表の先頭側が選ばれることを確認する。
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(1050U), 0U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
     int head_ex_by_list = r_head->flow_excluded;
     int tail_ex_by_list = r_tail->flow_excluded;
-    // [手順] - 同じ積算 (100 [ms]) で同時に達した場合に、管理表の先頭側が選ばれることを確認する。
     // Assert
     EXPECT_EQ(0, first_ex_by_accum);  // [確認_正常系] - 積算が小さい r_first は除外されないこと。
     EXPECT_EQ(0, second_ex_by_accum); // [確認_正常系] - 積算が大きくても同時停止数が上限を超えるため除外しないこと。
@@ -2101,12 +2101,12 @@ TEST(receiverReportTest, flow_suppressed_exclusion_tie_break_order)
     potr_internal_receiver *r_tail = AddReceiver(&ctx, 1, 1000U, 5000U);
     potr_internal_receiver *r_head = AddReceiver(&ctx, 1, 1000U, 5000U);
     // Act_2
+    // [手順] - 停止数 2 <= 上限 2 で同じ積算 (100 [ms]) に同時に達した場合に、残り 1 枠へ管理表の先頭側が選ばれることを確認する。
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(1050U), 0U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
     int head_ex_by_list = r_head->flow_excluded;
     int tail_ex_by_list = r_tail->flow_excluded;
-    // [手順] - 停止数 2 <= 上限 2 で同じ積算 (100 [ms]) に同時に達した場合に、残り 1 枠へ管理表の先頭側が選ばれることを確認する。
     // Assert
     EXPECT_EQ(0, first_ex_by_accum);  // [確認_正常系] - 積算が小さい r_first は除外されないこと。
     EXPECT_EQ(1, second_ex_by_accum); // [確認_正常系] - 積算が大きい (先に達した) r_second が除外されること。
@@ -2173,9 +2173,9 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
     int excluded_at_999 = r1->flow_excluded;
     // [手順] - 999 [ms] 経過 (10 倍の 1 [ms] 手前) で判定する。
     (void)JudgeSuppressed(&ctx, MonoMs(3100U), 200U, &tracked, &until_ms);
+    // [手順] - ちょうど 1000 [ms] (猶予時間の 10 倍) で判定する。
     int excluded_at_1000 = r1->flow_excluded;
     cplat_timespan accum_after_unexclude = r1->flow_stall_accum;
-    // [手順] - ちょうど 1000 [ms] (猶予時間の 10 倍) で判定する。
 
     // Arrange_2
     // 期限切れでの数え直しと、通番循環をまたぐ解除を確認する。
@@ -2197,10 +2197,10 @@ TEST(receiverReportTest, flow_suppressed_unexclude_boundary_reset_and_wrap)
     now_ms = 6100U;
     // [状態確認] - AcceptReport() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 0x10U));
+    // [手順] - 再び活動中にしてから 1000 [ms] 維持し、循環をまたいだ比較で除外が解けることを確認する。
     (void)JudgeSuppressed(&ctx, MonoMs(6100U), 0xFFFFFFF0U, &tracked, &until_ms);
     (void)JudgeSuppressed(&ctx, MonoMs(7100U), 0xFFFFFFF0U, &tracked, &until_ms);
     int excluded_after_wrap_unexclude = r1->flow_excluded;
-    // [手順] - 再び活動中にしてから 1000 [ms] 維持し、循環をまたいだ比較で除外が解けることを確認する。
     // Assert
     EXPECT_EQ(1, pending_started);   // [確認_正常系] - 送出上限が次の通番より先にあれば数え始めること。
     EXPECT_EQ(0, pending_reset_seq); // [確認_正常系] - 途中で送出上限が次の通番以下になったら数え直すこと。
@@ -2253,10 +2253,10 @@ TEST(receiverReportTest, session_change_starts_with_zero_accum_and_not_excluded)
     ASSERT_EQ(1, FindReceiver(&ctx, 1U)->flow_excluded);
     // Pre-Assert
     // Act
+    // [手順] - セッションが変わった受信者 (session_id = 4) の受信報告を受理する。
     now_ms = 1200U;
     int ret_new = AcceptReport(&ctx, 4U, 1U, 120U);
     potr_internal_receiver *r_new = FindReceiver(&ctx, 4U);
-    // [手順] - セッションが変わった受信者 (session_id = 4) の受信報告を受理する。
     // Assert
     EXPECT_EQ(POTR_OK, ret_new); // [確認_正常系] - 新しいセッションの受信報告を受理すること。
     ASSERT_NE(nullptr, r_new);   // [確認_正常系] - 新しいセッションのエントリが作られること。
@@ -2284,10 +2284,10 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 活動中 3 台、猶予時間 200 [ms] で 1 台が止める状態を続ける。
     potr_internal_receiver *slow = AddReceiver(&ctx, 1, 1000U, 100000U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
-    // [状態] - 活動中 3 台、猶予時間 200 [ms] で 1 台が止める状態を続ける。
     // Pre-Assert
     // Act
     uint64_t t = 1000U;
@@ -2314,15 +2314,16 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
     FreeReceivers(&ctx);
 
     // Arrange_2
+    // [状態] - 活動中 3 台で、r1 (40 [ms] 停止) と r2 (10 [ms] 停止) が交互に止める状態になる。
     ctx = {};
     SetupExclusionSender(&ctx, 1U, 10U, 200U);
     ctx.health_timeout = DisabledTime();
     potr_internal_receiver *r1 = AddReceiver(&ctx, 1, 1000U, 0U);
     potr_internal_receiver *r2 = AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
-    // [状態] - 活動中 3 台で、r1 (40 [ms] 停止) と r2 (10 [ms] 停止) が交互に止める状態になる。
     // Act_2
     t = 1000U;
+    // [手順] - r1 と r2 が交互に止める状態を繰り返し、積算が猶予時間に達する r1 が除外されることを確認する。
     int alt_excluded = 0;
     for (int cycle = 0; cycle < 20 && !alt_excluded; cycle++)
     {
@@ -2343,7 +2344,6 @@ TEST(receiverReportTest, flow_suppressed_resolves_in_finite_time_continuous_and_
         (void)JudgeSuppressed(&ctx, MonoMs(t), 0U, &tracked, &until_ms);
     }
     int r2_excluded = r2->flow_excluded;
-    // [手順] - r1 と r2 が交互に止める状態を繰り返し、積算が猶予時間に達する r1 が除外されることを確認する。
     // Assert
     EXPECT_EQ(0, continuous_sup);        // [確認_正常系] - 連続停止の受信者が除外され送信者が再開すること。
     EXPECT_EQ(1, continuous_excluded);   // [確認_正常系] - 連続停止の受信者が除外されること。
@@ -2374,6 +2374,7 @@ TEST_P(receiverReportAllSlowTest, all_slow_decays_accum_and_restarts_single_rece
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 上限 1、積算 150 [ms] と 50 [ms] の停止 2 台と、積算 160 [ms] の健全な受信者を用意する。
     auto *first = AddReceiver(&ctx, 1, 1000U, 5000U);
     auto *second = AddReceiver(&ctx, 1, 1000U, 5000U);
     auto *healthy = AddReceiver(&ctx, 1, 1000U, 0U);
@@ -2382,10 +2383,10 @@ TEST_P(receiverReportAllSlowTest, all_slow_decays_accum_and_restarts_single_rece
     healthy->flow_stall_accum = SpanMs(160U);
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
-    // [状態] - 上限 1、積算 150 [ms] と 50 [ms] の停止 2 台と、積算 160 [ms] の健全な受信者を用意する。
     // Pre-Assert
     // Act
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+    // [手順] - 全体停止を 100 [ms] と、続けて 200 [ms] の計 300 [ms] 続け、1 台だけに戻してから猶予時間の直前と境界で判定する。
     potr_internal_optional_monotonic_time all_slow_until = until_ms;
     (void)JudgeSuppressed(&ctx, MonoMs(1100U), 0U, &tracked, &until_ms);
     cplat_timespan first_decayed = first->flow_stall_accum;
@@ -2398,7 +2399,6 @@ TEST_P(receiverReportAllSlowTest, all_slow_decays_accum_and_restarts_single_rece
     (void)JudgeSuppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
     int before_grace = JudgeSuppressed(&ctx, MonoMs(1499U), 0U, &tracked, &until_ms);
     int at_grace = JudgeSuppressed(&ctx, MonoMs(1500U), 0U, &tracked, &until_ms);
-    // [手順] - 全体停止を 100 [ms] と、続けて 200 [ms] の計 300 [ms] 続け、1 台だけに戻してから猶予時間の直前と境界で判定する。
     // Assert
     // [確認_正常系] - 全体が遅い間は積算による早い起床を指定しないこと。
     EXPECT_TRUE(SameTime(MonoMs(5000U), all_slow_until));
@@ -2433,6 +2433,7 @@ TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 抑制要求、同値上限、後退上限、先の上限、上限なしの 5 条件を用意する。
     struct Case
     {
         uint64_t request;
@@ -2444,7 +2445,6 @@ TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit
         {5000U, 0, 0U, 0U}, {0U, 1, 100U, 0U}, {0U, 1, 99U, 0U}, {0U, 1, 101U, 200U}, {0U, 0, 0U, 200U}};
     cplat_timespan actual_accum[5] = {};
     int actual_excluded[5] = {};
-    // [状態] - 抑制要求、同値上限、後退上限、先の上限、上限なしの 5 条件を用意する。
     // Pre-Assert
     // Act
     for (size_t i = 0U; i < 5U; i++)
@@ -2494,20 +2494,20 @@ TEST(receiverReportTest, all_receivers_stopping_never_excludes_even_at_grace)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 全員が抑制要求中で、1 台はすでに猶予時間の積算を持つ。
     auto *first = AddReceiver(&ctx, 1, 1000U, 10000U);
     auto *second = AddReceiver(&ctx, 1, 1000U, 10000U);
     auto *third = AddReceiver(&ctx, 1, 1000U, 10000U);
     first->flow_stall_accum = SpanMs(200U);
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
-    // [状態] - 全員が抑制要求中で、1 台はすでに猶予時間の積算を持つ。
     // Pre-Assert
     // Act
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+    // [手順] - 全員の停止を 50 [ms] 続けて積算を記録し、猶予時間より長い計 2000 [ms] まで続ける。
     (void)JudgeSuppressed(&ctx, MonoMs(1050U), 0U, &tracked, &until_ms);
     cplat_timespan first_decayed = first->flow_stall_accum;
     int suppressed = JudgeSuppressed(&ctx, MonoMs(3000U), 0U, &tracked, &until_ms);
-    // [手順] - 全員の停止を 50 [ms] 続けて積算を記録し、猶予時間より長い計 2000 [ms] まで続ける。
     // Assert
     EXPECT_EQ(1, suppressed); // [確認_正常系] - 全員の停止を受け入れて待つこと。
     // [確認_正常系] - 誰も除外されないこと。
@@ -2537,13 +2537,13 @@ TEST(receiverReportTest, short_stops_accumulate_using_previous_state)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 3 台中の 1 台だけが短い停止を繰り返す。
     auto *slow = AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
     cplat_timespan accum[5] = {};
-    // [状態] - 3 台中の 1 台だけが短い停止を繰り返す。
     // Pre-Assert
     // Act
     for (uint64_t cycle = 0U; cycle < 5U; cycle++)
@@ -2556,11 +2556,11 @@ TEST(receiverReportTest, short_stops_accumulate_using_previous_state)
         (void)JudgeSuppressed(&ctx, MonoMs(start_ms + 60U), 0U, &tracked, &until_ms);
         accum[cycle] = slow->flow_stall_accum;
     }
+    // [手順] - 5 周期を記録し、6 周期目の猶予時間の境界を確認する。
     potr_internal_optional_monotonic_time_set(&slow->flow_request_expires_at, MonoMs(5000));
     (void)JudgeSuppressed(&ctx, MonoMs(1300U), 0U, &tracked, &until_ms);
     int before_grace = JudgeSuppressed(&ctx, MonoMs(1399U), 0U, &tracked, &until_ms);
     int at_grace = JudgeSuppressed(&ctx, MonoMs(1400U), 0U, &tracked, &until_ms);
-    // [手順] - 5 周期を記録し、6 周期目の猶予時間の境界を確認する。
     // Assert
     for (size_t cycle = 0U; cycle < 5U; cycle++)
     {
@@ -2599,6 +2599,7 @@ TEST(receiverReportTest, inactive_exclusion_releases_budget_and_same_session_rej
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
     ASSERT_EQ(POTR_OK, AcceptReport(&ctx, 1U, 1U, 10U)); // [状態確認] - 除外する受信者を登録できること。
+    // [状態] - 除外中の受信者は時刻 2000 で期限切れ、他の 2 台は活動中とする。
     auto *expired = FindReceiver(&ctx, 1U);
     expired->flow_excluded = 1;
     expired->flow_stall_accum = SpanMs(200U);
@@ -2608,10 +2609,10 @@ TEST(receiverReportTest, inactive_exclusion_releases_budget_and_same_session_rej
     AddReceiver(&ctx, 1, 1900U, 0U);
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
-    // [状態] - 除外中の受信者は時刻 2000 で期限切れ、他の 2 台は活動中とする。
     // Pre-Assert
     // Act
     (void)JudgeSuppressed(&ctx, MonoMs(1900U), 0U, &tracked, &until_ms);
+    // [手順] - 期限切れを検出し、別の受信者を除外した後、同じセッションの報告を再び受理する。
     (void)potr_internal_receiver_groups_locked(&ctx, MonoMs(2000U));
     int expired_exclusion = expired->flow_excluded;
     cplat_timespan expired_accum = expired->flow_stall_accum;
@@ -2620,7 +2621,6 @@ TEST(receiverReportTest, inactive_exclusion_releases_budget_and_same_session_rej
     (void)JudgeSuppressed(&ctx, MonoMs(2100U), 0U, &tracked, &until_ms);
     now_ms = 2101U;
     int accepted = AcceptReport(&ctx, 1U, 1U, 10U);
-    // [手順] - 期限切れを検出し、別の受信者を除外した後、同じセッションの報告を再び受理する。
     // Assert
     EXPECT_EQ(0, expired_exclusion);                             // [確認_正常系] - 期限切れの時点で除外を解くこと。
     EXPECT_TRUE(SameSpan(cplat_timespan_zero(), expired_accum)); // [確認_正常系] - 期限切れの積算が 0 であること。
@@ -2657,12 +2657,13 @@ TEST(receiverReportTest, unnotified_reports_cannot_extend_initial_stop_lifetime)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 初期 DATA 4 個を送出済みで、相手はセッションを採用していないため上限なしの REPORT を送る。
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
-    // [状態] - 初期 DATA 4 個を送出済みで、相手はセッションを採用していないため上限なしの REPORT を送る。
     // Pre-Assert
     // Act
     int first_report = AcceptReport(&ctx, 1U, 0U, 0U);
+    // [手順] - REPORT を続けても期限で相手なしへ移し、次の REPORT で基準 4 に戻し、追加 DATA と最初の通知を模擬する。
     auto *receiver = FindReceiver(&ctx, 1U);
     int stopped = JudgeSuppressed(&ctx, MonoMs(1000U), 4U, &tracked, &until_ms);
     now_ms = 1999U;
@@ -2680,7 +2681,6 @@ TEST(receiverReportTest, unnotified_reports_cannot_extend_initial_stop_lifetime)
     now_ms = 2011U;
     int notified_report = AcceptReport(&ctx, 1U, 1U, 20U);
     int notified_open = JudgeSuppressed(&ctx, MonoMs(2011U), 8U, &tracked, &until_ms);
-    // [手順] - REPORT を続けても期限で相手なしへ移し、次の REPORT で基準 4 に戻し、追加 DATA と最初の通知を模擬する。
     // Assert
     EXPECT_EQ(POTR_OK, first_report);                 // [確認_正常系] - 最初の REPORT を受理すること。
     EXPECT_EQ(1, stopped);                            // [確認_正常系] - 最初の初期幅で止まること。
@@ -2761,12 +2761,12 @@ TEST(receiverReportTest, multicast_limit_expiry_uses_last_packet_and_reholds_on_
     int sup_after_rehold = JudgeSuppressed(&ctx, MonoMs(2300U), 100U, &tracked, &until_ms);
     // [手順] - 破棄後の時刻 2300 に送出上限 100 の受信報告を受け、保持し直して再び止まることを確認する。
     now_ms = 2350U;
+    // [手順] - 保持し直した後に古い値 95 を無視し、先へ進んだ値 120 で更新することを確認する。
     int ret_older = AcceptReport(&ctx, 1U, 42U, 95U);
     uint64_t limit_after_older = r1 != nullptr ? r1->flow_send_limit : 0U;
     now_ms = 2360U;
     int ret_advance = AcceptReport(&ctx, 1U, 42U, 120U);
     uint64_t limit_after_advance = r1 != nullptr ? r1->flow_send_limit : 0U;
-    // [手順] - 保持し直した後に古い値 95 を無視し、先へ進んだ値 120 で更新することを確認する。
     // Assert
     EXPECT_EQ(POTR_OK, ret_first);       // [確認_正常系] - 初回受信報告を受理すること。
     EXPECT_EQ(1, sup_initial);           // [確認_正常系] - 送出上限 100 で止まること。
@@ -2823,19 +2823,19 @@ TEST(receiverReportTest, unicast_never_sent_clamps_from_first_report)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 未通知で DATA を一度も送っていない unicast の通知時刻を制御する。
     size_t tracked = 0U;
     potr_internal_optional_monotonic_time until_ms = potr_internal_optional_monotonic_time_none();
-    // [状態] - 未通知で DATA を一度も送っていない unicast の通知時刻を制御する。
     // Pre-Assert
     // Act
     int first = AcceptReport(&ctx, 1U, 1U, 50U);
     now_ms = 1400U;
     int updated = AcceptReport(&ctx, 1U, 1U, 100U);
     ASSERT_NE(nullptr, ctx.receivers); // [状態確認] - ctx.receivers が nullptr 以外であること。
+    // [手順] - 初回と 400 [ms] 後の更新報告を受理し、499 [ms] と 500 [ms] で判定する。
     (void)JudgeSuppressed(&ctx, MonoMs(1499U), 10U, &tracked, &until_ms);
     uint64_t before = ctx.receivers->flow_send_limit;
     (void)JudgeSuppressed(&ctx, MonoMs(1500U), 10U, &tracked, &until_ms);
-    // [手順] - 初回と 400 [ms] 後の更新報告を受理し、499 [ms] と 500 [ms] で判定する。
     // Assert
     EXPECT_EQ(POTR_OK, first); // [確認_正常系] - first が POTR_OK であること。(初回の報告を受理することの確認)
     // [確認_正常系] - updated が POTR_OK であること。(上限を進める報告を受理することの確認)
@@ -2908,10 +2908,10 @@ TEST(receiverReportTest, request_without_send_limit_keeps_limit_or_restarts_unno
     potr_internal_optional_monotonic_time expires_second = receiver->flow_request_expires_at;
     // [手順] - 時刻 1100 に送出上限 14 の解除、1200 に送出上限を運ばない要求を受理する。
     receiver->flow_send_limit = POTR_FLOW_SEND_LIMIT_NO_PEER;
+    // [手順] - 相手なしになった受信者から、次の通番が 40 の時点で、送出上限を運ばない要求を受理する。
     ctx.send_window.next_seq = 40U;
     now_ms = 5000U;
     int ret_recovered = AcceptFlowControlWithReasons(&ctx, 1U, kSuppressState, 0U, kReasonTraceWithoutLimit);
-    // [手順] - 相手なしになった受信者から、次の通番が 40 の時点で、送出上限を運ばない要求を受理する。
     // Assert
     EXPECT_EQ(POTR_OK, ret_first); // [確認_正常系] - 送出上限を運ばない要求を受理すること。
     // [確認_正常系] - 次の通番 10 を基準とする未通知から始まること。
@@ -2979,11 +2979,11 @@ TEST(receiverReportTest, invalid_reasons_are_rejected_without_changing_state)
     now_ms = 1100U;
     // Pre-Assert
     // Act
+    // [手順] - 時刻 1100 に、同じ受信者から、組み合わせが意味を持たない 7 種類のパケットを受ける。
     for (size_t i = 0U; i < case_count; i++)
     {
         actual_rets[i] = AcceptFlowControlWithReasons(&ctx, 1U, cases[i].state, cases[i].send_limit, cases[i].reasons);
     }
-    // [手順] - 時刻 1100 に、同じ受信者から、組み合わせが意味を持たない 7 種類のパケットを受ける。
     // Assert
     for (size_t i = 0U; i < case_count; i++)
     {
@@ -3171,6 +3171,7 @@ TEST(receiverReportTest, trace_only_receivers_are_not_counted_as_all_slow)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 活動中 4 台 (除外上限 1) で、1 台は容量、2 台は通信記録だけを理由に止まり、そのうち 1 台は送出上限にも達している状態にする。
     potr_internal_receiver *slow = AddReceiver(&ctx, 1, 1000U, 100000U);
     potr_internal_receiver *tracing = AddReceiver(&ctx, 1, 1000U, 100000U);
     potr_internal_receiver *tracing_at_limit = AddReceiver(&ctx, 1, 1000U, 100000U);
@@ -3179,7 +3180,6 @@ TEST(receiverReportTest, trace_only_receivers_are_not_counted_as_all_slow)
     tracing->flow_request_reasons = kReasonTrace;
     tracing_at_limit->flow_request_reasons = kReasonTraceWithoutLimit;
     HoldSendLimit(tracing_at_limit, 0U, 1000U);
-    // [状態] - 活動中 4 台 (除外上限 1) で、1 台は容量、2 台は通信記録だけを理由に止まり、そのうち 1 台は送出上限にも達している状態にする。
     // Pre-Assert
     // Act
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
@@ -3191,6 +3191,7 @@ TEST(receiverReportTest, trace_only_receivers_are_not_counted_as_all_slow)
     int excluded_tracing = tracing->flow_excluded + tracing_at_limit->flow_excluded;
     // [手順] - 猶予時間 200 [ms] の直前と、ちょうどの時刻に判定する。
     FreeReceivers(&ctx);
+    // [手順] - 除外中の受信者の要求の理由が、通信記録だけの場合と容量を含む場合のそれぞれで、別の 1 台を容量の要求で 100 [ms] 止める。
     for (size_t i = 0U; i < 2U; i++)
     {
         ctx = {};
@@ -3207,7 +3208,6 @@ TEST(receiverReportTest, trace_only_receivers_are_not_counted_as_all_slow)
         accum_with_excluded[i] = counted->flow_stall_accum;
         FreeReceivers(&ctx);
     }
-    // [手順] - 除外中の受信者の要求の理由が、通信記録だけの場合と容量を含む場合のそれぞれで、別の 1 台を容量の要求で 100 [ms] 止める。
     // Assert
     // [確認_正常系] - 容量で止まっている受信者の積算が猶予時間に達する時刻 1200 を、次の判定の時刻に含めること。
     EXPECT_TRUE(SameTime(MonoMs(1200U), until_first));
@@ -3238,16 +3238,16 @@ TEST(receiverReportTest, request_including_capacity_accumulates_and_excludes)
             Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から戻るように既定動作を設定する。
+    // [状態] - 活動中 2 台のうち 1 台が、容量と通信記録の両方を理由に止まっている状態にする。
     potr_internal_receiver *slow = AddReceiver(&ctx, 1, 1000U, 100000U);
     AddReceiver(&ctx, 1, 1000U, 0U);
     slow->flow_request_reasons = kReasonBoth;
-    // [状態] - 活動中 2 台のうち 1 台が、容量と通信記録の両方を理由に止まっている状態にする。
     // Pre-Assert
     // Act
     (void)JudgeSuppressed(&ctx, MonoMs(1000U), 0U, &tracked, &until_ms);
+    // [手順] - 猶予時間 200 [ms] の直前と、ちょうどの時刻に判定する。
     int before_grace = JudgeSuppressed(&ctx, MonoMs(1199U), 0U, &tracked, &until_ms);
     int at_grace = JudgeSuppressed(&ctx, MonoMs(1200U), 0U, &tracked, &until_ms);
-    // [手順] - 猶予時間 200 [ms] の直前と、ちょうどの時刻に判定する。
     // Assert
     EXPECT_EQ(1, before_grace);        // [確認_正常系] - 猶予時間未満では送出を止めること。
     EXPECT_EQ(0, at_grace);            // [確認_正常系] - 猶予時間に達した時点で送出を再開すること。

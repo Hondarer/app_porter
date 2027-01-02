@@ -86,6 +86,7 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     slot.reject_record = &ctx.reject_record;
     slot.tx_session = &ctx.tx_session;
     ctx.tx_session.next_counter_lo = 1U; // [状態] - 番号 0 で DATA を送り終えたことにする。
+    // [状態] - 自局の上限に param.requester_limit を載せた、通番 0 の NACK を用意する。
     uint8_t nack_payload[POTR_NACK_PAYLOAD_SIZE] = {};
     nack_bitmap_set(nack_payload + POTR_NACK_OFF_BITMAP, 0U);
     potr_packet nack = {};
@@ -93,7 +94,6 @@ TEST_P(threadRecvWindowOversizedResendTest, rejects_data_over_requester_limit)
     nack.payload = nack_payload;
     nack.payload_size = sizeof(nack_payload);
     nack.max_receive_payload = static_cast<uint16_t>(param.requester_limit);
-    // [状態] - 自局の上限に param.requester_limit を載せた、通番 0 の NACK を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_udp_sendto() が、param.expected_resend が 0 の場合だけ 1 回呼び出されること。

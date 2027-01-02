@@ -321,11 +321,11 @@ TEST(porterTestOutputTest, tcp_bidir_receiver_enables_can_send)
     PorterConfigBuilder cfg;
     std::string config_path = cfg.addTcpBidirService(1, port).build();
     ASSERT_FALSE(config_path.empty()); // [状態確認] - TCP_BIDIR サービス設定ファイルを生成できること。
+    // [状態] - TCP_BIDIR の RECEIVER と SENDER を開く条件を用意する。
     int recv_is_bidir = -1;
     int recv_can_send = -1;
     int send_is_bidir = -1;
     int send_can_send = -1;
-    // [状態] - TCP_BIDIR の RECEIVER と SENDER を開く条件を用意する。
 
     NiceMock<Mock_porter> mock_porter;
     auto *handle = reinterpret_cast<potr_context *>(0x4000);
@@ -340,9 +340,9 @@ TEST(porterTestOutputTest, tcp_bidir_receiver_enables_can_send)
     expectClose(mock_porter, handle, POTR_OK, 2);
 
     // Act
+    // [手順] - TCP_BIDIR の RECEIVER と SENDER で do_open() を実行する。
     int actual_recv_rc = test_do_open(POTR_ROLE_RECEIVER, config_path.c_str(), 1, &recv_is_bidir, &recv_can_send);
     int actual_send_rc = test_do_open(POTR_ROLE_SENDER, config_path.c_str(), 1, &send_is_bidir, &send_can_send);
-    // [手順] - TCP_BIDIR の RECEIVER と SENDER で do_open() を実行する。
 
     // Assert
     EXPECT_EQ(0, actual_recv_rc); // [確認_正常系] - TCP_BIDIR RECEIVER のオープンに成功すること。
@@ -362,9 +362,9 @@ TEST(porterTestOutputTest, one_way_receiver_keeps_can_send_disabled)
     PorterConfigBuilder cfg;
     std::string config_path = cfg.addUnicastService(2, port).build();
     ASSERT_FALSE(config_path.empty()); // [状態確認] - 片方向 UNICAST サービス設定ファイルを生成できること。
+    // [状態] - 片方向 UNICAST の RECEIVER を開く条件を用意する。
     int actual_is_bidir = -1;
     int actual_can_send = -1;
-    // [状態] - 片方向 UNICAST の RECEIVER を開く条件を用意する。
 
     NiceMock<Mock_porter> mock_porter;
     auto *handle = reinterpret_cast<potr_context *>(0x4000);
@@ -378,8 +378,8 @@ TEST(porterTestOutputTest, one_way_receiver_keeps_can_send_disabled)
     expectClose(mock_porter, handle, POTR_OK);
 
     // Act
-    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, config_path.c_str(), 2, &actual_is_bidir, &actual_can_send);
     // [手順] - 片方向 UNICAST の RECEIVER として do_open() を実行する。
+    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, config_path.c_str(), 2, &actual_is_bidir, &actual_can_send);
 
     // Assert
     EXPECT_EQ(0, actual_rc);       // [確認_正常系] - 片方向 UNICAST RECEIVER のオープンに成功すること。
@@ -397,11 +397,11 @@ TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
     const char *bad_json = "{\"services\":{\"10\":{\"dst_port\":5001}}}\n";
     // [状態確認] - fwrite() の戻り値が strlen(bad_json) と一致すること。
     ASSERT_EQ(strlen(bad_json), fwrite(bad_json, 1U, strlen(bad_json), fp));
+    // [状態] - type が欠落したサービス 10 の設定ファイルを用意する。
     (void)fclose(fp); // テスト入力の一時ファイルを閉じて直後の読み取りへ備えるため、戻り値は明示的に破棄する。
     NiceMock<Mock_cplat> mock_cplat;
     int actual_is_bidir = -1;
     int actual_can_send = -1;
-    // [状態] - type が欠落したサービス 10 の設定ファイルを用意する。
 
     NiceMock<Mock_porter> mock_porter;
 
@@ -419,8 +419,8 @@ TEST(porterTestOutputTest, do_open_rejects_invalid_config_from_get_type)
         .WillOnce(Return(CPLAT_OK));
 
     // Act
-    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, path.data(), 10, &actual_is_bidir, &actual_can_send);
     // [手順] - type 欠落サービス 10 で do_open() を実行する。
+    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, path.data(), 10, &actual_is_bidir, &actual_can_send);
 
     // Assert
     EXPECT_EQ(-1, actual_rc); // [確認_異常系] - do_open() が失敗 (-1) すること。
@@ -436,10 +436,10 @@ TEST(porterTestOutputTest, do_open_reports_not_found_for_missing_service)
     PorterConfigBuilder cfg;
     std::string config_path = cfg.addUnicastService(1, 19362).build();
     ASSERT_FALSE(config_path.empty()); // [状態確認] - UNICAST サービス 1 の設定ファイルを生成できること。
+    // [状態] - サービス 999 が存在しない設定ファイルを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     int actual_is_bidir = -1;
     int actual_can_send = -1;
-    // [状態] - サービス 999 が存在しない設定ファイルを用意する。
 
     NiceMock<Mock_porter> mock_porter;
 
@@ -456,8 +456,8 @@ TEST(porterTestOutputTest, do_open_reports_not_found_for_missing_service)
         .WillOnce(Return(CPLAT_OK));
 
     // Act
-    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, config_path.c_str(), 999, &actual_is_bidir, &actual_can_send);
     // [手順] - 存在しないサービス ID 999 で do_open() を実行する。
+    int actual_rc = test_do_open(POTR_ROLE_RECEIVER, config_path.c_str(), 999, &actual_is_bidir, &actual_can_send);
 
     // Assert
     EXPECT_EQ(-1, actual_rc); // [確認_異常系] - do_open() が失敗 (-1) すること。
@@ -467,10 +467,10 @@ TEST(porterTestOutputTest, do_open_reports_not_found_for_missing_service)
 TEST(porterTestOutputTest, shutdown_callback_stops_pinned_prompt_without_closing_stdin)
 {
     // Arrange
+    // [状態] - 破棄前の固定プロンプト ハンドルが登録済みである状態を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     cplat_pinned_prompt *fake_screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     test_set_stop_target_screen(fake_screen);
-    // [状態] - 破棄前の固定プロンプト ハンドルが登録済みである状態を用意する。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_close(_, _)).Times(0); // [Pre-Assert確認_正常系] - 標準入力のクローズを行わないこと。
@@ -479,8 +479,8 @@ TEST(porterTestOutputTest, shutdown_callback_stops_pinned_prompt_without_closing
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_stop_input(fake_screen)).Times(1).WillOnce(Return(CPLAT_OK));
 
     // Act
-    test_invoke_shutdown_callback();
     // [手順] - 終了要求 callback を実行する。
+    test_invoke_shutdown_callback();
 
     // Assert
     // [確認_正常系] - Pre-Assert の通り stdin を閉じず stop_input が呼ばれること。
@@ -493,10 +493,10 @@ TEST(porterTestOutputTest, shutdown_callback_stops_pinned_prompt_without_closing
 TEST(porterTestOutputTest, shutdown_callback_diagnoses_stop_input_failure)
 {
     // Arrange
+    // [状態] - 破棄前の固定プロンプト ハンドルが登録済みである状態を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     cplat_pinned_prompt *fake_screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     test_set_stop_target_screen(fake_screen);
-    // [状態] - 破棄前の固定プロンプト ハンドルが登録済みである状態を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_pinned_prompt_stop_input() が 1 回呼ばれること。
@@ -504,10 +504,10 @@ TEST(porterTestOutputTest, shutdown_callback_diagnoses_stop_input_failure)
     EXPECT_CALL(mock_cplat, cplat_pinned_prompt_stop_input(fake_screen)).Times(1).WillOnce(Return(CPLAT_ERR_UNKNOWN));
 
     // Act
+    // [手順] - stop_input 失敗条件で終了要求 callback を実行し標準エラー出力を採取する。
     testing::internal::CaptureStderr();
     test_invoke_shutdown_callback();
     std::string actual_stderr = testing::internal::GetCapturedStderr();
-    // [手順] - stop_input 失敗条件で終了要求 callback を実行し標準エラー出力を採取する。
 
     // Assert
     // [確認_異常系] - stop_input の失敗診断メッセージが標準エラー出力へ記録されること。
@@ -521,11 +521,11 @@ TEST(porterTestOutputTest, shutdown_callback_diagnoses_stop_input_failure)
 TEST(porterTestOutputTest, shutdown_callback_skips_stop_input_after_screen_cleared)
 {
     // Arrange
+    // [状態] - 破棄直前の手順として中止対象の画面ハンドルを NULL 化した状態を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     cplat_pinned_prompt *fake_screen = reinterpret_cast<cplat_pinned_prompt *>(0x2000);
     test_set_stop_target_screen(fake_screen);
     test_set_stop_target_screen(nullptr);
-    // [状態] - 破棄直前の手順として中止対象の画面ハンドルを NULL 化した状態を用意する。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_close(_, _)).Times(0); // [Pre-Assert確認_異常系] - cplat_close() が呼ばれないこと。
@@ -612,10 +612,10 @@ TEST(porterTestOutputTest, ensure_tracer_started_removes_hook_when_start_fails)
 TEST(porterTestOutputTest, do_close_reports_close_failure)
 {
     // Arrange
+    // [状態] - potr_service_close() が POTR_ERR_INVALID_HANDLE を返す、開いていないハンドルを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     potr_context *invalid_handle = reinterpret_cast<potr_context *>(0x4000);
     const std::string expected_result = "result=" + std::to_string(POTR_ERR_INVALID_HANDLE);
-    // [状態] - potr_service_close() が POTR_ERR_INVALID_HANDLE を返す、開いていないハンドルを用意する。
 
     NiceMock<Mock_porter> mock_porter;
 
@@ -643,10 +643,10 @@ TEST(porterTestOutputTest, do_close_reports_close_failure)
 TEST(porterTestOutputTest, do_close_reports_unconfirmed_data)
 {
     // Arrange
+    // [状態] - potr_service_close() が POTR_ERR_DISCONNECTED を返すハンドルを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context *handle = reinterpret_cast<potr_context *>(0x4000);
-    // [状態] - potr_service_close() が POTR_ERR_DISCONNECTED を返すハンドルを用意する。
 
     // Pre-Assert
     // [Pre-Assert手順] - サービスを閉じるときに POTR_ERR_DISCONNECTED を返す。
@@ -862,11 +862,11 @@ TEST(porterTestOutputTest, help_returns_exit_failure_when_print_or_stream_fails)
 TEST(porterTestOutputTest, help_returns_exit_success_when_print_succeeds)
 {
     // Arrange
+    // [状態] - --help を指定する引数を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     char arg0[] = "porter-test";
     char arg1[] = "--help";
     char *argv[] = {arg0, arg1};
-    // [状態] - --help を指定する引数を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_argparser_print_usage() が標準出力を指定して 1 回呼ばれること。
@@ -976,15 +976,15 @@ TEST(porterTestOutputTest, main_rejects_recv_delay_out_of_range_and_non_integer_
 TEST(porterTestOutputTest, format_path_states_joins_all_paths_in_order)
 {
     // Arrange
+    // [状態] - 8 経路の状態 1, 2, 0, 1, 2, 0, 1, 2 と、結果を受けるバッファーを用意する。
     const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
     char dest[64];
-    // [状態] - 8 経路の状態 1, 2, 0, 1, 2, 0, 1, 2 と、結果を受けるバッファーを用意する。
 
     // Pre-Assert
 
     // Act
-    int actual = test_format_path_states(dest, sizeof(dest), states);
     // [手順] - 8 経路の状態を format_path_states() で連結する。
+    int actual = test_format_path_states(dest, sizeof(dest), states);
 
     // Assert
     EXPECT_EQ(CPLAT_OK, actual);           // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
@@ -995,15 +995,15 @@ TEST(porterTestOutputTest, format_path_states_joins_all_paths_in_order)
 TEST(porterTestOutputTest, format_path_states_uses_zero_when_states_are_null)
 {
     // Arrange
+    // [状態] - 状態の配列を渡さず、初期値が Q のバッファーを用意する。
     char dest[64];
     memset(dest, 'Q', sizeof(dest));
-    // [状態] - 状態の配列を渡さず、初期値が Q のバッファーを用意する。
 
     // Pre-Assert
 
     // Act
-    int actual = test_format_path_states(dest, sizeof(dest), nullptr);
     // [手順] - states に nullptr を指定して format_path_states() を呼び出す。
+    int actual = test_format_path_states(dest, sizeof(dest), nullptr);
 
     // Assert
     EXPECT_EQ(CPLAT_OK, actual);           // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
@@ -1014,6 +1014,7 @@ TEST(porterTestOutputTest, format_path_states_uses_zero_when_states_are_null)
 TEST(porterTestOutputTest, format_path_states_fits_longest_state_values)
 {
     // Arrange
+    // [状態] - 8 経路すべてを INT_MIN にし、on_recv と同じ容量の出力先を用意する。
     int states[POTR_MAX_PATH];
     std::string expected;
     const size_t capacity = test_path_states_capacity();
@@ -1027,13 +1028,12 @@ TEST(porterTestOutputTest, format_path_states_fits_longest_state_values)
         }
         expected += std::to_string(INT_MIN);
     }
-    // [状態] - 8 経路すべてを INT_MIN にし、on_recv と同じ容量の出力先を用意する。
 
     // Pre-Assert
 
     // Act
-    int actual = test_format_path_states(dest.data(), capacity, states);
     // [手順] - 最長の状態値を、on_recv と同じ容量で format_path_states() に渡す。
+    int actual = test_format_path_states(dest.data(), capacity, states);
 
     // Assert
     EXPECT_EQ(CPLAT_OK, actual); // [確認_正常系] - test_format_path_states() の戻り値が CPLAT_OK であること。
@@ -1047,12 +1047,12 @@ TEST(porterTestOutputTest, format_path_states_fits_longest_state_values)
 TEST(porterTestOutputTest, format_path_states_clears_output_when_third_format_fails)
 {
     // Arrange
+    // [状態] - 8 経路の状態と、Z で埋めた出力先を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
     char dest[64];
     memset(dest, 'Z', sizeof(dest) - 1U);
     dest[sizeof(dest) - 1U] = '\0';
-    // [状態] - 8 経路の状態と、Z で埋めた出力先を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_snprintf() が 3 回呼び出されること。
@@ -1063,8 +1063,8 @@ TEST(porterTestOutputTest, format_path_states_clears_output_when_third_format_fa
         .WillOnce(Return(CPLAT_ERR_UNKNOWN));
 
     // Act
-    int actual = test_format_path_states(dest, sizeof(dest), states);
     // [手順] - 3 回目の書式化が失敗する状態で format_path_states() を呼び出す。
+    int actual = test_format_path_states(dest, sizeof(dest), states);
 
     // Assert
     // [確認_異常系] - test_format_path_states() の戻り値が CPLAT_ERR_UNKNOWN であること。
@@ -1076,9 +1076,9 @@ TEST(porterTestOutputTest, format_path_states_clears_output_when_third_format_fa
 TEST(porterTestOutputTest, path_event_shows_question_mark_when_format_fails)
 {
     // Arrange
+    // [状態] - 8 経路の状態 1, 2, 0, 1, 2, 0, 1, 2 を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
-    // [状態] - 8 経路の状態 1, 2, 0, 1, 2, 0, 1, 2 を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_snprintf() が 3 回呼び出されること。
@@ -1107,14 +1107,14 @@ TEST(porterTestOutputTest, path_event_shows_question_mark_when_format_fails)
 TEST(porterTestOutputTest, format_path_states_rejects_null_destination)
 {
     // Arrange
-    const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
     // [状態] - 8 経路の状態を用意し、出力先は渡さない。
+    const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
 
     // Pre-Assert
 
     // Act
-    int actual = test_format_path_states(nullptr, 16U, states);
     // [手順] - dest に nullptr、容量に 16 を指定して format_path_states() を呼び出す。
+    int actual = test_format_path_states(nullptr, 16U, states);
 
     // Assert
     // [確認_異常系] - test_format_path_states() の戻り値が CPLAT_ERR_INVALID_ARGUMENT であること。
@@ -1125,15 +1125,15 @@ TEST(porterTestOutputTest, format_path_states_rejects_null_destination)
 TEST(porterTestOutputTest, format_path_states_rejects_zero_capacity)
 {
     // Arrange
+    // [状態] - 先頭が A の出力先と、8 経路の状態を用意する。
     const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
     char dest[4] = {'A', 'B', 'C', 'D'};
-    // [状態] - 先頭が A の出力先と、8 経路の状態を用意する。
 
     // Pre-Assert
 
     // Act
-    int actual = test_format_path_states(dest, 0U, states);
     // [手順] - 容量に 0 を指定して format_path_states() を呼び出す。
+    int actual = test_format_path_states(dest, 0U, states);
 
     // Assert
     // [確認_異常系] - test_format_path_states() の戻り値が CPLAT_ERR_INVALID_ARGUMENT であること。
@@ -1145,16 +1145,16 @@ TEST(porterTestOutputTest, format_path_states_rejects_zero_capacity)
 TEST(porterTestOutputTest, format_path_states_clears_output_when_capacity_is_insufficient)
 {
     // Arrange
+    // [状態] - 8 経路の状態と、Q で埋めた 8 byte の出力先を用意する。1 経路目の "1" だけが収まる容量 2 を使う。
     const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
     char dest[8];
     memset(dest, 'Q', sizeof(dest));
-    // [状態] - 8 経路の状態と、Q で埋めた 8 byte の出力先を用意する。1 経路目の "1" だけが収まる容量 2 を使う。
 
     // Pre-Assert
 
     // Act
-    int actual = test_format_path_states(dest, 2U, states);
     // [手順] - 容量 2 で format_path_states() を呼び出す。
+    int actual = test_format_path_states(dest, 2U, states);
 
     // Assert
     // [確認_異常系] - test_format_path_states() の戻り値が CPLAT_ERR_BUFFER_TOO_SMALL であること。
@@ -1166,9 +1166,9 @@ TEST(porterTestOutputTest, format_path_states_clears_output_when_capacity_is_ins
 TEST(porterTestOutputTest, path_event_shows_all_states_in_order)
 {
     // Arrange
+    // [状態] - 8 経路の状態 1, 2, 0, 1, 2, 0, 1, 2 を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     const int states[POTR_MAX_PATH] = {1, 2, 0, 1, 2, 0, 1, 2};
-    // [状態] - 8 経路の状態 1, 2, 0, 1, 2, 0, 1, 2 を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 標準出力のチャネルと、"[サービス 9] path[2] CONNECTED states={1,2,0,1,2,0,1,2}" を含む文字列を指定して cplat_pinned_prompt_printf() が 1 回呼び出されること。

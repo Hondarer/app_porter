@@ -86,6 +86,7 @@ class potrFlowControlWindowTest : public Test
         ctx.dest_addr[0].port = cplat_hton16(6000);
         ctx.peer_address[0] = ctx.dest_addr[0].address;
         ctx.peer_port[0] = ctx.dest_addr[0].port; // [状態] - 相手の送信元から、返送先が分かっている状態にする。
+        // [状態] - unicast の受信者で、容量 0、受信バッファーの幅を使わず、自局の window_size を 256 とする。
         ctx.session_id = 0x77U;
         ctx.session_ts.tv_sec = 200;
         ctx.session_ts.tv_nsec = 7;
@@ -99,7 +100,6 @@ class potrFlowControlWindowTest : public Test
         ctx.flow_control_config.window_limited = 1U;
         ctx.global.max_payload = 100U;
         ctx.global.window_size = 256U;
-        // [状態] - unicast の受信者で、容量 0、受信バッファーの幅を使わず、自局の window_size を 256 とする。
 
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillByDefault(
@@ -199,13 +199,13 @@ class potrFlowControlWindowTest : public Test
 TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
 {
     // Arrange
+    // [状態] - 両端の window_size が 2、64、256 の 9 通りの組み合わせを用意する。
     const WindowCase cases[] = {{1U, 2U, 2U},     {1U, 2U, 64U},  {1U, 2U, 256U},   {1U, 64U, 2U},     {63U, 64U, 64U},
                                 {63U, 64U, 256U}, {1U, 256U, 2U}, {63U, 256U, 64U}, {255U, 256U, 256U}};
     const size_t case_count = CPLAT_COUNTOF(cases);
     std::vector<uint32_t> actual[CPLAT_COUNTOF(cases)];
     std::vector<uint32_t> before_half[CPLAT_COUNTOF(cases)];
     std::vector<uint32_t> at_half[CPLAT_COUNTOF(cases)];
-    // [状態] - 両端の window_size が 2、64、256 の 9 通りの組み合わせを用意する。
     // Pre-Assert
     // Act
     for (size_t i = 0U; i < case_count; i++)
@@ -446,12 +446,12 @@ TEST_F(potrFlowControlWindowTest, skipped_mark_alone_is_notified_and_kept)
     // Act
     receive_start(10U, 11U, 1);
     received(11U); // [手順] - 番号 10 のメッセージを渡せず、印だけが付いた状態で、番号を進める。
+    // [手順] - 範囲の半分の 128 個を続けて受信する。
     for (uint32_t next = 12U; next <= 11U + 128U; next++)
     {
         receive_start(10U, next, 1);
         received(next);
     }
-    // [手順] - 範囲の半分の 128 個を続けて受信する。
     // Assert
     ASSERT_EQ(2U, notices.size()); // [確認_正常系] - 印が付いた時点と、範囲の半分を受信した時点の 2 回送出すること。
     EXPECT_EQ(11U, notices[0].received_next);  // [確認_正常系] - 印が付いた通知の、次に受け取る番号が 11 であること。
@@ -468,12 +468,12 @@ TEST_F(potrFlowControlWindowTest, skipped_mark_alone_is_notified_and_kept)
 TEST_F(potrFlowControlWindowTest, query_capacity_fits_payload_limit)
 {
     // Arrange
+    // [状態] - multicast の送信者とし、max_payload を 64、1281、1282、9000 の順に変える。
     const uint16_t payload_sizes[4] = {64U, 1281U, 1282U, 9000U};
     size_t plain[4] = {};
     size_t encrypted[4] = {};
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.role = POTR_ROLE_SENDER;
-    // [状態] - multicast の送信者とし、max_payload を 64、1281、1282、9000 の順に変える。
     // Pre-Assert
     // Act
     for (size_t i = 0U; i < 4U; i++)
@@ -484,8 +484,8 @@ TEST_F(potrFlowControlWindowTest, query_capacity_fits_payload_limit)
         ctx.service.encrypt_enabled = 1;
         encrypted[i] = potr_internal_flow_control_query_capacity(&ctx);
     }
-    ctx.service.encrypt_enabled = 0;
     // [手順] - 暗号化しない場合とする場合の上限を求める。
+    ctx.service.encrypt_enabled = 0;
     // Assert
     EXPECT_EQ(3U, plain[0]);      // [確認_正常系] - max_payload 64 では (64 − 2) ÷ 20 = 3 であること。
     EXPECT_EQ(2U, encrypted[0]);  // [確認_正常系] - 暗号化する場合は (64 − 16 − 2) ÷ 20 = 2 であること。
@@ -503,6 +503,7 @@ TEST_F(potrFlowControlWindowTest, query_capacity_fits_payload_limit)
 TEST_F(potrFlowControlWindowTest, receiver_query_is_split_by_capacity)
 {
     // Arrange
+    // [状態] - multicast の送信者で、次に送る番号を 77、window_size を 256、問い合わせる受信者を 65 個とする。
     std::vector<potr_internal_packet_session_hdr> receivers(65U);
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.role = POTR_ROLE_SENDER;
@@ -512,7 +513,6 @@ TEST_F(potrFlowControlWindowTest, receiver_query_is_split_by_capacity)
     {
         receivers[i].session_id = 100U + (uint32_t)i;
     }
-    // [状態] - multicast の送信者で、次に送る番号を 77、window_size を 256、問い合わせる受信者を 65 個とする。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 問い合わせを 2 パケットで送出すること。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(2);
@@ -535,11 +535,11 @@ TEST_F(potrFlowControlWindowTest, receiver_query_is_split_by_capacity)
 TEST_F(potrFlowControlWindowTest, one_to_one_query_carries_next_seq_and_window_size)
 {
     // Arrange
+    // [状態] - 次に送る番号を 500、自局の window_size を 64 とする。
     std::vector<QueryRecord> actual_unicast;
     std::vector<QueryRecord> actual_bidir;
     ctx.send_window.next_seq = 500U;
     ctx.global.window_size = 64U;
-    // [状態] - 次に送る番号を 500、自局の window_size を 64 とする。
     // Pre-Assert
     // Act
     ctx.role = POTR_ROLE_SENDER;

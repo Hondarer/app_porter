@@ -191,10 +191,10 @@ TEST_F(packetTest, builds_zero_transmission_fields)
     int built = potr_internal_packet_build_packed(&packet, &session, 1U, &payload, 1U, 0U);
     // [手順] - DATA パケットを構築する。
     build_wire_packet(wire, POTR_PROTOCOL_VERSION);
+    // [手順] - 構築したワイヤー データを解析する。
     write_u16_be(wire, 30U, 1U);
     wire[POTR_PACKET_HEADER_SIZE] = payload;
     int decoded = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
-    // [手順] - 構築したワイヤー データを解析する。
     // Assert
     EXPECT_EQ(POTR_OK, built);             // [確認_正常系] - build の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, decoded);           // [確認_正常系] - parse の戻り値が POTR_OK であること。
@@ -213,6 +213,7 @@ TEST_F(packetTest, builds_zero_transmission_fields)
 TEST_F(packetTest, parses_transmission_fields_with_valid_state)
 {
     // Arrange
+    // [状態] - 送出 UTC 時刻と有限の経過時間を NBO で設定する。
     uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
     potr_packet parsed = {};
     build_wire_packet(wire, POTR_PROTOCOL_VERSION);
@@ -225,11 +226,10 @@ TEST_F(packetTest, parses_transmission_fields_with_valid_state)
     write_i64_be(wire, 72, INT64_C(0x23456789ABCDEF0));
     write_i64_be(wire, 80, 123456789);
     write_i64_be(wire, 88, 5678);
-    // [状態] - 送出 UTC 時刻と有限の経過時間を NBO で設定する。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 96 バイトのヘッダーを解析する。
+    int actual_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret);                 // [確認_正常系] - 有効な時刻状態と数値欄を受理すること。
     EXPECT_EQ(0x01020304U, parsed.member_id);       // [確認_正常系] - メンバー ID が復元されること。
@@ -508,8 +508,8 @@ TEST_F(packetTest, rejects_protocol_version_two)
     build_wire_packet(wire, 2U); // [状態] - protocol_version を 2 にする。
     // Pre-Assert
     // Act
-    int version_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 88 バイトで解析する。
+    int version_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, version_ret); // [確認_異常系] - 版 2 のパケットを拒否すること。
 }
@@ -528,10 +528,10 @@ TEST_F(packetTest, build_flow_control_sets_flag_state_and_send_limit)
     memset(payload, 0xEE, sizeof(payload)); // [状態] - ペイロードの格納先を非ゼロにする。
     // Pre-Assert
     // Act
+    // [手順] - 状態を「抑制の要求」、送出上限を 0x12345678、理由を容量と通信記録、次に受け取る番号を 0xFFFFFFFE、受け取り始めの番号を 5 として potr_internal_packet_build_flow_control() を呼び出す。
     int actual_ret = potr_internal_packet_build_flow_control(
         &packet, &session, payload, POTR_FLOW_CONTROL_STATE_SUPPRESS, 0x12345678U,
         (uint8_t)(POTR_FLOW_CONTROL_REASON_CAPACITY | POTR_FLOW_CONTROL_REASON_TRACE), 0xFFFFFFFEU, 5U);
-    // [手順] - 状態を「抑制の要求」、送出上限を 0x12345678、理由を容量と通信記録、次に受け取る番号を 0xFFFFFFFE、受け取り始めの番号を 5 として potr_internal_packet_build_flow_control() を呼び出す。
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
     // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。
@@ -556,6 +556,7 @@ TEST_F(packetTest, build_flow_control_rejects_undefined_state)
     uint8_t payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {};
     // Pre-Assert
     // Act
+    // [手順] - 状態が 0、3、4 (問い合わせ)、格納先が NULL、「解除」(送出上限 0xFFFFFFFF) の場合でそれぞれ構築する。
     int undefined_zero_ret = potr_internal_packet_build_flow_control(
         &packet, &session, payload, static_cast<potr_flow_control_state>(0), 0U, 0U, 0U, 0U);
     int undefined_three_ret = potr_internal_packet_build_flow_control(
@@ -566,7 +567,6 @@ TEST_F(packetTest, build_flow_control_rejects_undefined_state)
                                                            0U, 0U, 0U, 0U);
     int resume_ret = potr_internal_packet_build_flow_control(&packet, &session, payload, POTR_FLOW_CONTROL_STATE_RESUME,
                                                              0xFFFFFFFFU, 0U, 0U, 0U);
-    // [手順] - 状態が 0、3、4 (問い合わせ)、格納先が NULL、「解除」(送出上限 0xFFFFFFFF) の場合でそれぞれ構築する。
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_zero_ret);  // [確認_異常系] - 状態 0 を拒否すること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, undefined_three_ret); // [確認_異常系] - 状態 3 を拒否すること。
@@ -612,6 +612,7 @@ TEST_F(packetTest, flow_control_payload_decode_round_trip)
 TEST_F(packetTest, flow_control_payload_decode_rejects_malformed)
 {
     // Arrange
+    // [状態] - 6 種類の不正なパケットを用意する (ループ 6 回)。
     const uint8_t valid[7] = {(uint8_t)POTR_FLOW_CONTROL_STATE_SUPPRESS,  0U, 0U, 0U, 1U,
                               (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY, 0U};
     const uint8_t state_zero[6] = {0U, 0U, 0U, 0U, 1U, (uint8_t)POTR_FLOW_CONTROL_REASON_CAPACITY};
@@ -633,14 +634,13 @@ TEST_F(packetTest, flow_control_payload_decode_rejects_malformed)
     cases[3].payload = state_three; // 状態が 3
     cases[4].payload = nullptr;     // ペイロードが NULL
     cases[5].payload_size = 5U;     // 版 5 の形式 (理由の 1 バイトがない)
-    // [状態] - 6 種類の不正なパケットを用意する (ループ 6 回)。
     // Pre-Assert
     // Act
+    // [手順] - 6 種類のパケットで状態、送出上限、理由を取り出し、戻り値を記録する。
     for (size_t i = 0; i < 6; i++)
     {
         actual_rets[i] = flow_control_payload_decode(&cases[i], &state, &send_limit, &reasons);
     }
-    // [手順] - 6 種類のパケットで状態、送出上限、理由を取り出し、戻り値を記録する。
     // Assert
     for (size_t i = 0; i < 6; i++)
     {
@@ -660,6 +660,7 @@ TEST_F(packetTest, flow_control_reasons_accept_only_meaningful_combinations)
     std::vector<uint32_t> accepted_build;
     std::vector<uint32_t> accepted_decode;
     // 受理する組み合わせ。値は「状態 × 0x1000 + 送出上限 × 0x100 + 理由」とする。
+    // [状態] - 状態 2 通り、送出上限の欄 2 通り、理由 256 通りの、1024 通りの組み合わせを用意する。
     const std::vector<uint32_t> expected = {
         0x1001U, 0x1002U, 0x1003U, 0x1009U, 0x100AU, 0x100BU,          // 抑制の要求、送出上限の欄が 0
         0x1011U, 0x1012U, 0x1013U, 0x1019U, 0x101AU, 0x101BU, 0x1082U, // 同上 (処理待ちの印あり、送出上限なしの印あり)
@@ -668,9 +669,9 @@ TEST_F(packetTest, flow_control_reasons_accept_only_meaningful_combinations)
         0x2000U, 0x2008U, 0x2010U, 0x2018U, 0x2080U,                   // 解除、送出上限の欄が 0
         0x2100U, 0x2108U, 0x2110U, 0x2118U,                            // 解除、送出上限の欄が 1
     };
-    // [状態] - 状態 2 通り、送出上限の欄 2 通り、理由 256 通りの、1024 通りの組み合わせを用意する。
     // Pre-Assert
     // Act
+    // [手順] - 組み合わせごとに、組み立てと取り出しを行い、成功した組み合わせを記録する (ループ 1024 回)。
     for (const potr_flow_control_state state : states)
     {
         for (const uint32_t limit : limits)
@@ -703,7 +704,6 @@ TEST_F(packetTest, flow_control_reasons_accept_only_meaningful_combinations)
             }
         }
     }
-    // [手順] - 組み合わせごとに、組み立てと取り出しを行い、成功した組み合わせを記録する (ループ 1024 回)。
     // Assert
     EXPECT_EQ(expected, accepted_build); // [確認_正常系] - 組み立てに成功するのが、意味を持つ 34 通りだけであること。
     // [確認_正常系] - 取り出しに成功するのが同じ 34 通りだけで、取り出した値が元の値と一致すること。
@@ -846,9 +846,9 @@ TEST_F(packetTest, rejects_protocol_version_one)
     build_wire_packet(wire, 1U); // [状態] - protocol_version を 1 にする。
     // Pre-Assert
     // Act
+    // [手順] - 40 バイトと 88 バイトでそれぞれ解析する。
     int short_ret = potr_internal_packet_parse(&parsed, wire, 40U);
     int version_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
-    // [手順] - 40 バイトと 88 バイトでそれぞれ解析する。
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, short_ret);   // [確認_異常系] - 40 バイトのパケットを拒否すること。
     EXPECT_EQ(POTR_ERR_PROTOCOL, version_ret); // [確認_異常系] - 版 1 のパケットを拒否すること。
@@ -858,6 +858,7 @@ TEST_F(packetTest, rejects_protocol_version_one)
 TEST_F(packetTest, transmission_fields_round_trip)
 {
     // Arrange
+    // [状態] - 時刻状態と各数値欄をネットワーク バイト オーダーで設定する。
     potr_packet decoded = {};
     uint8_t wire[POTR_PACKET_HEADER_WIRE_SIZE];
     build_wire_packet(wire, POTR_PROTOCOL_VERSION);
@@ -867,11 +868,10 @@ TEST_F(packetTest, transmission_fields_round_trip)
     write_i64_be(wire, 64U, 123456789);
     write_i64_be(wire, 72U, INT64_C(0x123456789));
     write_i64_be(wire, 80U, 987654321);
-    // [状態] - 時刻状態と各数値欄をネットワーク バイト オーダーで設定する。
     // Pre-Assert
     // Act
-    int actual_ret = potr_internal_packet_parse(&decoded, wire, sizeof(wire));
     // [手順] - 固定長ヘッダーを解析する。
+    int actual_ret = potr_internal_packet_parse(&decoded, wire, sizeof(wire));
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret);                              // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_EQ(UINT64_C(0x123456789ABCDEF0), decoded.tx_counter); // [確認_正常系] - 送出通番が復元されること。
@@ -894,12 +894,12 @@ TEST_F(packetTest, control_builders_clear_transmission_fields)
     memset(packets, 0xFF, sizeof(packets)); // [状態] - 各出力領域を非ゼロにする。
     // Pre-Assert
     // Act
+    // [手順] - NACK、PING、REJECT、FIN、FIN_ACK を構築する。
     results[0] = potr_internal_packet_build_nack(&packets[0], &session, 1U, nack_payload, 0U, 0U, bitmap);
     results[1] = potr_internal_packet_build_ping(&packets[1], &session, 1U, 256U, nullptr, 0U);
     results[2] = potr_internal_packet_build_reject(&packets[2], &session, 1U, reject_payload, &session);
     results[3] = potr_internal_packet_build_fin(&packets[3], &session, 7U);
     results[4] = potr_internal_packet_build_fin_ack(&packets[4], &session, 1U);
-    // [手順] - NACK、PING、REJECT、FIN、FIN_ACK を構築する。
     // Assert
     for (size_t i = 0; i < 5U; i++)
     {
@@ -1084,8 +1084,8 @@ TEST_F(packetTest, rejects_protocol_version_three)
     build_wire_packet(wire, 3U); // [状態] - protocol_version を 3 にする。
     // Pre-Assert
     // Act
-    int version_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // [手順] - 88 バイトで解析する。
+    int version_ret = potr_internal_packet_parse(&parsed, wire, sizeof(wire));
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, version_ret); // [確認_異常系] - 版 3 のパケットを拒否すること。
 }
@@ -1094,6 +1094,7 @@ TEST_F(packetTest, rejects_protocol_version_three)
 TEST_F(packetTest, flow_control_unlimited_build_and_decode)
 {
     // Arrange
+    // [状態] - 出力領域とペイロード格納先を非ゼロにする。
     potr_packet built;
     potr_packet received;
     potr_internal_packet_session_hdr session = {};
@@ -1112,7 +1113,6 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     session.session_id = 7U;
     memset(&built, 0xFF, sizeof(built));
     memset(payload, 0xEE, sizeof(payload));
-    // [状態] - 出力領域とペイロード格納先を非ゼロにする。
     // Pre-Assert
     // Act
     int build_ok = potr_internal_packet_build_flow_control(&built, &session, payload, POTR_FLOW_CONTROL_STATE_UNLIMITED,
@@ -1145,10 +1145,10 @@ TEST_F(packetTest, flow_control_unlimited_build_and_decode)
     int decode_with_reasons = flow_control_payload_decode(&with_reasons_pkt, &bad_state, &bad_limit, &bad_reasons);
     // [手順] - 理由の 1 バイトを加えた 6 バイトの「上限なし」パケットを解析する。
     potr_packet six_pkt = {};
+    // [手順] - 未定義の状態 6 のパケットを解析する。
     six_pkt.payload = undefined_six_payload;
     six_pkt.payload_size = 6U;
     int decode_six = flow_control_payload_decode(&six_pkt, &bad_state, &bad_limit, &bad_reasons);
-    // [手順] - 未定義の状態 6 のパケットを解析する。
     // Assert
     ASSERT_EQ(POTR_OK, build_ok); // [確認_正常系] - 状態「上限なし」の構築が POTR_OK であること。
     // [確認_正常系] - flags が POTR_FLAG_FLOW_CONTROL であること。

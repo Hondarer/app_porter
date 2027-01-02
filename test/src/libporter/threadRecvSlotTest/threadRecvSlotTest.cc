@@ -90,8 +90,8 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
             });
 
     // Act
-    thread_recv_slot_deliver_payload_elem(&slot, &elem);
     // [手順] - max_message_size ちょうどの圧縮エレメントを受信スロットへ渡す。
+    thread_recv_slot_deliver_payload_elem(&slot, &elem);
 
     // Assert
     EXPECT_EQ(plain, actual_delivered); // [確認_正常系] - 展開結果が元データと一致すること。
@@ -223,6 +223,7 @@ TEST(threadRecvSlotTest, fragments_in_same_packet_are_counted_as_one_packet)
     // [状態確認] - cplat_compress() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
     ASSERT_GE(compressed_len, 3U); // [状態確認] - 3 個の断片に分けられる長さであること。
+    // [状態] - 圧縮したメッセージを 3 個に分けた断片を用意する。
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
     std::vector<uint8_t> frag_buf(kMaxMessageSize);
@@ -246,7 +247,6 @@ TEST(threadRecvSlotTest, fragments_in_same_packet_are_counted_as_one_packet)
     last.flags = POTR_FLAG_COMPRESSED | POTR_FLAG_CONTINUATION;
     last.payload = compressed.data() + 2U;
     last.payload_size = static_cast<uint16_t>(compressed_len - 2U);
-    // [状態] - 圧縮したメッセージを 3 個に分けた断片を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が、展開後の長さを指定して 1 回呼び出されること。
@@ -322,6 +322,7 @@ TEST(threadRecvSlotTest, fragmented_compressed_message_one_over_max_message_size
 TEST(threadRecvSlotTest, plain_fragments_deliver_once_on_completion)
 {
     // Arrange
+    // [状態] - 接続中のスロットに対して非圧縮の断片 C と D を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -341,7 +342,6 @@ TEST(threadRecvSlotTest, plain_fragments_deliver_once_on_completion)
     last.payload = data + 1;
     last.payload_size = 1U;
     last.flags = POTR_FLAG_CONTINUATION;
-    // [状態] - 接続中のスロットに対して非圧縮の断片 C と D を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が呼び出されないこと。
@@ -410,6 +410,7 @@ class threadRecvSlotFragmentLossTest : public TestWithParam<FragmentLossParam>
 TEST_P(threadRecvSlotFragmentLossTest, notifies_only_complete_messages)
 {
     // Arrange
+    // [状態] - 接続中のスロットを用意し、メッセージの大きさの上限を 8 バイトとする。
     const FragmentLossParam &param = GetParam();
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
@@ -422,7 +423,6 @@ TEST_P(threadRecvSlotFragmentLossTest, notifies_only_complete_messages)
     thread_recv_slot slot = {};
     thread_recv_slot_init_ctx(&slot, &ctx);
     std::vector<std::string> delivered;
-    // [状態] - 接続中のスロットを用意し、メッセージの大きさの上限を 8 バイトとする。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が &ctx、POTR_PEER_NA、POTR_EVENT_DATA を指定して param.expected.size() 回呼び出されること。
@@ -901,6 +901,7 @@ INSTANTIATE_TEST_SUITE_P(
 TEST(threadRecvSlotTest, fragments_are_not_joined_across_disconnected_gap)
 {
     // Arrange
+    // [状態] - 接続中のスロットと、3 個に分割したメッセージを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     uint8_t data[] = {'a', 'b', 'c'};
@@ -914,7 +915,6 @@ TEST(threadRecvSlotTest, fragments_are_not_joined_across_disconnected_gap)
     ctx.callback = dummy_callback;
     cplat_atomic_store_i32(&ctx.health_alive, 1, CPLAT_MEMORY_ORDER_RELEASE);
     thread_recv_slot_init_ctx(&slot, &ctx);
-    // [状態] - 接続中のスロットと、3 個に分割したメッセージを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 欠けたメッセージを利用者へ渡さないこと。

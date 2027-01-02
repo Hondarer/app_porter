@@ -131,8 +131,8 @@ TEST(potrConfigListServiceIdsTest, returnsIoErrorWhenFileCannotBeOpened)
         .WillOnce(Return(CPLAT_ERR_NOT_FOUND));
 
     // Act
-    int actual_ret = potr_config_list_service_ids("missing.jsonc", &ids, &count);
     // [手順] - 開けないパスを指定して potr_config_list_service_ids() を呼び出す。
+    int actual_ret = potr_config_list_service_ids("missing.jsonc", &ids, &count);
 
     // Assert
     EXPECT_EQ(POTR_ERR_IO, actual_ret); // [確認_異常系] - 戻り値が POTR_ERR_IO であること。
@@ -145,6 +145,7 @@ TEST(potrConfigListServiceIdsTest, returnsIoErrorWhenFileCannotBeOpened)
 TEST(potrConfigListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefaultCapacity)
 {
     // Arrange
+    // [状態] - 70 個の service 定義を含む JSONC を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     std::string content = "{\"global\":{\"window_size\":16},\"services\":{";
     for (int i = 0; i < 70; i++)
@@ -156,15 +157,14 @@ TEST(potrConfigListServiceIdsTest, listsOnlyServiceSectionsAndExpandsBeyondDefau
     setup_stream(mock_cplat, stream, "config.jsonc");
     int64_t *ids = nullptr;
     size_t count = 0U;
-    // [状態] - 70 個の service 定義を含む JSONC を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_file_open() が CPLAT_FILE_OPEN_READ で 1 回呼ばれること。
     EXPECT_CALL(mock_cplat, cplat_file_open(_, StrEq("config.jsonc"), CPLAT_FILE_OPEN_READ, _)).Times(1);
 
     // Act
-    int actual_ret = potr_config_list_service_ids("config.jsonc", &ids, &count);
     // [手順] - potr_config_list_service_ids() で 70 件を列挙する。
+    int actual_ret = potr_config_list_service_ids("config.jsonc", &ids, &count);
 
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。
@@ -193,11 +193,11 @@ TEST(potrConfigListServiceIdsTest, returnsNullAndZeroForEmptyOrMissingServices)
     size_t count2 = 9U;
 
     // Pre-Assert
+    // [手順] - services なしと空オブジェクトの 2 通りの設定を列挙する。
     setup_stream(mock_cplat, stream_missing, "no_services.jsonc");
     int ret1 = potr_config_list_service_ids("no_services.jsonc", &ids1, &count1);
     setup_stream(mock_cplat, stream_empty, "empty_services.jsonc");
     int ret2 = potr_config_list_service_ids("empty_services.jsonc", &ids2, &count2);
-    // [手順] - services なしと空オブジェクトの 2 通りの設定を列挙する。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret1); // [確認_正常系] - services なしでも POTR_OK であること。
@@ -223,6 +223,7 @@ TEST(potrConfigListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
     // Pre-Assert
 
     // Act
+    // [手順] - 非正規 ID と重複 ID を含む設定をそれぞれ列挙する。
     setup_stream(mock_cplat, stream_bad_id, "bad_id.jsonc");
     int ret_bad = potr_config_list_service_ids("bad_id.jsonc", &ids, &count);
     size_t count_bad = count;
@@ -230,7 +231,6 @@ TEST(potrConfigListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
     count = 3U;
     setup_stream(mock_cplat, stream_dup_id, "dup_id.jsonc");
     int ret_dup = potr_config_list_service_ids("dup_id.jsonc", &ids, &count);
-    // [手順] - 非正規 ID と重複 ID を含む設定をそれぞれ列挙する。
 
     // Assert
     // [確認_異常系] - 先頭ゼロ付き ID で POTR_ERR_INVALID_CONFIG であること。
@@ -247,12 +247,12 @@ TEST(potrConfigListServiceIdsTest, rejectsNonCanonicalAndDuplicateServiceIds)
 TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFails)
 {
     // Arrange
+    // [状態] - 2 件のサービスを含む設定ファイルを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     TempJsoncFile stream("oom", "{\"services\":{\"1001\":{\"type\":\"unicast\"},\"1002\":{\"type\":\"tcp\"}}}");
     setup_stream(mock_cplat, stream, "oom.jsonc");
     int64_t *ids = nullptr;
     size_t count = 7U;
-    // [状態] - 2 件のサービスを含む設定ファイルを用意する。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_malloc(_))
@@ -294,6 +294,7 @@ TEST(potrConfigListServiceIdsTest, returnsOutOfMemoryWhenResultArrayAllocationFa
 TEST(potrConfigListServiceIdsTest, ignoresServiceBodyErrorsAndNonObjectEntries)
 {
     // Arrange
+    // [状態] - ルート構造は正しいが、global や各サービス本文に誤りや非オブジェクトを含む JSONC を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     TempJsoncFile stream("body_errors", "{\"global\":{\"window_size\":\"invalid\",\"unknown_g\":1},"
                                         "\"services\":{"
@@ -304,13 +305,12 @@ TEST(potrConfigListServiceIdsTest, ignoresServiceBodyErrorsAndNonObjectEntries)
     setup_stream(mock_cplat, stream, "body_errors.jsonc");
     int64_t *ids = nullptr;
     size_t count = 0U;
-    // [状態] - ルート構造は正しいが、global や各サービス本文に誤りや非オブジェクトを含む JSONC を用意する。
 
     // Pre-Assert
 
     // Act
-    int actual_ret = potr_config_list_service_ids("body_errors.jsonc", &ids, &count);
     // [手順] - 本文の誤りを含む設定で potr_config_list_service_ids() を呼び出す。
+    int actual_ret = potr_config_list_service_ids("body_errors.jsonc", &ids, &count);
 
     // Assert
     ASSERT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 戻り値が POTR_OK であること。

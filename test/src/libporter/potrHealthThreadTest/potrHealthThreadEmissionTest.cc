@@ -63,8 +63,8 @@ TEST(potrHealthThreadEmissionTest, standby_path_ping_is_not_suppressed_by_select
                 return POTR_OK;
             });
     // Act
-    test_health_thread_run(&ctx);
     // [手順] - 経路 0 が DATA を送った直後に経路 1 の PING 期限を迎える。
+    test_health_thread_run(&ctx);
     // Assert
     EXPECT_EQ((std::vector<cplat_socket>{8}), emitted); // [確認_正常系] - 待機経路だけに PING を送ること。
     // [確認_正常系] - ctx.health_send_state[1].last_ping_send_at.tv_sec が 1 であること。
@@ -98,9 +98,9 @@ TEST(potrHealthThreadEmissionTest, unchanged_ping_is_announced_once)
     // [Pre-Assert手順] - PING の書き込みに成功を返す。
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(&ctx, 0, _, _, _, _)).WillOnce(Return(POTR_OK));
     // Act
+    // [手順] - 同じ経路の状態を変更せずに 2 回通知する。
     int first = potr_internal_tcp_announce_ping_state_locked(&ctx, 0);
     int second = potr_internal_tcp_announce_ping_state_locked(&ctx, 0);
-    // [手順] - 同じ経路の状態を変更せずに 2 回通知する。
     // Assert
     EXPECT_EQ(POTR_OK, first);  // [確認_正常系] - 初回の通知が成功すること。
     EXPECT_EQ(POTR_OK, second); // [確認_正常系] - 通知を省略しても成功を返すこと。
@@ -115,8 +115,8 @@ TEST(potrHealthThreadEmissionTest, data_before_health_lock_creation_is_ignored)
     // Arrange
     potr_context ctx = {};
     // Act
-    potr_internal_health_send_data_record(&ctx, 0, cplat_monotonic_time{1, 0});
     // [手順] - ロックの作成前に DATA の送信時刻を渡す。
+    potr_internal_health_send_data_record(&ctx, 0, cplat_monotonic_time{1, 0});
     // Assert
     // [確認_正常系] - 送信時刻が未記録のままであること。
     EXPECT_EQ(0, ctx.health_send_state[0].has_last_valid_data_send);

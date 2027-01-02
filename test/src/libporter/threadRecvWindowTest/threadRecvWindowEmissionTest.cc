@@ -100,11 +100,11 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
                 return POTR_OK;
             });
     // Act
-    test_slot_send_packet(&slot, &ping);
-    test_slot_send_packet(&slot, &ping);
-    test_slot_send_packet(&slot, &reject);
-    test_slot_send_packet(&slot, &reject);
     // [手順] - PING 2 回、同じ REJECT 2 回をそれぞれ 2 経路へ送出する。
+    test_slot_send_packet(&slot, &ping);
+    test_slot_send_packet(&slot, &ping);
+    test_slot_send_packet(&slot, &reject);
+    test_slot_send_packet(&slot, &reject);
     // Assert
     EXPECT_EQ(8U, nonces.size());                     // [確認_正常系] - すべての nonce が異なること。
     ASSERT_EQ(8U, emitted.size());                    // [確認_正常系] - 全経路への送出を捕捉できること。
@@ -204,10 +204,10 @@ TEST(threadRecvWindowEmissionTest, selected_reject_and_all_control_paths)
                 return POTR_OK;
             });
     // Act
+    // [手順] - REJECT と、全経路対象の PING・FIN を送る。
     test_slot_send_packet(&slot, &reject);
     test_slot_send_packet(&slot, &ping);
     test_slot_send_packet(&slot, &fin);
-    // [手順] - REJECT と、全経路対象の PING・FIN を送る。
     // Assert
     // [確認_正常系] - REJECT は最優先グループだけに送ること。
     EXPECT_EQ((std::vector<cplat_socket>{7}), reject_paths);

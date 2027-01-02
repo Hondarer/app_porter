@@ -514,8 +514,8 @@ TEST_F(potrServiceSendTest, receive_only_service_rejects_send)
     char data = 'r';
     // Pre-Assert
     // Act
-    int actual_ret = potr_service_send(handle, POTR_PEER_NA, &data, sizeof(data), 0, nullptr);
     // [手順] - 受信専用ハンドルから送信する。
+    int actual_ret = potr_service_send(handle, POTR_PEER_NA, &data, sizeof(data), 0, nullptr);
     // Assert
     EXPECT_EQ(POTR_ERR_UNSUPPORTED, actual_ret); // [確認_異常系] - 送信キューを使う前に未対応の操作を拒否すること。
 }
@@ -526,6 +526,7 @@ TEST_F(potrServiceSendTest, receive_only_service_rejects_send)
 TEST_F(potrServiceSendTest, incompressible_boundary_message_falls_back_to_uncompressed)
 {
     // Arrange
+    // [状態] - compress_buf_size を max_message_size に一致させ、圧縮で小さくならない境界長 256 バイトの入力を用意する。
     NiceMock<Mock_cplat> mock_log;
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_UNICAST;
@@ -540,14 +541,13 @@ TEST_F(potrServiceSendTest, incompressible_boundary_message_falls_back_to_uncomp
         state ^= state << 5;
         data[i] = static_cast<uint8_t>(state & 0xFFU);
     }
-    // [状態] - compress_buf_size を max_message_size に一致させ、圧縮で小さくならない境界長 256 バイトの入力を用意する。
 
     // Pre-Assert
 
     // Act
+    // [手順] - POTR_SEND_COMPRESS 指定で送信し、送信キューへ積まれたエレメントを取り出す。
     int actual_ret = potr_service_send(handle, POTR_PEER_NA, data.data(), data.size(), POTR_SEND_COMPRESS, nullptr);
     potr_internal_payload_elem queued = popQueuedElem();
-    // [手順] - POTR_SEND_COMPRESS 指定で送信し、送信キューへ積まれたエレメントを取り出す。
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 圧縮先容量超過でも非圧縮フォールバックで送信成功すること。
@@ -565,6 +565,7 @@ TEST_F(potrServiceSendTest, incompressible_boundary_message_falls_back_to_uncomp
 TEST_F(potrServiceSendTest, other_compress_error_returns_unknown_without_enqueue)
 {
     // Arrange
+    // [状態] - 圧縮時に CPLAT_ERR_UNKNOWN を返す条件を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     ctx.role = POTR_ROLE_SENDER;
     ctx.service.type = POTR_TYPE_UNICAST;
@@ -572,7 +573,6 @@ TEST_F(potrServiceSendTest, other_compress_error_returns_unknown_without_enqueue
     ctx.compress_buf_size = ctx.global.max_message_size;
     std::vector<uint8_t> data(64, 0x5AU);
     potr_internal_payload_elem queued = {};
-    // [状態] - 圧縮時に CPLAT_ERR_UNKNOWN を返す条件を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_compress() が 1 回呼ばれること。
@@ -580,9 +580,9 @@ TEST_F(potrServiceSendTest, other_compress_error_returns_unknown_without_enqueue
     EXPECT_CALL(mock_cplat, cplat_compress(_, _, _, _)).Times(1).WillOnce(Return(CPLAT_ERR_UNKNOWN));
 
     // Act
+    // [手順] - 圧縮エラー発生時の送信結果と送信キュー状態を確認する。
     int actual_ret = potr_service_send(handle, POTR_PEER_NA, data.data(), data.size(), POTR_SEND_COMPRESS, nullptr);
     int pop_ret = potr_internal_send_queue_try_pop(&ctx.send_queue, &queued);
-    // [手順] - 圧縮エラー発生時の送信結果と送信キュー状態を確認する。
 
     // Assert
     // [確認_異常系] - BUFFER_TOO_SMALL 以外の圧縮失敗は POTR_ERR_UNKNOWN を返すこと。
@@ -1023,8 +1023,8 @@ TEST_F(potrServiceSendTest, n1_nonblocking_send_returns_full_when_peer_is_suppre
                            CPLAT_MEMORY_ORDER_RELAXED); // [状態] - 接続済みの peer 10 を用意する。
     // [状態] - peer 10 を検索できるようにする。
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
-    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
+    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - potr_internal_flow_control_peer_state() が peer 10 を指定して 1 回呼ばれること。
@@ -1067,8 +1067,8 @@ TEST_F(potrServiceSendTest, n1_nonblocking_peer_all_queues_no_peer_when_one_peer
             0)); // [状態] - 10U を指定した potr_internal_flow_control_peer_state() から 0 を返すように既定動作を設定する。
     // [状態] - peer 10 は抑制中でなく、peer 11 は抑制中とする。
     ON_CALL(mock_porter, potr_internal_flow_control_peer_state(_, 11U, _, _, _)).WillByDefault(Return(1));
-    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
+    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
 
     // Pre-Assert
 
@@ -1327,8 +1327,8 @@ TEST_F(potrServiceSendTest, n1_blocking_send_returns_canceled_when_send_thread_s
                 ++state_calls;
                 return 1;
             }); // [状態] - peer 10 を常に抑制中とする。
-    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあるものとする。
+    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
 
     // Pre-Assert
 
@@ -1437,8 +1437,8 @@ TEST_F(potrServiceSendTest, n1_single_peer_suppressed_does_not_mark_blocking_or_
             0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
 
     // Act
-    int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0, nullptr);
     // [手順] - ピア 10 を指定して非ブロッキング送信する。
+    int actual_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0, nullptr);
 
     // Assert
     EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_正常系] - 戻り値が POTR_ERR_FULL であること。
@@ -1480,8 +1480,8 @@ TEST_F(potrServiceSendTest, n1_peer_all_nonblocking_marks_blocking_without_disco
             0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
 
     // Act
-    int actual_ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), 0, nullptr);
     // [手順] - POTR_PEER_ALL で非ブロッキング送信する。
+    int actual_ret = potr_service_send(handle, POTR_PEER_ALL, payload, strlen(payload), 0, nullptr);
 
     // Assert
     EXPECT_EQ(POTR_ERR_FULL, actual_ret); // [確認_正常系] - 戻り値が POTR_ERR_FULL であること。
@@ -1620,8 +1620,8 @@ TEST_F(potrServiceSendTest, n1_queue_full_with_deferred_notes_queue_full_for_non
             0); // [Pre-Assert確認_正常系] - potr_internal_peer_free() が呼び出されないこと。(送信 API スレッドからは切断しないことの確認)
 
     // Act
-    int nb_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0, nullptr);
     // [手順] - 満杯の状態で非ブロッキング送信し、POTR_ERR_FULL になることを確認する。
+    int nb_ret = potr_service_send(handle, 10U, payload, strlen(payload), 0, nullptr);
 
     std::thread sender(
         [&]()

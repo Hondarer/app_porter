@@ -116,9 +116,9 @@ TEST(configCheckTest, detectsMissingNulTerminatorInCharArrays)
     // Pre-Assert
 
     // Act
+    // [手順] - NUL 終端を欠く全固定長配列を持つサービス構造体を検証する。
     int ret =
         potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0U, 0, 0, nullptr, "", 1, 1001, &reporter);
-    // [手順] - NUL 終端を欠く全固定長配列を持つサービス構造体を検証する。
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
@@ -162,8 +162,8 @@ TEST(configCheckTest, validatesAllFlowControlRangesConstraintsAndReportsAllError
     // Pre-Assert
 
     // Act
-    int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, 0U, &reporter);
     // [手順] - global と service の複数の誤り (値域・DISABLED 不可・しきい値・周期/期限・余裕・1:N 受信間隔 0) を一括検証する。
+    int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_RECEIVER, 0U, &reporter);
 
     // Assert
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret); // [確認_異常系] - 戻り値が POTR_ERR_INVALID_CONFIG であること。
@@ -289,8 +289,8 @@ TEST(configCheckTest, acceptsTimespansAboveIntMaxAndChecksScaledTcpTimeoutRange)
         // Pre-Assert
 
         // Act
-        int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, 0U, &reporter);
         // [手順] - INT_MAX [ms] を 1 [ms] 超える時間幅を各設定へ指定して検証する。
+        int ret = potr_internal_config_check_all(&g, &s, POTR_ROLE_SENDER, 0U, &reporter);
 
         // Assert
         // [確認_正常系 回数=8] - potr_internal_config_check_all() の戻り値が POTR_OK であること。
@@ -384,10 +384,10 @@ TEST(configCheckTest, skipsDerivedConstraintsWhenPrerequisiteFieldHadStage3Error
     // Pre-Assert
 
     // Act
+    // [手順] - 段階 3 誤りビットを設定した状態で段階 4 検証を実行する。
     int ret_g = potr_internal_config_check_global(&g, &errs, "/global", &reporter);
     int ret_s = potr_internal_config_check_service(&g, &s, POTR_CONFIG_ROLE_ALL, 0U, 1, 0, &errs, "/services/1001", 1,
                                                    1001, &reporter);
-    // [手順] - 段階 3 誤りビットを設定した状態で段階 4 検証を実行する。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_g); // [確認_正常系] - 前提崩れの max_message_size >= max_payload 制約を重複報告しないこと。
@@ -1198,6 +1198,7 @@ class configCheckFixedPeerLimitTest : public TestWithParam<FixedPeerLimitParam>
 TEST_P(configCheckFixedPeerLimitTest, compares_only_fixed_peers_other_than_self)
 {
     // Arrange
+    // [状態] - 固定のメンバー 1 から 3 を持ち、param.has_range が 1 なら範囲のメンバー 4 を加えた名簿を用意する。
     const FixedPeerLimitParam &param = GetParam();
     potr_member_def members[4] = {};
     members[0].member_id = 1U;
@@ -1216,7 +1217,6 @@ TEST_P(configCheckFixedPeerLimitTest, compares_only_fixed_peers_other_than_self)
     {
         service.member_count = 4U;
     }
-    // [状態] - 固定のメンバー 1 から 3 を持ち、param.has_range が 1 なら範囲のメンバー 4 を加えた名簿を用意する。
 
     // Pre-Assert
 
@@ -1392,11 +1392,11 @@ class configCheckReorderWaitTest : public TestWithParam<ReorderWaitParam>
 TEST_P(configCheckReorderWaitTest, only_raw_waits_by_default)
 {
     // Arrange
+    // [状態] - reorder_timeout を、param の制御と値にする。
     const ReorderWaitParam &param = GetParam();
     potr_time_setting setting = {};
     setting.control = param.control;
     setting.value = cplat_timespan{param.setting_ns / 1000000000, param.setting_ns % 1000000000};
-    // [状態] - reorder_timeout を、param の制御と値にする。
 
     // Pre-Assert
 

@@ -779,6 +779,7 @@ TEST(potrAuthTest, credentials_accept_pem_boundary_line_up_to_line_head_max_len)
 TEST(potrAuthTest, credentials_reject_encrypted_private_key_without_prompt)
 {
     // Arrange
+    // [状態] - 暗号化された PKCS#8 秘密鍵ファイルを用意する。
     NiceMock<Mock_openssl> mock_openssl;
     const std::string encrypted_key = "-----BEGIN ENCRYPTED PRIVATE KEY-----\n"
                                       "MIH0MF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBBtjh0QS1iJbcun+0qY\n"
@@ -793,7 +794,6 @@ TEST(potrAuthTest, credentials_reject_encrypted_private_key_without_prompt)
     auth_configuration client("client", 0, "server");
     client.config.key_file = temp_key.c_str();
     potr_internal_auth_credentials *credentials = nullptr;
-    // [状態] - 暗号化された PKCS#8 秘密鍵ファイルを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - reject_password コールバックが明示指定されること。
@@ -874,12 +874,12 @@ TEST(potrAuthTest, credentials_load_cert_chain_and_multiple_ca_certs)
 TEST(potrAuthTest, credentials_classify_openssl_oom_and_queue_and_free_resources)
 {
     // Arrange
+    // [状態] - 証明書チェーンと CRL のテスト用入力を用意する。
     auth_configuration client("client", 0, "server");
     const std::string chain_file = make_temp_test_path("porter-chain-oom", ".pem");
     const std::string crl_file = data_path("crl.pem");
     write_binary_file_utf8(chain_file,
                            read_binary_file(data_path("client.pem")) + "\n" + read_binary_file(data_path("ca.pem")));
-    // [状態] - 証明書チェーンと CRL のテスト用入力を用意する。
 
     auto setup_fake_errors =
         [](Mock_openssl &mock_openssl, std::vector<unsigned long> &fake_errors, bool &use_fake_queue)

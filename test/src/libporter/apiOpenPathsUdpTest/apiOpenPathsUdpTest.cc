@@ -1091,9 +1091,9 @@ TEST(apiOpenPathsUdpTest, multicast_receiver_dst_resolution_failure)
 TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_resolution)
 {
     // Arrange
+    // [状態] - サービス定義とグローバル設定を 0 初期化する。
     potr_service_def svc = {};
     potr_global_config glb = {};
-    // [状態] - サービス定義とグローバル設定を 0 初期化する。
 
     // Pre-Assert
 
@@ -1114,8 +1114,8 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_resolution)
     uint32_t global_disabled_val = resolve_udp_receive_buffer_size(&svc, &glb);
     // [手順] - global に POTR_FLOW_CONTROL_DISABLED、service に 0 を指定して解決する。
     svc.udp_receive_buffer_size = 262144U;
-    uint32_t service_over_global_disabled_val = resolve_udp_receive_buffer_size(&svc, &glb);
     // [手順] - global が POTR_FLOW_CONTROL_DISABLED のまま、service に 262144U を指定して解決する。
+    uint32_t service_over_global_disabled_val = resolve_udp_receive_buffer_size(&svc, &glb);
 
     // Assert
     // [確認_正常系] - 両方 0 のとき既定値 (4194304U) であること。
@@ -1193,6 +1193,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
         .WillRepeatedly(Return(CPLAT_OK));
 
     // Act
+    // [手順] - unicast の送信者と受信者を開く。
     potr_context ctx = {};
     ctx.service.dst_port = 5000;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
@@ -1200,8 +1201,8 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
     int ret_unicast_sender = api_open_paths_unicast(&ctx, POTR_ROLE_SENDER);
     ctx.n_path = 0;
     int ret_unicast_receiver = api_open_paths_unicast(&ctx, POTR_ROLE_RECEIVER);
-    // [手順] - unicast の送信者と受信者を開く。
 
+    // [手順] - multicast の送信者と受信者を開く。
     ctx = {};
     ctx.service.dst_port = 6000;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
@@ -1209,16 +1210,16 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
     int ret_mcast_sender = api_open_paths_multicast(&ctx, POTR_ROLE_SENDER);
     ctx.n_path = 0;
     int ret_mcast_receiver = api_open_paths_multicast(&ctx, POTR_ROLE_RECEIVER);
-    // [手順] - multicast の送信者と受信者を開く。
 
+    // [手順] - broadcast の送信者と受信者を開く。
     ctx = {};
     ctx.service.dst_port = 7000;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     int ret_bcast_sender = api_open_paths_broadcast(&ctx, POTR_ROLE_SENDER);
     ctx.n_path = 0;
     int ret_bcast_receiver = api_open_paths_broadcast(&ctx, POTR_ROLE_RECEIVER);
-    // [手順] - broadcast の送信者と受信者を開く。
 
+    // [手順] - unicast_bidir の動的受信者、1:1 送信者、1:1 受信者を開く。
     ctx = {};
     ctx.service.dst_port = 8000;
     int ret_bidir_dyn_receiver = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_RECEIVER);
@@ -1229,8 +1230,8 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
     int ret_bidir_sender = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_SENDER);
     ctx.n_path = 0;
     int ret_bidir_receiver = api_open_paths_unicast_bidir(&ctx, POTR_ROLE_RECEIVER);
-    // [手順] - unicast_bidir の動的受信者、1:1 送信者、1:1 受信者を開く。
 
+    // [手順] - unicast_bidir_n1 の dst_addr 省略と dst_addr 指定を開く。
     ctx = {};
     ctx.service.dst_port = 9000;
     int ret_n1_any = api_open_paths_unicast_bidir_n1(&ctx);
@@ -1238,7 +1239,6 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_requested_on_all_udp_paths)
     ctx.service.dst_port = 9000;
     std::memcpy(ctx.service.dst_addr[0], "dst", sizeof("dst"));
     int ret_n1_addr = api_open_paths_unicast_bidir_n1(&ctx);
-    // [手順] - unicast_bidir_n1 の dst_addr 省略と dst_addr 指定を開く。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_unicast_sender);     // [確認_正常系] - unicast 送信者が成功すること。
@@ -1278,12 +1278,12 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_disabled_skips_request)
     ON_CALL(mock_cplat, cplat_socket_bind_udp_exclusive(_, _, _))
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_bind_udp_exclusive() から CPLAT_OK を返すように既定動作を設定する。
+    // [状態] - サービスの udp_receive_buffer_size に POTR_FLOW_CONTROL_DISABLED を設定する。
     potr_context ctx = {};
     ctx.service.dst_port = 5000;
     ctx.service.udp_receive_buffer_size = POTR_FLOW_CONTROL_DISABLED;
     std::memcpy(ctx.service.src_addr[0], "src", sizeof("src"));
     std::memcpy(ctx.service.dst_addr[0], "dst", sizeof("dst"));
-    // [状態] - サービスの udp_receive_buffer_size に POTR_FLOW_CONTROL_DISABLED を設定する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_set_receive_buffer_size() が呼ばれないこと。
@@ -1333,6 +1333,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_warns_on
                 *size_out = 212992U;
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_get_receive_buffer_size() から、受信バッファー サイズの出力に 212992U を設定して CPLAT_OK を返すように既定動作を設定する。
+    // [状態] - 2 経路の unicast で、要求を失敗させ、取得値を 212992 にする。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
     ctx.service.dst_port = 5000;
@@ -1341,7 +1342,6 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_failure_continues_and_warns_on
     std::memcpy(ctx.service.dst_addr[0], "dst1", sizeof("dst1"));
     std::memcpy(ctx.service.src_addr[1], "src2", sizeof("src2"));
     std::memcpy(ctx.service.dst_addr[1], "dst2", sizeof("dst2"));
-    // [状態] - 2 経路の unicast で、要求を失敗させ、取得値を 212992 にする。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
@@ -1390,6 +1390,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_unknown_continues_and_warns_on
     ON_CALL(mock_cplat, cplat_socket_set_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
     // [状態] - cplat_socket_get_receive_buffer_size() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_get_receive_buffer_size(_, _, _)).WillByDefault(Return(CPLAT_ERR_UNKNOWN));
+    // [状態] - 2 経路の unicast で、要求と取得をどちらも失敗させる。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
     ctx.service.dst_port = 5000;
@@ -1398,7 +1399,6 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_unknown_continues_and_warns_on
     std::memcpy(ctx.service.dst_addr[0], "dst1", sizeof("dst1"));
     std::memcpy(ctx.service.src_addr[1], "src2", sizeof("src2"));
     std::memcpy(ctx.service.dst_addr[1], "dst2", sizeof("dst2"));
-    // [状態] - 2 経路の unicast で、要求と取得をどちらも失敗させる。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_tracer_writef_at() が任意の回数呼び出されること。
@@ -1453,6 +1453,7 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
                 *size_out = mock_actual_size;
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_get_receive_buffer_size() から、受信バッファー サイズの出力に mock_actual_size を設定して CPLAT_OK を返すように既定動作を設定する。
+    // [状態] - 要求成功とし、取得値が要求値未満・同値・2 倍の 3 ケースを用意する。
     potr_context ctx_small = {};
     ctx_small.service.service_id = 1002;
     ctx_small.service.dst_port = 5001;
@@ -1465,7 +1466,6 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
     ctx_exact.service.service_id = 1003;
     potr_context ctx_doubled = ctx_small;
     ctx_doubled.service.service_id = 1004;
-    // [状態] - 要求成功とし、取得値が要求値未満・同値・2 倍の 3 ケースを用意する。
 
     // Pre-Assert
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, _))
@@ -1489,8 +1489,8 @@ TEST(apiOpenPathsUdpTest, udp_receive_buffer_size_compares_actual_and_requested_
     int ret_exact = api_open_paths_unicast(&ctx_exact, POTR_ROLE_RECEIVER);
     // [手順] - 取得値 4194304 (== 4194304) でサービス 1003 を開く。
     mock_actual_size = 8388608U;
-    int ret_doubled = api_open_paths_unicast(&ctx_doubled, POTR_ROLE_RECEIVER);
     // [手順] - 取得値 8388608 (2 倍) でサービス 1004 を開く。
+    int ret_doubled = api_open_paths_unicast(&ctx_doubled, POTR_ROLE_RECEIVER);
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_small);   // [確認_正常系] - サービス 1002 が POTR_OK であること。
@@ -1581,6 +1581,7 @@ TEST(apiOpenPathsUdpTest, unicast_ephemeral_port_binds_exclusively)
     int opens = 0;
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
+    // [状態] - unicast と unicast_bidir の送信者に src_port=0 を設定する。
     potr_context ctx_unicast = {};
     ctx_unicast.service.dst_port = 5000;
     set_text(ctx_unicast.service.src_addr[0], "192.0.2.1");
@@ -1588,7 +1589,6 @@ TEST(apiOpenPathsUdpTest, unicast_ephemeral_port_binds_exclusively)
     potr_context ctx_bidir = {};
     ctx_bidir.service.dst_port = 5001;
     set_text(ctx_bidir.service.dst_addr[0], "192.0.2.2");
-    // [状態] - unicast と unicast_bidir の送信者に src_port=0 を設定する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_set_reuse_address() が呼び出されないこと。
@@ -1692,12 +1692,12 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_sender_is_exclusive_and_receiv
     int opens = 0;
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
+    // [状態] - 2 経路の multicast と broadcast のサービスを用意する。
     potr_context ctx = {};
     ctx.service.dst_port = 6000;
     set_text(ctx.service.src_addr[0], "192.0.2.1");
     set_text(ctx.service.src_addr[1], "198.51.100.1");
     set_text(ctx.service.multicast_group, "239.0.0.1");
-    // [状態] - 2 経路の multicast と broadcast のサービスを用意する。
 
     // Pre-Assert
     for (int first : {1, 5})
@@ -1810,6 +1810,7 @@ TEST_P(apiOpenPathsUdpInUseTest, closes_all_paths_and_records_endpoint)
                 return CPLAT_OK;
             });
     potr_context ctx = {};
+    // [状態] - 自局の 192.0.2.1:5000 と 198.51.100.1:5000 を使う、2 経路のサービスを用意する。
     std::fill(std::begin(ctx.sock), std::end(ctx.sock), CPLAT_INVALID_SOCKET);
     ctx.service.service_id = 1001;
     ctx.service.type = param.type;
@@ -1822,7 +1823,6 @@ TEST_P(apiOpenPathsUdpInUseTest, closes_all_paths_and_records_endpoint)
     ctx.self_member_id = 1U;
     ctx.group_members = &self;
     ctx.group_member_count = 1U;
-    // [状態] - 自局の 192.0.2.1:5000 と 198.51.100.1:5000 を使う、2 経路のサービスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 独占の bind が、ソケット 1 と 192.0.2.1:5000 を指定して 1 回呼び出されること。
@@ -1872,12 +1872,12 @@ TEST(apiOpenPathsUdpTest, multicast_and_broadcast_receiver_fails_when_sharing_is
     int opens = 0;
     // [サブ手順参照 名前=apiOpenPathsUdpTest.PrepareNumberedSockets]
     prepare_numbered_sockets(mock_cplat, mock_porter, opens);
+    // [状態] - サービス ID が 2001 でポートが 6001 の、multicast と broadcast のサービスを用意する。
     potr_context ctx = {};
     ctx.service.service_id = 2001;
     ctx.service.dst_port = 6001;
     set_text(ctx.service.src_addr[0], "192.0.2.1");
     set_text(ctx.service.multicast_group, "239.0.0.1");
-    // [状態] - サービス ID が 2001 でポートが 6001 の、multicast と broadcast のサービスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_socket_set_reuse_address() が 1 を指定して 2 回呼び出されること。
@@ -2142,6 +2142,7 @@ TEST(apiOpenPathsUdpTest, multicast_second_path_ttl_failure_rolls_back_all_paths
         .WillByDefault(Return(
             CPLAT_OK)); // [状態] - cplat_socket_set_multicast_interface() から CPLAT_OK を返すように既定動作を設定する。
 
+    // [状態] - 2 経路の multicast 送信役で 2 本目の TTL 設定を失敗させる。
     potr_context ctx = {};
     ctx.service.service_id = 777;
     ctx.service.type = POTR_TYPE_MULTICAST;
@@ -2150,7 +2151,6 @@ TEST(apiOpenPathsUdpTest, multicast_second_path_ttl_failure_rolls_back_all_paths
     std::memcpy(ctx.service.src_addr[0], "src1", sizeof("src1"));
     std::memcpy(ctx.service.src_addr[1], "src2", sizeof("src2"));
     std::memcpy(ctx.service.multicast_group, "239.1.2.3", sizeof("239.1.2.3"));
-    // [状態] - 2 経路の multicast 送信役で 2 本目の TTL 設定を失敗させる。
 
     // Pre-Assert
     {
@@ -2225,6 +2225,7 @@ TEST(apiOpenPathsUdpTest, group_retry_binds_after_address_appears)
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.1", &self.path_range[0]));
     // [状態確認] - "192.0.2.2" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.2", &self.path_range[1]));
+    // [状態] - 経路 0 (192.0.2.1) は開いていて、経路 1 (192.0.2.2) は開けていない、試行の間隔が 3 秒のサービスを用意する。
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
     ctx.service.port = 5000U;
@@ -2240,7 +2241,6 @@ TEST(apiOpenPathsUdpTest, group_retry_binds_after_address_appears)
     ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_interval.value = cplat_timespan{3, 0};
     ctx.group_next_bind_retry_at = cplat_monotonic_time{10, 0};
-    // [状態] - 経路 0 (192.0.2.1) は開いていて、経路 1 (192.0.2.2) は開けていない、試行の間隔が 3 秒のサービスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_bind_udp_exclusive() がソケット番号 9 を指定して 1 回呼び出されること。
@@ -2389,6 +2389,7 @@ TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_ma
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("198.51.100.1", &self.path_range[0]));
     // [状態確認] - "192.0.2.0/24" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.0/24", &self.path_range[1]));
+    // [状態] - 経路 0 は開いていて、経路 1 (192.0.2.0/24) は開けていない、試行の間隔が 3 秒のサービスを用意する。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
@@ -2405,7 +2406,6 @@ TEST(apiOpenPathsUdpTest, group_retry_logs_and_waits_while_multiple_addresses_ma
     ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_interval.value = cplat_timespan{3, 0};
     ctx.group_next_bind_retry_at = cplat_monotonic_time{10, 0};
-    // [状態] - 経路 0 は開いていて、経路 1 (192.0.2.0/24) は開けていない、試行の間隔が 3 秒のサービスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_bind_udp_exclusive() がソケット番号 9 を指定して 1 回だけ呼び出されること。
@@ -2467,6 +2467,7 @@ TEST(apiOpenPathsUdpTest, group_retry_continues_while_port_is_in_use)
     self.path_present[1] = 1U;
     // [状態確認] - "192.0.2.2" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.2", &self.path_range[1]));
+    // [状態] - 経路 0 は開いていて、経路 1 (192.0.2.2) は開けていない、試行の間隔が 3 秒のサービスを用意する。
     potr_context ctx = {};
     ctx.service.service_id = 1001;
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
@@ -2483,7 +2484,6 @@ TEST(apiOpenPathsUdpTest, group_retry_continues_while_port_is_in_use)
     ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_interval.value = cplat_timespan{3, 0};
     ctx.group_next_bind_retry_at = cplat_monotonic_time{10, 0};
-    // [状態] - 経路 0 は開いていて、経路 1 (192.0.2.2) は開けていない、試行の間隔が 3 秒のサービスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 独占の bind が、192.0.2.2:5000 を指定して 3 回呼び出されること。

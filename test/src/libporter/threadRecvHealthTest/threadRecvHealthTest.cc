@@ -835,13 +835,13 @@ TEST(threadRecvHealthTest, peers_path_only)
 TEST(threadRecvHealthTest, tcp_udp)
 {
     // Arrange
+    // [状態] - 通信方式と health の稼働状態を指定する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     set_health_interval(ctx, 100);
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 通信方式と health の稼働状態を指定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_wake_all(&ctx))
         .Times(0); // [Pre-Assert確認_正常系] - 定周期 health 稼働時だけ全パスを起床すること。
@@ -854,13 +854,13 @@ TEST(threadRecvHealthTest, tcp_udp)
 TEST(threadRecvHealthTest, tcp_unchanged)
 {
     // Arrange
+    // [状態] - 通信方式と health の稼働状態を指定する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     set_health_interval(ctx, 100);
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 通信方式と health の稼働状態を指定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_wake_all(&ctx))
         .Times(0); // [Pre-Assert確認_正常系] - 定周期 health 稼働時だけ全パスを起床すること。
@@ -873,13 +873,13 @@ TEST(threadRecvHealthTest, tcp_unchanged)
 TEST(threadRecvHealthTest, tcp_wake_running)
 {
     // Arrange
+    // [状態] - 通信方式と health の稼働状態を指定する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     set_health_interval(ctx, 100);
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 通信方式と health の稼働状態を指定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_wake_all(&ctx))
         .Times(1); // [Pre-Assert確認_正常系] - 定周期 health 稼働時だけ全パスを起床すること。
@@ -892,13 +892,13 @@ TEST(threadRecvHealthTest, tcp_wake_running)
 TEST(threadRecvHealthTest, tcp_no_interval)
 {
     // Arrange
+    // [状態] - 通信方式と health の稼働状態を指定する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     set_health_interval(ctx, 0);
     cplat_atomic_store_i32(&ctx.health_running[0], 1, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 通信方式と health の稼働状態を指定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_wake_all(&ctx))
         .Times(0); // [Pre-Assert確認_正常系] - 定周期 health 稼働時だけ全パスを起床すること。
@@ -911,13 +911,13 @@ TEST(threadRecvHealthTest, tcp_no_interval)
 TEST(threadRecvHealthTest, tcp_stopped_health)
 {
     // Arrange
+    // [状態] - 通信方式と health の稼働状態を指定する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     set_health_interval(ctx, 100);
     cplat_atomic_store_i32(&ctx.health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 通信方式と health の稼働状態を指定する。
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_health_thread_wake_all(&ctx))
         .Times(0); // [Pre-Assert確認_正常系] - 定周期 health 稼働時だけ全パスを起床すること。
@@ -931,13 +931,13 @@ TEST(threadRecvHealthTest, tcp_stopped_health)
 TEST(threadRecvHealthTest, tcp_immediate_ping_failure_traces_warning)
 {
     // Arrange
+    // [状態] - 定周期の health を使わない TCP の通信方式を指定する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     ctx.service.service_id = 11;
     set_health_interval(ctx, 0);
-    // [状態] - 定周期の health を使わない TCP の通信方式を指定する。
     // Pre-Assert
     // [Pre-Assert確認_異常系] - potr_internal_tcp_send_ping_now() が &ctx、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_tcp_send_ping_now() から POTR_ERR_IO を返す。
@@ -956,13 +956,13 @@ TEST(threadRecvHealthTest, tcp_immediate_ping_failure_traces_warning)
 TEST(threadRecvHealthTest, tcp_immediate_ping_disconnected_does_not_trace_warning)
 {
     // Arrange
+    // [状態] - 定周期の health を使わない TCP の通信方式を指定する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     ctx.service.service_id = 11;
     set_health_interval(ctx, 0);
-    // [状態] - 定周期の health を使わない TCP の通信方式を指定する。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_tcp_send_ping_now() が &ctx、0 を指定して 1 回呼び出されること。
     // [Pre-Assert手順] - potr_internal_tcp_send_ping_now() から POTR_ERR_DISCONNECTED を返す。
@@ -1046,11 +1046,11 @@ TEST(threadRecvHealthTest, clock_failure_preserves_path_state)
 TEST(threadRecvHealthTest, slow_peers_idle_returns_zero_without_locking)
 {
     // Arrange
+    // [状態] - N:1 サーバーで flow_blocking_peers と flow_queue_full_pending が 0 のコンテキストを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
     ctx.is_multi_peer = 1;
-    // [状態] - N:1 サーバーで flow_blocking_peers と flow_queue_full_pending が 0 のコンテキストを用意する。
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 妨げ記録がないため収集関数が呼ばれないこと。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(_, _, _, _, _, _)).Times(0);
@@ -1059,8 +1059,8 @@ TEST(threadRecvHealthTest, slow_peers_idle_returns_zero_without_locking)
     // [Pre-Assert確認_正常系] - ピア解放が呼ばれないこと。
     EXPECT_CALL(mock_porter, potr_internal_peer_free(_, _)).Times(0);
     // Act
-    potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1000));
     // [手順] - 時刻 1000 [ms] で遅いピアの確認を呼ぶ。
+    potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1000));
     // Assert
     // [確認_正常系] - 次回確認時刻が未設定であること。
     EXPECT_FALSE(potr_internal_optional_monotonic_time_is_set(&next));
@@ -1114,8 +1114,8 @@ TEST(threadRecvHealthTest, slow_peers_disconnects_same_as_health_timeout)
     // [Pre-Assert確認_正常系] - ロック解放後に送信キューの待機を起床させること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_wake_flow(&ctx.send_queue)).Times(1);
     // Act
-    potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1200));
     // [手順] - 時刻 1200 [ms] で遅いピアの切断確認を呼ぶ。
+    potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1200));
     // Assert
     EXPECT_TRUE(same_time(monotonic_ms(1250), next)); // [確認_正常系] - 次回確認時刻 1250 [ms] が返ること。
     // [確認_正常系] - ヘルス チェックのタイムアウトと同じく remote_path_ping_state が 0 クリアされること。
@@ -1156,12 +1156,12 @@ TEST(threadRecvHealthTest, slow_peers_skips_scan_before_next_check_and_clamps_in
     // [Pre-Assert確認_正常系] - 初回 (1000) と予定時刻到達後 (1050) の 2 回だけ収集が呼ばれること。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_collect_slow_peers_locked(&ctx, _, _, _, _, _)).Times(2);
     // Act
-    potr_internal_optional_monotonic_time next1 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1000));
     // [手順] - 時刻 1000 [ms] で初回判定する。
-    potr_internal_optional_monotonic_time next2 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1049));
+    potr_internal_optional_monotonic_time next1 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1000));
     // [手順] - 予定時刻 (1050 [ms]) 未満の 1049 [ms] で呼ぶ。
-    potr_internal_optional_monotonic_time next3 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1050));
+    potr_internal_optional_monotonic_time next2 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1049));
     // [手順] - 予定時刻 (1050 [ms]) で呼ぶ。
+    potr_internal_optional_monotonic_time next3 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1050));
     // Assert
     // [確認_正常系] - 200 [ms] 後の値を再確認間隔 50 [ms] で上限丸めすること。
     EXPECT_TRUE(same_time(monotonic_ms(1050), next1));
@@ -1214,9 +1214,9 @@ TEST(threadRecvHealthTest, slow_peers_scans_immediately_on_new_blocking_or_queue
     potr_internal_optional_monotonic_time next2 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1010));
     // [手順] - 妨げ記録増加後に時刻 1010 [ms] で呼ぶ。
     potr_internal_optional_monotonic_time_set(&ctx.flow_queue_full_at, monotonic_ms(1020));
+    // [手順] - キュー満杯新規記録後に時刻 1020 [ms] で呼ぶ。
     cplat_atomic_store_i32(&ctx.flow_queue_full_pending, 1, CPLAT_MEMORY_ORDER_RELEASE);
     potr_internal_optional_monotonic_time next3 = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1020));
-    // [手順] - キュー満杯新規記録後に時刻 1020 [ms] で呼ぶ。
     // Assert
     EXPECT_TRUE(same_time(monotonic_ms(1050), next1)); // [確認_正常系] - 初回の次回予定時刻が 1050 [ms] であること。
     EXPECT_TRUE(same_time(monotonic_ms(1060), next2)); // [確認_正常系] - 妨げの増加で即座に判定すること。
@@ -1279,8 +1279,8 @@ TEST(threadRecvHealthTest, slow_peers_records_disconnected_session_before_free)
         EXPECT_CALL(mock_cplat, cplat_local_lock_unlock(lock)).Times(1).WillOnce(Return());
     }
     // Act
-    potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1200));
     // [手順] - 時刻 1200 [ms] で遅いピアの切断確認を呼ぶ。
+    potr_internal_optional_monotonic_time next = thread_recv_health_check_slow_peers(&ctx, monotonic_ms(1200));
     // Assert
     EXPECT_TRUE(same_time(monotonic_ms(1250), next)); // [確認_正常系] - 次回確認時刻 1250 [ms] が返ること。
 }

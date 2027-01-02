@@ -97,6 +97,7 @@ class potrFlowControlTraceTest : public Test
         memset(&ctx, 0, sizeof(ctx));
         cplat_local_lock_create(
             &ctx.send_window_mutex); // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
+        // [状態] - unicast の受信者で、容量 1000 (要求のしきい値 800、解除のしきい値 600)、max_payload 100、再送周期 200 [ms] とし、通信記録を使う。
         ctx.service.type = POTR_TYPE_UNICAST;
         ctx.service.service_id = 1;
         ctx.service.src_port = 5000;
@@ -119,7 +120,6 @@ class potrFlowControlTraceTest : public Test
         ctx.flow_control_config.request_lifetime = span_ms(1000);
         ctx.global.max_payload = 100U;
         ctx.trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(&suppressing);
-        // [状態] - unicast の受信者で、容量 1000 (要求のしきい値 800、解除のしきい値 600)、max_payload 100、再送周期 200 [ms] とし、通信記録を使う。
 
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillByDefault(
@@ -498,6 +498,7 @@ TEST_F(potrFlowControlTraceTest, multicast_receiver_without_limit_sends_only_tra
     ASSERT_NE(nullptr, ops); // [状態確認] - 記録に合わせて資源を用意する処理が返ること。
     offered = ops->create();
     ASSERT_NE(nullptr, offered); // [状態確認] - 資源を確保できること。
+    // [状態] - recorder が資源を用意し、記録の受付をまだ始めていない状態にする。
     uint8_t query_payload[POTR_FLOW_CTRL_OFF_QUERY_RECEIVERS + POTR_IDENTITY_SIZE] = {
         (uint8_t)POTR_FLOW_CONTROL_STATE_QUERY, 1U};
     potr_packet query = {};
@@ -512,7 +513,6 @@ TEST_F(potrFlowControlTraceTest, multicast_receiver_without_limit_sends_only_tra
     query.payload = query_payload;
     query.payload_size = (uint16_t)sizeof(query_payload);
     recording = 0;
-    // [状態] - recorder が資源を用意し、記録の受付をまだ始めていない状態にする。
     // Pre-Assert
     // Act
     potr_internal_flow_control_sync_trace_resource(&ctx, now_at);
@@ -561,6 +561,7 @@ TEST_F(potrFlowControlTraceTest, trace_resource_is_needed_only_without_existing_
         potr_role role;
         int expected;
     };
+    // [状態] - 7 通りの種別と役割と、容量を設定した multicast の受信者を用意する。
     const Case cases[] = {
         {POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 1},     {POTR_TYPE_BROADCAST, POTR_ROLE_RECEIVER, 1},
         {POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, 0},       {POTR_TYPE_MULTICAST_RAW, POTR_ROLE_RECEIVER, 0},
@@ -569,7 +570,6 @@ TEST_F(potrFlowControlTraceTest, trace_resource_is_needed_only_without_existing_
     const size_t case_count = CPLAT_COUNTOF(cases);
     int actual[CPLAT_COUNTOF(cases)] = {};
     int with_capacity;
-    // [状態] - 7 通りの種別と役割と、容量を設定した multicast の受信者を用意する。
     // Pre-Assert
     // Act
     for (size_t i = 0U; i < case_count; i++)
@@ -583,8 +583,8 @@ TEST_F(potrFlowControlTraceTest, trace_resource_is_needed_only_without_existing_
     ctx.role = POTR_ROLE_RECEIVER;
     // [状態確認] - 容量を設定した multicast の受信者の資源を生成できること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
-    with_capacity = static_cast<int>(potr_internal_flow_control_trace_resource_ops(&ctx) != nullptr);
     // [手順] - 資源を生成した状態で、処理を取得する。
+    with_capacity = static_cast<int>(potr_internal_flow_control_trace_resource_ops(&ctx) != nullptr);
     // Assert
     for (size_t i = 0U; i < case_count; i++)
     {
@@ -601,8 +601,8 @@ TEST_F(potrFlowControlTraceTest, release_does_not_touch_resource_without_capacit
     // Arrange
     // [サブ手順参照 名前=potrFlowControlTraceTest.SetUp]
     enable_multicast_without_limit();
-    ctx.flow_control = reinterpret_cast<struct potr_internal_flow_control *>(static_cast<uintptr_t>(8U));
     // [状態] - 資源のポインターを、参照できない値にする。
+    ctx.flow_control = reinterpret_cast<struct potr_internal_flow_control *>(static_cast<uintptr_t>(8U));
     // Pre-Assert
     // Act
     potr_internal_flow_control_release(&ctx, POTR_PEER_NA, 100U); // [手順] - 通知スレッドと同じく、占有量を減算する。

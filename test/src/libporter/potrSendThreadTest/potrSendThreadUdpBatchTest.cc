@@ -587,8 +587,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_partial_failure_registers_all_packets)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
     addMessage(5000U, 0x78U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
-    multi_results.push_back({POTR_OK, POTR_ERR_IO, POTR_OK, POTR_ERR_TIMEOUT});
     // [状態] - 一括の送信で、2 個目と 4 個目の送信が失敗したことを返す。
+    multi_results.push_back({POTR_OK, POTR_ERR_IO, POTR_OK, POTR_ERR_TIMEOUT});
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_window_send_push() が 4 回呼び出されること。
@@ -663,9 +663,9 @@ TEST_F(potrSendThreadUdpBatchTest, udp_seal_failure_on_first_path_sends_nothing)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
     addMessage(5000U, 0x80U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
+    // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
     ctx.tx_session.next_counter_hi = UINT64_MAX;
     ctx.tx_session.next_counter_lo = UINT64_MAX - 2U;
-    // [状態] - 3 個目の封緘で送出通番が尽きるようにする。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 封緘できたパケットも含めて一括の送信を呼び出さないこと。
@@ -701,8 +701,8 @@ TEST_F(potrSendThreadUdpBatchTest, udp_piggyback_on_first_packet_only)
         .WillByDefault(DoAll(SetArgPointee<2>(123U), Return(1))); // [状態] - 相乗りする送出上限として 123 を返す。
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
     addMessage(5000U, 0x88U); // [状態] - 4 個の断片に分かれるメッセージを登録する。
-    multi_results.push_back({POTR_OK, POTR_OK, POTR_OK, POTR_OK});
     // [状態] - 1 回目の一括の送信は全件成功とする。
+    multi_results.push_back({POTR_OK, POTR_OK, POTR_OK, POTR_OK});
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 相乗りの値を、一括の送信ごとに 1 回ずつ、2 回求めること。

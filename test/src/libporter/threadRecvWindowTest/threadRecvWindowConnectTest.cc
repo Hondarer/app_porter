@@ -293,11 +293,11 @@ TEST_F(threadRecvWindowConnectTest, n1_peer_data_on_received_path_connects_befor
 TEST_F(threadRecvWindowConnectTest, bidir_data_with_remote_abnormal_keeps_state_and_drops)
 {
     // Arrange
+    // [状態] - 経路 0 の自分の受信状態を NORMAL、相手が通知した受信状態を ABNORMAL にする。
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_NORMAL, CPLAT_MEMORY_ORDER_RELAXED);
     ctx.remote_path_ping_state[0] = POTR_PING_STATE_ABNORMAL;
-    // [状態] - 経路 0 の自分の受信状態を NORMAL、相手が通知した受信状態を ABNORMAL にする。
-    const PackedDataFixture data = makePackedDataPacket(100U, "first");
     // [状態] - next_seq と同じ通番 100 の DATA を用意する。
+    const PackedDataFixture data = makePackedDataPacket(100U, "first");
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - slot を指定した thread_recv_slot_deliver_payload_elem() が 1 回呼び出されること。
@@ -322,11 +322,11 @@ TEST_F(threadRecvWindowConnectTest, bidir_data_with_remote_abnormal_keeps_state_
 TEST_F(threadRecvWindowConnectTest, bidir_data_without_own_reception_keeps_state_and_drops)
 {
     // Arrange
+    // [状態] - 経路 0 の自分の受信状態と、相手が通知した受信状態を UNDEFINED にする。
     cplat_atomic_store_u8(&ctx.path_ping_state[0], POTR_PING_STATE_UNDEFINED, CPLAT_MEMORY_ORDER_RELAXED);
     ctx.remote_path_ping_state[0] = POTR_PING_STATE_UNDEFINED;
-    // [状態] - 経路 0 の自分の受信状態と、相手が通知した受信状態を UNDEFINED にする。
-    const PackedDataFixture data = makePackedDataPacket(100U, "first");
     // [状態] - next_seq と同じ通番 100 の DATA を用意する。
+    const PackedDataFixture data = makePackedDataPacket(100U, "first");
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - slot を指定した thread_recv_slot_deliver_payload_elem() が 1 回呼び出されること。

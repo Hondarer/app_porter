@@ -175,13 +175,13 @@ TEST_P(apiOpenPathsUdpMtuAddressTest, queries_local_address_of_each_path)
     std::vector<TraceLine> traces;
     // [サブ手順参照 名前=apiOpenPathsUdpMtuTest.PrepareSockets]
     prepare_sockets(mock_cplat, mock_porter, traces);
+    // [状態] - 送信元が param.source、宛先が param.destination で、経路が 1 つの構成を用意する。
     potr_context ctx = {};
     ctx.service.dst_port = 5000U;
     ctx.global.max_payload = 1376U;
     std::memcpy(ctx.service.multicast_group, "239.0.0.1", sizeof("239.0.0.1"));
     std::memcpy(ctx.service.src_addr[0], param.source, std::strlen(param.source) + 1U);
     std::memcpy(ctx.service.dst_addr[0], param.destination, std::strlen(param.destination) + 1U);
-    // [状態] - 送信元が param.source、宛先が param.destination で、経路が 1 つの構成を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_net_local_ipv4_mtu() が param.expected_address を指定して 1 回呼び出されること。
@@ -332,6 +332,7 @@ TEST(apiOpenPathsUdpMtuTest, group_retry_lowers_limit_by_path_opened_later)
     self.path_present[1] = 1U;
     // [状態確認] - "192.0.2.2" を指定した potr_internal_ipv4_range_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_ipv4_range_parse("192.0.2.2", &self.path_range[1]));
+    // [状態] - MTU が 1500 の経路 0 だけを開いていて、経路 1 (192.0.2.2) は開けていないサービスを用意する。
     potr_context ctx = {};
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
     ctx.service.port = 5000U;
@@ -349,7 +350,6 @@ TEST(apiOpenPathsUdpMtuTest, group_retry_lowers_limit_by_path_opened_later)
     ctx.health_interval.value = cplat_timespan{3, 0};
     ctx.group_next_bind_retry_at = cplat_monotonic_time{10, 0};
     cplat_atomic_store_u32(&ctx.mtu_payload_limit, 1376U, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - MTU が 1500 の経路 0 だけを開いていて、経路 1 (192.0.2.2) は開けていないサービスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_net_local_ipv4_mtu() が 192.0.2.2 を指定して 1 回呼び出されること。

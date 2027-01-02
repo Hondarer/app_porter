@@ -127,10 +127,10 @@ TEST(configFileLoadTest, validatesListsAndGetsServiceTypesFromRealFile)
     // Pre-Assert
 
     // Act
+    // [手順] - potr_config_validate_file()、potr_config_list_service_ids()、potr_service_get_type() を呼び出す。
     int ret_validate = potr_config_validate_file(config_path.c_str(), &opts, &issue_count);
     int ret_list = potr_config_list_service_ids(config_path.c_str(), &ids, &count);
     int ret_type = potr_service_get_type(config_path.c_str(), 2002, &actual_type);
-    // [手順] - potr_config_validate_file()、potr_config_list_service_ids()、potr_service_get_type() を呼び出す。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_validate);            // [確認_正常系] - 検証が POTR_OK であること。
@@ -240,11 +240,11 @@ TEST(configFileLoadTest, isolatesOtherServiceBodyErrorsAndPreservesTypeOnError)
     // Pre-Assert
 
     // Act
+    // [手順] - 有効な 1001、未定義 9999、値域外 1002 に対する get_type() と、ファイル全体の検証を呼び出す。
     int ret_valid_svc = potr_service_get_type(path.c_str(), 1001, &target_ok);
     int ret_not_found = potr_service_get_type(path.c_str(), 9999, &target_missing);
     int ret_invalid_svc = potr_service_get_type(path.c_str(), 1002, &target_invalid);
     int ret_validate = potr_config_validate_file(path.c_str(), &opts, &issue_count);
-    // [手順] - 有効な 1001、未定義 9999、値域外 1002 に対する get_type() と、ファイル全体の検証を呼び出す。
 
     // Assert
     // [確認_正常系] - 1001 の種別取得は他サービスの誤りに影響されず POTR_OK であること。
@@ -290,9 +290,9 @@ TEST(configFileLoadTest, readsPastCtrlZInsideJsoncCommentOnWindows)
     // Pre-Assert
 
     // Act
+    // [手順] - 0x1A を含むファイルを検証および列挙する。
     int ret_validate = potr_config_validate_file(path.c_str(), &opts, &issue_count);
     int ret_list = potr_config_list_service_ids(path.c_str(), &ids, &count);
-    // [手順] - 0x1A を含むファイルを検証および列挙する。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_validate); // [確認_正常系] - 検証が POTR_OK であること。
@@ -337,9 +337,9 @@ TEST(configFileLoadTest, validatesSampleConfigSuccessfully)
     // Pre-Assert
 
     // Act
+    // [手順] - sample-config/porter-services.jsonc を検証および列挙する。
     int ret_validate = potr_config_validate_file(sample_path.c_str(), &opts, &issue_count);
     int ret_list = potr_config_list_service_ids(sample_path.c_str(), &ids, &id_count);
-    // [手順] - sample-config/porter-services.jsonc を検証および列挙する。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_validate);         // [確認_正常系] - サンプル設定が POTR_OK であること。

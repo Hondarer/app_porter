@@ -73,6 +73,7 @@ class apiCloseUdpDeadlineTest : public Test, public WithParamInterface<ManyPeerS
     // [サブ手順 名前=apiCloseUdpDeadlineTest.SetUp]
     void SetUp() override
     {
+        // [状態] - 閉じる期限を 250 ミリ秒とする。
         ctx.service.type = GetParam().type;
         ctx.service.service_id = 1;
         ctx.is_multi_peer = GetParam().is_multi_peer;
@@ -87,7 +88,6 @@ class apiCloseUdpDeadlineTest : public Test, public WithParamInterface<ManyPeerS
         ctx.global.max_payload = 1400U;
         ctx.global.close_timeout.control = POTR_TIME_CONTROL_VALUE;
         ctx.global.close_timeout.value = cplat_timespan{0, kCloseTimeoutMs * 1000000};
-        // [状態] - 閉じる期限を 250 ミリ秒とする。
 
         for (size_t i = 0U; i < POTR_MAX_PATH; i++)
         {

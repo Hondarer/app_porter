@@ -311,8 +311,8 @@ TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
                 return POTR_OK;
             });
     // Act
-    int actual_ret_data = test_flush_packed(&ctx, 2);
     // [手順] - PING、DATA を各経路へ書き込む。
+    int actual_ret_data = test_flush_packed(&ctx, 2);
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_data); // [確認_正常系] - DATA の送出が成功すること。
     ASSERT_EQ(4U, counters.size());      // [確認_正常系] - 4 回の書き込みを捕捉すること。
@@ -393,8 +393,8 @@ TEST_F(potrSendThreadEmissionTest, selected_data_paths)
                 return POTR_OK;
             });
     // Act
-    int actual_ret = test_flush_packed(&ctx, 2);
     // [手順] - 起動直後の DATA を送る。
+    int actual_ret = test_flush_packed(&ctx, 2);
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - DATA の送信が成功すること。
     // [確認_正常系] - DATA は最優先グループだけに送ること。
@@ -469,6 +469,7 @@ TEST_F(potrSendThreadEmissionTest, tcp_failover_replays_retained_window_before_n
                 return POTR_OK;
             });
     // Act
+    // [手順] - 5 通番を送った後に旧グループを不達にして次の DATA を送る。
     for (size_t i = 0; i < 5; i++)
     {
         actual_ret_initial[i] = test_flush_packed(&ctx, 2);
@@ -477,7 +478,6 @@ TEST_F(potrSendThreadEmissionTest, tcp_failover_replays_retained_window_before_n
     selection.selected_paths = selection.data_paths = 0x02;
     selection.tcp_resend = 1;
     int actual_ret_switch = test_flush_packed(&ctx, 2);
-    // [手順] - 5 通番を送った後に旧グループを不達にして次の DATA を送る。
     // Assert
     for (size_t i = 0; i < 5; i++)
     {

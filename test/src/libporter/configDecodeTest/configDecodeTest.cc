@@ -570,10 +570,10 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
     // Pre-Assert
 
     // Act
+    // [手順] - "disabled"、"inherit"、"os-default" と ns/ms/s の値を持つ設定をデコードする。
     int ret =
         potr_internal_config_decode_target_service(root, 1001, POTR_CONFIG_ROLE_ALL, 0U, &global, &service, &reporter);
     cjson_app_cJSON_Delete(root);
-    // [手順] - "disabled"、"inherit"、"os-default" と ns/ms/s の値を持つ設定をデコードする。
 
     // Assert
     // [確認_正常系] - potr_internal_config_decode_target_service() の戻り値が POTR_OK であること。
@@ -611,6 +611,7 @@ TEST(configDecodeTest, decodesTimeControlsAndExactValues)
 TEST(configDecodeTest, removedKeysAreReportedAsUnknown)
 {
     // Arrange
+    // [状態] - なくした 2 つの項目と、前の名前の tcp_close_timeout を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     const std::string values[3] = {"\"flow_control_monitored_receiver_count\":4", "\"flow_control_feedback_percent\":5",
                                    "\"tcp_close_timeout\":\"5s\""};
@@ -620,11 +621,11 @@ TEST(configDecodeTest, removedKeysAreReportedAsUnknown)
     int ret_service[3] = {};
     bool unknown_global[3] = {};
     bool unknown_service[3] = {};
-    // [状態] - なくした 2 つの項目と、前の名前の tcp_close_timeout を用意する。
 
     // Pre-Assert
 
     // Act
+    // [手順] - 3 つの項目を、global とサービスのそれぞれに 1 つずつ書いた設定を検証する。
     for (size_t i = 0U; i < 3U; i++)
     {
         const std::string service =
@@ -647,7 +648,6 @@ TEST(configDecodeTest, removedKeysAreReportedAsUnknown)
         cjson_app_cJSON_Delete(root_global);
         cjson_app_cJSON_Delete(root_service);
     }
-    // [手順] - 3 つの項目を、global とサービスのそれぞれに 1 つずつ書いた設定を検証する。
 
     // Assert
     for (size_t i = 0U; i < 3U; i++)
@@ -717,13 +717,13 @@ TEST(configDecodeTest, rejectsGroupHealthTimeoutNotLongerThanInterval)
     cJSON *longer_root = parse_jsonc(head + "3.001s\"}}}");
     ASSERT_NE(nullptr, equal_root);  // [状態確認] - equal_root が nullptr 以外であること。
     ASSERT_NE(nullptr, longer_root); // [状態確認] - longer_root が nullptr 以外であること。
+    // [状態] - 間隔 3s に対し、期限が 3s と 3.001s の unicast_raw_group の設定を用意する。
     decode_capture equal_cap;
     decode_capture longer_cap;
     potr_internal_config_reporter equal_reporter = {};
     potr_internal_config_reporter longer_reporter = {};
     potr_internal_config_reporter_init(&equal_reporter, "equal.jsonc", on_decode_issue, &equal_cap, 0);
     potr_internal_config_reporter_init(&longer_reporter, "longer.jsonc", on_decode_issue, &longer_cap, 0);
-    // [状態] - 間隔 3s に対し、期限が 3s と 3.001s の unicast_raw_group の設定を用意する。
 
     // Pre-Assert
 

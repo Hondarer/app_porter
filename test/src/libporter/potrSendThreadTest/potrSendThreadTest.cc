@@ -599,8 +599,8 @@ TEST(potrSendThreadTest, n1_trace_suppression_holds_every_peer)
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - send を開始する。
     // [状態確認] - 送信スレッドの終了を待つ cplat_thread_join() の戻り値が CPLAT_OK であること。
     ASSERT_EQ(CPLAT_OK, cplat_thread_join(ctx.send_thread, cplat_timespan_infinity()));
-    ctx.send_thread = nullptr;
     // [手順] - 停止を返した送信スレッドの終了を待つ。
+    ctx.send_thread = nullptr;
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_正常系] - 開始に成功すること。
     // [確認_正常系] - 解除まで取り出さず、取り出した後に始まった抑制でも、解除まで送出の処理へ進まないこと。

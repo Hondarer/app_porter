@@ -718,8 +718,8 @@ TEST_F(certificateGroupTest, client_continues_started_handshake_after_receive_re
     ON_CALL(mock_porter, potr_internal_auth_session_get_timeout(_, _, _))
         .WillByDefault(DoAll(SetArgPointee<1>(1), SetArgPointee<2>(cplat_timespan_zero()), Return(POTR_OK)));
     peers[0].released_kind = POTR_INTERNAL_RELEASED_EXPIRED;
-    potr_internal_certificate_tick(ctx, monotonicMs(100U));
     // [状態] - 監視の期限が切れた相手へのハンドシェイクを始めておく。
+    potr_internal_certificate_tick(ctx, monotonicMs(100U));
 
     // Pre-Assert
 
@@ -749,11 +749,11 @@ TEST_F(certificateGroupTest, client_starts_handshake_without_waiting_after_fin)
 {
     // Arrange
     UseClient(); // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    // [状態] - FIN を受けて鍵を捨て、10 秒に監視の期限が過ぎる相手を用意する。
     peers[0].peer_session_known = 1;
     peers[0].peer_session_id = kPeerSessionId;
     peers[0].released_kind = POTR_INTERNAL_RELEASED_CLOSED;
     peers[0].released_expire_at = monotonicMs(10000U);
-    // [状態] - FIN を受けて鍵を捨て、10 秒に監視の期限が過ぎる相手を用意する。
 
     // Pre-Assert
 
@@ -1299,6 +1299,7 @@ TEST_F(certificateGroupTest, group_key_packet_is_recorded_as_malformed)
     UseServer();          // [サブ手順参照 名前=certificateGroupTest.UseServer]
     EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
     CollectRecords();     // [サブ手順参照 名前=certificateGroupTest.CollectRecords]
+    // [状態] - 鍵を確立済みの相手からの、鍵のパケットを用意する。
     packet.service_id = 42;
     packet.member_id = peers[0].member_id;
     packet.session_id = kPeerSessionId;
@@ -1306,7 +1307,6 @@ TEST_F(certificateGroupTest, group_key_packet_is_recorded_as_malformed)
     packet.flags = POTR_FLAG_KEY | POTR_FLAG_ENCRYPTED;
     packet.payload = payload;
     packet.payload_size = static_cast<uint16_t>(sizeof(payload));
-    // [状態] - 鍵を確立済みの相手からの、鍵のパケットを用意する。
 
     // Pre-Assert
 

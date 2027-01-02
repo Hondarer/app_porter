@@ -45,8 +45,8 @@ TEST(packetSealTest, plaintext_round_trip)
     // Act
     int actual_ret_seal = potr_internal_packet_seal(&session, &packet, nullptr, wire, &wire_size);
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, wire, wire_size)); // [状態確認] - 封緘結果を解析できること。
-    int actual_ret_open = potr_internal_packet_open(&opened, wire, nullptr, nullptr, 0);
     // [手順] - 平文を封緘して開封する。
+    int actual_ret_open = potr_internal_packet_open(&opened, wire, nullptr, nullptr, 0);
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_seal); // [確認_正常系] - 封緘が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_open); // [確認_正常系] - 開封が成功すること。
@@ -80,8 +80,8 @@ TEST(packetSealTest, encrypted_round_trip)
     int actual_ret_seal = potr_internal_packet_seal(&session, &packet, key, wire, &wire_size);
     // [状態確認] - 暗号化したワイヤーを解析できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened, wire, wire_size));
-    int actual_ret_open = potr_internal_packet_open(&opened, wire, key, plaintext, sizeof(plaintext));
     // [手順] - 暗号化して開封する。
+    int actual_ret_open = potr_internal_packet_open(&opened, wire, key, plaintext, sizeof(plaintext));
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_seal);            // [確認_正常系] - 暗号化が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_open);            // [確認_正常系] - 認証と復号が成功すること。
@@ -128,11 +128,11 @@ TEST(packetSealTest, default_max_payload_fits_ipv4_udp_datagram)
                                                           aad_size);
             });
     // Act
+    // [手順] - 平文 1,376 [byte]と暗号化平文 1,360 [byte]を封緘する。
     int plaintext_result = potr_internal_packet_seal(&plaintext_session, &plaintext_packet, nullptr,
                                                      plaintext_wire.data(), &plaintext_wire_len);
     int encrypted_result = potr_internal_packet_seal(&encrypted_session, &encrypted_packet, key, encrypted_wire.data(),
                                                      &encrypted_wire_len);
-    // [手順] - 平文 1,376 [byte]と暗号化平文 1,360 [byte]を封緘する。
     // Assert
     EXPECT_EQ(POTR_OK, plaintext_result); // [確認_正常系] - 平文パケットの封緘が成功すること。
     // [確認_正常系] - ヘッダーと既定最大ペイロードの合計長になること。
@@ -418,12 +418,12 @@ TEST(packetSealTest, replay_window_handles_reordering_and_large_advances)
     packet.session_id = 1;
     // Pre-Assert
     // Act
+    // [手順] - 窓境界、順序逆転、4096 個を超える進行と重複を順に検査する。
     for (size_t i = 0; i < 12; i++)
     {
         packet.tx_counter = counters[i];
         actual_ret[i] = potr_internal_replay_window_accept(&window, &packet);
     }
-    // [手順] - 窓境界、順序逆転、4096 個を超える進行と重複を順に検査する。
     // Assert
     for (size_t i = 0; i < 12; i++)
     {
@@ -442,6 +442,7 @@ TEST(packetSealTest, replay_window_resets_for_new_session)
     int actual_ret[5] = {};
     // Pre-Assert
     // Act
+    // [手順] - 識別子と開始時刻の更新で同じ通番を受信し、最後に旧セッションを受信する。
     packet.tx_counter = 1000;
     actual_ret[0] = potr_internal_replay_window_accept(&window, &packet);
     packet.session_id = 1;
@@ -453,7 +454,6 @@ TEST(packetSealTest, replay_window_resets_for_new_session)
     actual_ret[3] = potr_internal_replay_window_accept(&window, &packet);
     packet.session_tv_sec = 0;
     actual_ret[4] = potr_internal_replay_window_accept(&window, &packet);
-    // [手順] - 識別子と開始時刻の更新で同じ通番を受信し、最後に旧セッションを受信する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret[0]);           // [確認_正常系] - 最初のセッションを受理すること。
     EXPECT_EQ(POTR_OK, actual_ret[1]);           // [確認_正常系] - 識別子更新後の通番 0 を受理すること。
@@ -473,9 +473,9 @@ TEST(packetSealTest, plaintext_does_not_change_replay_window)
     int actual_ret[2] = {};
     // Pre-Assert
     // Act
+    // [手順] - 同じ平文パケットを 2 回受信する。
     actual_ret[0] = thread_recv_replay_packet(&window, &packet, header);
     actual_ret[1] = thread_recv_replay_packet(&window, &packet, header);
-    // [手順] - 同じ平文パケットを 2 回受信する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret[0]);                           // [確認_正常系] - 初回を受理すること。
     EXPECT_EQ(POTR_OK, actual_ret[1]);                           // [確認_正常系] - 同じ平文通番も受理すること。
@@ -565,8 +565,8 @@ TEST(packetSealTest, counter_exhaustion_stops_session_without_wrapping)
     // [Pre-Assert確認_異常系] - 送信待機を切断理由で 1 回解除すること。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(&ctx.send_queue, POTR_ERR_DISCONNECTED)).Times(1);
     // Act
-    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &ctx.tx_session, &packet, wire, &wire_size);
     // [手順] - 128 ビット上限に達したセッションを封緘する。
+    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &ctx.tx_session, &packet, wire, &wire_size);
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 送出を禁止すること。
     // [確認_異常系] - ctx.tx_session.next_counter_hi が UINT64_MAX であること。
@@ -645,8 +645,8 @@ TEST(packetSealTest, multi_peer_exhaustion_requests_only_peer_disconnect)
     // [Pre-Assert確認_異常系] - サービス全体の送信待機を解除しないこと。
     EXPECT_CALL(mock_porter, potr_internal_send_queue_abort(_, _)).Times(0);
     // Act
-    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &peer.tx_session, &packet, wire, &wire_size);
     // [手順] - ピア固有の送出通番の枯渇を検出する。
+    int actual_ret = potr_internal_packet_seal_for_context(&ctx, &peer.tx_session, &packet, wire, &wire_size);
     // Assert
     EXPECT_EQ(POTR_ERR_DISCONNECTED, actual_ret); // [確認_異常系] - 当該セッションの送出を拒否すること。
     // [確認_異常系] - 呼び出し元が論理切断するための要求を設定すること。
@@ -683,8 +683,8 @@ TEST(packetSealTest, missing_time_metadata_is_zero_and_accepted)
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, wire, wire_size));
     // Pre-Assert_2
     // Act_2
-    int actual_ret = potr_internal_packet_open(&packet, wire, key, plaintext, sizeof(plaintext));
     // [手順] - 認証済みの制御パケットを開封する。
+    int actual_ret = potr_internal_packet_open(&packet, wire, key, plaintext, sizeof(plaintext));
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);    // [確認_正常系] - 欠測メタデータを含むパケットを受理すること。
     EXPECT_EQ(0U, packet.time_state);  // [確認_正常系] - packet.time_state が 0 であること。
@@ -705,13 +705,13 @@ TEST(packetSealTest, preparing_session_preserves_authenticated_packet_and_resets
     ASSERT_EQ(POTR_OK, potr_internal_replay_window_accept(&window, &packet));
     // Pre-Assert
     // Act
+    // [手順] - 採用済みセッションを準備し、追跡再開時に異なるセッションへ切り替える。
     potr_internal_replay_window_prepare(&window, &packet);
     int actual_ret_same = potr_internal_replay_window_accept(&window, &packet);
     packet.session_tv_sec = 1;
     potr_internal_replay_window_prepare(&window, &packet);
     int actual_ret_new = potr_internal_replay_window_accept(&window, &packet);
     int actual_ret_duplicate = potr_internal_replay_window_accept(&window, &packet);
-    // [手順] - 採用済みセッションを準備し、追跡再開時に異なるセッションへ切り替える。
     // Assert
     EXPECT_EQ(POTR_ERR_PROTOCOL, actual_ret_same); // [確認_異常系] - 採用時に初回の受信記録を失わないこと。
     EXPECT_EQ(POTR_OK, actual_ret_new); // [確認_正常系] - 追跡を再開するセッションの時刻が小さくても受理すること。
@@ -739,9 +739,9 @@ TEST(packetSealTest, encrypted_data_send_limit_protects_ack_num_and_flags)
     potr_internal_tx_session_init(&session);
     // [状態確認] - DATA パケットを構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_packed(&packet, &identity, 9U, payload, sizeof(payload), 256U));
+    // [状態] - POTR_FLAG_SEND_LIMIT と送出上限 0x12345678 を設定する。
     packet.flags = (uint16_t)(packet.flags | cplat_hton16(POTR_FLAG_SEND_LIMIT));
     packet.ack_num = cplat_hton32(0x12345678U);
-    // [状態] - POTR_FLAG_SEND_LIMIT と送出上限 0x12345678 を設定する。
     // Pre-Assert
     // Act
     int actual_ret_seal = potr_internal_packet_seal(&session, &packet, key, wire, &wire_size);
@@ -759,9 +759,9 @@ TEST(packetSealTest, encrypted_data_send_limit_protects_ack_num_and_flags)
     tampered_flags[28] ^= 0x10U; // [状態] - ヘッダー内の flags (オフセット 28..29) の POTR_FLAG_SEND_LIMIT を反転する。
     // [状態確認] - potr_internal_packet_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&opened_bad_flags, tampered_flags, wire_size));
+    // [手順] - ack_num と flags をそれぞれ改ざんして開封を試みる。
     int actual_ret_bad_flags =
         potr_internal_packet_open(&opened_bad_flags, tampered_flags, key, plaintext, sizeof(plaintext));
-    // [手順] - ack_num と flags をそれぞれ改ざんして開封を試みる。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_seal); // [確認_正常系] - 暗号化に成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_open); // [確認_正常系] - 改ざん前の開封に成功すること。

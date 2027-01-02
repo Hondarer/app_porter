@@ -114,8 +114,8 @@ class potrFlowControlN1WidthTest : public Test
         cplat_local_lock_create(&ctx.peers_mutex);
         cplat_local_lock_create(
             &ctx.send_window_mutex); // [状態] - サービスの生存中に常にある、送信ウィンドウの排他を作る。
-        ctx.global.window_size = 256U;
         // [状態] - N:1 サーバー、容量 0、受信バッファー割合 100%、再送周期 200 [ms]、有効期限 1000 [ms]、max_payload 1400 とする。
+        ctx.global.window_size = 256U;
 
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillByDefault(
@@ -578,6 +578,7 @@ TEST_F(potrFlowControlN1WidthTest, mode_switch_over_quota_and_return_to_normal_v
     std::vector<SentRecord> after_query = records;
     clear_records();
     // 次に、ピア 1 と 2 が期限切れになり送信中 2 (ピア 3, 4) へ減って通常モードへ戻るケース
+    // [手順] - tick で期限切れを落とし、通常モード (幅 8) へ戻す。待っていたピア 4 へ通常配分が知らされる。
     now_at = flow_test_monotonic_from_ms(
         1200U);           // ピア 1 (1000) は期限切れ、ピア 2 (1100) は 1200 でまだ有効、3/4 (1100) も有効
     received(4U, 44U, 1); // ピア 4 が使い終える (時刻 1200、送信中 3、枠が空く -> ピア 3 へ 34 + 4 = 38)
@@ -585,7 +586,6 @@ TEST_F(potrFlowControlN1WidthTest, mode_switch_over_quota_and_return_to_normal_v
     now_at = flow_test_monotonic_from_ms(
         1350U); // ピア 2 (1100+200<=1350) とピア 3 (1100+200<=1350) が期限切れ -> 送信中 1 (ピア 4 のみ、通常モードへ復帰)
     potr_internal_flow_control_tick(&ctx, now_at);
-    // [手順] - tick で期限切れを落とし、通常モード (幅 8) へ戻す。待っていたピア 4 へ通常配分が知らされる。
     // Assert
     EXPECT_EQ(0U, count_while_full); // [確認_正常系] - 枠超過から上限ちょうどへ減った段階では新規許可を出さないこと。
     EXPECT_TRUE(after_p3_done.empty()); // [確認_正常系] - 旧許可の合計が全体の幅と等しい間は新しい許可を出さないこと。
@@ -660,11 +660,11 @@ TEST_F(potrFlowControlN1WidthTest, grants_never_exceed_window_size_of_each_peer)
     // [状態] - 全体の幅 8 (同時枠数 2)、自局の window_size 256、ピア 1〜4 で start する。
     // [状態確認] - start の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態] - 相手の window_size を、ピア 1 は 6、ピア 2 は 3、ピア 3 は 256、ピア 4 は 2 とする。
     window_size(1U, 6U);
     window_size(2U, 3U);
     window_size(3U, 256U);
     window_size(4U, 2U);
-    // [状態] - 相手の window_size を、ピア 1 は 6、ピア 2 は 3、ピア 3 は 256、ピア 4 は 2 とする。
     // Pre-Assert
     // Act
     received(1U, 10U, 1); // [手順] - ピア 1 が DATA を送る (送信中 1、ピアごとの幅 8)。
@@ -714,11 +714,11 @@ TEST_F(potrFlowControlN1WidthTest, disabled_receive_buffer_skips_n1_distribution
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
     // Pre-Assert
     // Act
+    // [手順] - 5 台すべてから DATA を受信する。
     for (potr_peer_id id = 1U; id <= 5U; id++)
     {
         received(id, 10U, 1);
     }
-    // [手順] - 5 台すべてから DATA を受信する。
     // Assert
     ASSERT_EQ(5U, records.size()); // [確認_正常系] - 5 台すべてに最初の通知を送出すること。
     for (size_t i = 0U; i < 5U; i++)
@@ -888,11 +888,11 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_refills_on_exhaustion_including_hal
     add_peer(2U);
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - 開始に成功すること。
+    // [状態] - 全体の幅 10、送信中 3 台 (順番の許可)。ピア 1 が残り 10、ピア 2 が残り 5、ピア 3 が残り 0。
     received(1U, 10U, 1);                                       // 通常 (幅 10): limit 20 (残り 10)
     received(2U, 20U, 1);                                       // 通常 (幅 5): limit 25 (残り 5)
     received(3U, 30U, 1); // 順番切替 (幅 3 < 4)、枠超過 (used=15 >= 10): limit 30 (残り 0)
     clear_records();
-    // [状態] - 全体の幅 10、送信中 3 台 (順番の許可)。ピア 1 が残り 10、ピア 2 が残り 5、ピア 3 が残り 0。
     // Pre-Assert
     // Act
     // 枠に余裕がない状態 (used=12 -> 10 >= 10) でピア 2 が残り半分以下になっても使い切っても補充されない。
@@ -941,13 +941,13 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_expired_idle_grant_excluded_and_dis
     add_peer(2U);
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - 開始に成功すること。
+    // [状態] - 全体の幅 6、有効期限 1000 [ms]。ピア 1 が未使用の許可 6 を持ち、ピア 2・3 が待っている。
     now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1); // 通常 (幅 6): ピア 1 へ limit 16 (未使用 6, last_data_ms = 1000)
     now_at = flow_test_monotonic_from_ms(1100U);
     received(2U, 20U, 1); // 順番切替 (幅 3 < 4): used = 6 >= 6 -> ピア 2 へ limit 20 (待ち)
     received(3U, 30U, 1); // 順番 (幅 2 < 4): used = 6 >= 6 -> ピア 3 へ limit 30 (待ち)
     clear_records();
-    // [状態] - 全体の幅 6、有効期限 1000 [ms]。ピア 1 が未使用の許可 6 を持ち、ピア 2・3 が待っている。
     // Pre-Assert
     // Act
     now_at = flow_test_monotonic_from_ms(1250U);
@@ -969,6 +969,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_expired_idle_grant_excluded_and_dis
     potr_internal_flow_control_tick(&ctx, now_at);
     // [手順] - 有効期限ちょうどの時刻 2000 (経過 1000 [ms] >= 1000 [ms]) で tick を呼ぶ。
     auto newly_granted = records;
+    // [手順] - DATA を受けずに別ピアの問い合わせと周期処理を続ける。
     clear_records();
     now_at = flow_test_monotonic_from_ms(2001U);
     send_query(2U);
@@ -978,7 +979,6 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_expired_idle_grant_excluded_and_dis
     potr_internal_flow_control_tick(&ctx, now_at);
     auto following_tick = records;
     records = newly_granted;
-    // [手順] - DATA を受けずに別ピアの問い合わせと周期処理を続ける。
     // Assert
     ASSERT_EQ(2U, followup.size());         // [確認_正常系] - 再配分直後も問い合わせへ応答すること。
     EXPECT_EQ(24U, followup[0].send_limit); // [確認_正常系] - ピア 2 の新規許可を期限切れにしないこと。
@@ -1015,6 +1015,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_no_data_peer_grant_expires_from_not
     add_peer(3U);
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態] - DATA 未受理のピア 1 の許可 4 を数え、使い切ったピア 2 と未許可のピア 3 が待つ。
     now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 0);
     now_at = flow_test_monotonic_from_ms(1100U);
@@ -1022,10 +1023,10 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_no_data_peer_grant_expires_from_not
     received(3U, 30U, 1);
     received(2U, 24U, 1);
     clear_records();
-    // [状態] - DATA 未受理のピア 1 の許可 4 を数え、使い切ったピア 2 と未許可のピア 3 が待つ。
     // Pre-Assert
     // Act
     now_at = flow_test_monotonic_from_ms(1900U);
+    // [手順] - 期限の直前、境界と追加問い合わせを処理し、さらに次の期限でも全ピアの問い合わせを受ける。
     received(1U, 10U, 0);
     send_query(1U);
     send_query(2U);
@@ -1057,7 +1058,6 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_no_data_peer_grant_expires_from_not
             resumed_limit = record.send_limit;
         }
     }
-    // [手順] - 期限の直前、境界と追加問い合わせを処理し、さらに次の期限でも全ピアの問い合わせを受ける。
     // Assert
     // [確認_正常系] - before.empty() が true であること。(最初の通知から 999 [ms] では再配分しないことの確認)
     EXPECT_TRUE(before.empty());
@@ -1091,6 +1091,7 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_counts_advanced_piggyback_until_not
     add_peer(3U);
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態] - 最後の DATA は 1000 [ms]、相乗り上限 15 の送出成功は 1500 [ms]。全体の幅 4 をピア 1 が持つ。
     now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1);
     now_at = flow_test_monotonic_from_ms(1500U);
@@ -1101,10 +1102,10 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_counts_advanced_piggyback_until_not
     received(2U, 20U, 1);
     received(3U, 30U, 1);
     clear_records();
-    // [状態] - 最後の DATA は 1000 [ms]、相乗り上限 15 の送出成功は 1500 [ms]。全体の幅 4 をピア 1 が持つ。
     // Pre-Assert
     // Act
     now_at = flow_test_monotonic_from_ms(2400U);
+    // [手順] - 同値の通知と送出失敗の後、相乗り成功から 999 [ms] と 1000 [ms] の周期処理を実行する。
     send_query(1U);
     send_query(2U);
     send_query(3U);
@@ -1119,7 +1120,6 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_counts_advanced_piggyback_until_not
     clear_records();
     now_at = flow_test_monotonic_from_ms(2500U);
     potr_internal_flow_control_tick(&ctx, now_at);
-    // [手順] - 同値の通知と送出失敗の後、相乗り成功から 999 [ms] と 1000 [ms] の周期処理を実行する。
     // Assert
     EXPECT_EQ(1, held); // [確認_正常系] - held が 1 であること。(相乗り上限を取得できることの確認)
     // [確認_正常系] - limit が 15U であること。(DATA の時刻を変えずに上限を 14 から 15 へ進めることの確認)
@@ -1145,15 +1145,16 @@ TEST_F(potrFlowControlN1WidthTest, pending_piggyback_reserves_width_and_failure_
     add_peer(2U);
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - 開始に成功すること。
+    // [状態] - ピア 1 に上限 16 を知らせ、次通番 13 まで進み、相乗りで上限 19 を知らせられる通常配分とする。
     now_at = flow_test_monotonic_from_ms(1000U);
     received(1U, 10U, 1);
     received(1U, 13U, 0);
     uint32_t limit = 0U;
     clear_records();
-    // [状態] - ピア 1 に上限 16 を知らせ、次通番 13 まで進み、相乗りで上限 19 を知らせられる通常配分とする。
     // Pre-Assert
     // Act
     (void)cplat_local_lock_lock(ctx.peers_mutex, cplat_timespan_infinity());
+    // [手順] - 相乗りを予約し、別ピアの DATA で順番の許可へ切り替え、送出失敗による予約解除の後に問い合わせを受ける。
     int held = potr_internal_flow_control_piggyback_limit(&ctx, 1U, &limit);
     cplat_local_lock_unlock(ctx.peers_mutex);
     now_at = flow_test_monotonic_from_ms(1600U);
@@ -1165,7 +1166,6 @@ TEST_F(potrFlowControlN1WidthTest, pending_piggyback_reserves_width_and_failure_
     potr_internal_flow_control_piggyback_complete(&ctx, 1U, limit, 0);
     cplat_local_lock_unlock(ctx.peers_mutex);
     send_query(2U);
-    // [手順] - 相乗りを予約し、別ピアの DATA で順番の許可へ切り替え、送出失敗による予約解除の後に問い合わせを受ける。
     // Assert
     EXPECT_EQ(1, held);                        // [確認_正常系] - held が 1 であること。
     EXPECT_EQ(19U, limit);                     // [確認_正常系] - limit が 19 であること。
@@ -1295,12 +1295,12 @@ TEST_F(potrFlowControlN1WidthTest, trace_request_reaches_every_peer_and_grants_r
     }
     // [状態確認] - start の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態] - 順番の許可で、ピア 1 が送出上限 18、ピア 2 が 24 の許可を持ち、ピア 3 と 4 が許可を待つ状態にする。
     received(1U, 10U, 1);
     received(2U, 20U, 1);
     received(3U, 30U, 1);
     received(4U, 40U, 1);
     clear_records();
-    // [状態] - 順番の許可で、ピア 1 が送出上限 18、ピア 2 が 24 の許可を持ち、ピア 3 と 4 が許可を待つ状態にする。
     // Pre-Assert
     // Act
     suppressing = 1;
@@ -1363,6 +1363,7 @@ TEST_F(potrFlowControlN1WidthTest, return_to_normal_does_not_resume_peer_while_t
     }
     // [状態確認] - start の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [状態] - 順番の許可でピア 3 が許可を待ち、時刻 1010 に全ピアへ要求し、時刻 1150 にピア 3 だけから DATA を受けた状態にする。
     received(1U, 10U, 1);
     received(2U, 20U, 1);
     received(3U, 30U, 1);
@@ -1373,7 +1374,6 @@ TEST_F(potrFlowControlN1WidthTest, return_to_normal_does_not_resume_peer_while_t
     now_at = flow_test_monotonic_from_ms(1150U);
     received(3U, 30U, 1);
     clear_records();
-    // [状態] - 順番の許可でピア 3 が許可を待ち、時刻 1010 に全ピアへ要求し、時刻 1150 にピア 3 だけから DATA を受けた状態にする。
     // Pre-Assert
     // Act
     now_at = flow_test_monotonic_from_ms(1205U);

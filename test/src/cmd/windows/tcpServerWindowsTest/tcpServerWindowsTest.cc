@@ -394,10 +394,10 @@ TEST(tcpServerWindowsTest, monitor_exits_when_set_event_fails)
 TEST(tcpServerWindowsTest, module_path_uses_extended_capacity_and_preserves_path)
 {
     // Arrange
+    // [状態] - 拡張パス接頭辞、空白、非 ASCII 文字を含む実行ファイル パスを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     const DWORD expected_capacity = static_cast<DWORD>(32767U * 3U + 1U);
     const std::string expected_path = "\\\\?\\C:\\Program Files\\長い実行ファイル.exe";
-    // [状態] - 拡張パス接頭辞、空白、非 ASCII 文字を含む実行ファイル パスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_malloc() が拡張パス容量を指定して 1 回呼び出されること。
@@ -414,9 +414,9 @@ TEST(tcpServerWindowsTest, module_path_uses_extended_capacity_and_preserves_path
             });
 
     // Act
+    // [手順] - 拡張パスの容量を使って実行ファイルのパスを取得する。
     char *actual_path = nullptr;
     DWORD actual_result = tcpserver_test_get_native_executable_path(&actual_path);
-    // [手順] - 拡張パスの容量を使って実行ファイルのパスを取得する。
 
     // Assert
     EXPECT_EQ(ERROR_SUCCESS, actual_result); // [確認_正常系] - 結果が ERROR_SUCCESS であること。
@@ -432,10 +432,10 @@ TEST(tcpServerWindowsTest, module_path_uses_extended_capacity_and_preserves_path
 TEST(tcpServerWindowsTest, module_path_returns_out_of_memory_when_allocation_fails)
 {
     // Arrange
+    // [状態] - 出力を NULL 以外にして、初期化も確認できるようにする。
     NiceMock<Mock_cplat> mock_cplat;
     const DWORD expected_capacity = static_cast<DWORD>(32767U * 3U + 1U);
     char *actual_path = reinterpret_cast<char *>(1);
-    // [状態] - 出力を NULL 以外にして、初期化も確認できるようにする。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が拡張パス容量で 1 回呼び出されること。
@@ -445,8 +445,8 @@ TEST(tcpServerWindowsTest, module_path_returns_out_of_memory_when_allocation_fai
     EXPECT_CALL(mock_cplat, GetModuleFileNameU(_, _, _)).Times(0);
 
     // Act
-    DWORD actual_result = tcpserver_test_get_native_executable_path(&actual_path);
     // [手順] - パス用領域を確保できない状態で実行ファイルのパスを取得する。
+    DWORD actual_result = tcpserver_test_get_native_executable_path(&actual_path);
 
     // Assert
     EXPECT_EQ(ERROR_OUTOFMEMORY, actual_result); // [確認_異常系] - 結果が ERROR_OUTOFMEMORY であること。
@@ -457,11 +457,11 @@ TEST(tcpServerWindowsTest, module_path_returns_out_of_memory_when_allocation_fai
 TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
 {
     // Arrange
+    // [状態] - 0、容量と同じ値、容量を超える値を順に注入する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_windows> mock_windows;
     const DWORD expected_capacity = static_cast<DWORD>(32767U * 3U + 1U);
     char *actual_path = nullptr;
-    // [状態] - 0、容量と同じ値、容量を超える値を順に注入する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が expected_capacity を指定して 3 回呼び出されること。
@@ -483,10 +483,10 @@ TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
     EXPECT_CALL(mock_cplat, cplat_free(NotNull())).Times(3).WillRepeatedly(delegate_real_cplat_free);
 
     // Act
+    // [手順] - 失敗、容量と同じ戻り値、容量より大きい戻り値で取得関数を呼び出す。
     DWORD failed_result = tcpserver_test_get_native_executable_path(&actual_path);
     DWORD equal_result = tcpserver_test_get_native_executable_path(&actual_path);
     DWORD larger_result = tcpserver_test_get_native_executable_path(&actual_path);
-    // [手順] - 失敗、容量と同じ戻り値、容量より大きい戻り値で取得関数を呼び出す。
 
     // Assert
     EXPECT_EQ(ERROR_ACCESS_DENIED, failed_result);      // [確認_異常系] - 0 の直後に取得した OS エラーが返ること。
@@ -500,6 +500,7 @@ TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
 TEST(tcpServerWindowsTest, child_process_uses_long_unicode_path_as_application_name)
 {
     // Arrange
+    // [状態] - 300 文字を超え、空白、非 ASCII 文字、拡張パス接頭辞を含むパスを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_windows> mock_windows;
     const std::string executable_path =
@@ -507,7 +508,6 @@ TEST(tcpServerWindowsTest, child_process_uses_long_unicode_path_as_application_n
     const std::string expected_prefix = "\"" + executable_path + "\" --worker ";
     PROCESS_INFORMATION process_info = {};
     DWORD actual_error = ERROR_INVALID_DATA;
-    // [状態] - 300 文字を超え、空白、非 ASCII 文字、拡張パス接頭辞を含むパスを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 同じ実行ファイル パスと、引用済みのコマンド ラインで CreateProcessU() を呼び出すこと。
@@ -525,9 +525,9 @@ TEST(tcpServerWindowsTest, child_process_uses_long_unicode_path_as_application_n
             });
 
     // Act
+    // [手順] - 長いパスで子プロセス起動の共通処理を呼び出す。
     BOOL actual_result = tcpserver_test_start_child_process(executable_path.c_str(), " --worker test-pipe", FALSE,
                                                             &process_info, &actual_error);
-    // [手順] - 長いパスで子プロセス起動の共通処理を呼び出す。
 
     // Assert
     EXPECT_TRUE(actual_result);             // [確認_正常系] - 子プロセスの起動が成功すること。
@@ -540,6 +540,7 @@ TEST(tcpServerWindowsTest, child_process_uses_long_unicode_path_as_application_n
 TEST(tcpServerWindowsTest, command_line_accepts_32767_units_and_rejects_32768)
 {
     // Arrange
+    // [状態] - 終端 NUL を含めて上限内になる長さと、1 code unit 超える長さを用意する。
     NiceMock<Mock_cplat> mock_cplat;
     const char *executable_path = "C:\\a.exe";
     const size_t quoted_path_len = strlen(executable_path) + 2U;
@@ -549,18 +550,17 @@ TEST(tcpServerWindowsTest, command_line_accepts_32767_units_and_rejects_32768)
     std::string rejected_arguments = " " + std::string(rejected_len - quoted_path_len - 1U, 'a');
     char *accepted_line = nullptr;
     char *rejected_line = nullptr;
-    // [状態] - 終端 NUL を含めて上限内になる長さと、1 code unit 超える長さを用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - ASCII の UTF-8 文字が同じ数の UTF-16 code unit になること。
     // [Pre-Assert手順] - cplat の実際の書式化と UTF-8 から UTF-16 への変換へ委譲する。
 
     // Act
+    // [手順] - 終端 NUL を含めて 32,767 と 32,768 code unit になるコマンド ラインを組み立てる。
     DWORD accepted_result =
         tcpserver_test_build_command_line(executable_path, accepted_arguments.c_str(), &accepted_line);
     DWORD rejected_result =
         tcpserver_test_build_command_line(executable_path, rejected_arguments.c_str(), &rejected_line);
-    // [手順] - 終端 NUL を含めて 32,767 と 32,768 code unit になるコマンド ラインを組み立てる。
 
     // Assert
     EXPECT_EQ(ERROR_SUCCESS, accepted_result); // [確認_正常系] - 32,767 code unit のコマンド ラインが受理されること。
@@ -578,11 +578,11 @@ TEST(tcpServerWindowsTest, command_line_accepts_32767_units_and_rejects_32768)
 TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
 {
     // Arrange
+    // [状態] - コマンド ラインの確保、書式化、UTF-8 から UTF-16 への変換の各失敗を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_windows> mock_windows;
     PROCESS_INFORMATION process_info = {};
     DWORD actual_error = ERROR_SUCCESS;
-    // [状態] - コマンド ラインの確保、書式化、UTF-8 から UTF-16 への変換の各失敗を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が 3 回呼び出されること。
@@ -606,6 +606,7 @@ TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
     EXPECT_CALL(mock_cplat, CreateProcessU(_, _, _, _, _, _, _, _, _, _)).Times(0);
 
     // Act
+    // [手順] - 3 種類の組み立て失敗をそれぞれ注入して起動関数を呼び出す。
     BOOL allocation_result =
         tcpserver_test_start_child_process("C:\\a.exe", " --child 1", FALSE, &process_info, &actual_error);
     DWORD allocation_error = actual_error;
@@ -615,7 +616,6 @@ TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
     BOOL conversion_result =
         tcpserver_test_start_child_process("C:\\a.exe", " --child 1", FALSE, &process_info, &actual_error);
     DWORD conversion_error = actual_error;
-    // [手順] - 3 種類の組み立て失敗をそれぞれ注入して起動関数を呼び出す。
 
     // Assert
     EXPECT_FALSE(allocation_result);                // [確認_異常系] - 確保失敗で起動しないこと。
@@ -631,11 +631,11 @@ TEST(tcpServerWindowsTest, child_process_does_not_start_after_build_failures)
 TEST(tcpServerWindowsTest, child_process_preserves_create_error_after_free)
 {
     // Arrange
+    // [状態] - CreateProcessU() の失敗後に解放が最終エラーを変更する状態を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_windows> mock_windows;
     PROCESS_INFORMATION process_info = {};
     DWORD actual_error = ERROR_SUCCESS;
-    // [状態] - CreateProcessU() の失敗後に解放が最終エラーを変更する状態を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - CreateProcessU() が 1 回呼び出されること。
@@ -657,9 +657,9 @@ TEST(tcpServerWindowsTest, child_process_preserves_create_error_after_free)
     EXPECT_CALL(mock_windows, CloseHandle(_, _, _, _)).Times(0);
 
     // Act
+    // [手順] - CreateProcessU() が失敗する状態で子プロセス起動を試みる。
     BOOL actual_result =
         tcpserver_test_start_child_process("C:\\a.exe", " --child 1", TRUE, &process_info, &actual_error);
-    // [手順] - CreateProcessU() が失敗する状態で子プロセス起動を試みる。
 
     // Assert
     EXPECT_FALSE(actual_result);                   // [確認_異常系] - 子プロセス起動が失敗すること。
@@ -683,13 +683,13 @@ TEST(tcpServerWindowsTest, fork_server_closes_client_once_and_continues_after_cr
     s_fork_client =
         socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // [状態] - accept() が返すクライアントのソケットを作成する。
     ASSERT_NE(INVALID_SOCKET, s_fork_client);      // [状態確認] - ソケットが INVALID_SOCKET 以外であること。
+    // [状態] - 起動失敗後の接続回収と次の受け付けを判定する状態を初期化する。
     s_fork_accept_count = 0;
     s_fork_client_close_count = 0;
     s_fork_create_process_called = 0;
     s_fork_process_close_count = 0;
     s_fork_expect_process_failure = 1;
     const std::string executable_path = "\\\\?\\C:\\Program Files\\tcpServer.exe";
-    // [状態] - 起動失敗後の接続回収と次の受け付けを判定する状態を初期化する。
 
     // [状態] - GetModuleFileNameU() から、executable_path を書き込んでその文字数を返すように既定動作を設定する。
     ON_CALL(mock_cplat, GetModuleFileNameU(nullptr, _, _))

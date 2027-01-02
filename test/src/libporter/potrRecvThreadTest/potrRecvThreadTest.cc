@@ -1892,8 +1892,8 @@ TEST(potrRecvThreadTest, group_never_creates_peer_for_own_fixed_member_id)
     cplat_thread_fn entry = nullptr;
     prepare_group_datagram(mock_cplat, mock_porter, ctx, members, wire, 1U, POTR_FLAG_DATA,
                            entry); // [サブ手順参照 名前=potrRecvThreadTest.PrepareGroupDatagram]
-    ctx.recv_crypto_buf = opened;
     // [状態] - 自局の ID 1 を名乗り、自局のセッション 900 と違うセッション 42 の DATA を用意する。
+    ctx.recv_crypto_buf = opened;
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_peer_create_group_range(_, _, _, _, _))

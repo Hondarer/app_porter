@@ -210,10 +210,10 @@ TEST_F(porterSendRecvPathGroupReportTest, receiver_reports_select_reachable_grou
     // [手順] - 番号を変えた DATA を、下位経路だけに届くまで送る。
     /* 上の繰り返しは 1 回に 100 ミリ秒以上かかるため、番号は 200 に達しない。 */
     const uint8_t confirmed_marker = 200U;
+    // [手順] - 切り替え後の別 DATA が最優先経路へ複製されていないか観測する。
     actual_ret = send_marker(confirmed_marker);
     const bool confirmation_delivered = wait_delivered(confirmed_marker, std::chrono::seconds(10));
     primary_received_data = observe_primary(confirmed_marker);
-    // [手順] - 切り替え後の別 DATA が最優先経路へ複製されていないか観測する。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);      // [確認_正常系] - 片方向の送信 API が成功すること。
     EXPECT_TRUE(delivered);              // [確認_正常系] - REPORT で到達可能とされた下位経路で DATA を配信すること。

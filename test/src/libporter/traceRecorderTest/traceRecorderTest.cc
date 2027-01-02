@@ -788,9 +788,9 @@ TEST_F(TraceRecorderTest, RecordToFile_EndToEndAndCloseJoins)
 TEST_F(TraceRecorderTest, HeadN_SavesUpToLimitAtBoundaries)
 {
     // Arrange
+    // [状態] - N を 1 (下限)、16、65411 (1 個のパケットで送れる本文の上限) とする 3 通りの設定を用意する。
     const uint32_t heads[] = {1U, 16U, 65411U};
     std::vector<std::vector<entry>> files;
-    // [状態] - N を 1 (下限)、16、65411 (1 個のパケットで送れる本文の上限) とする 3 通りの設定を用意する。
 
     // Pre-Assert
 

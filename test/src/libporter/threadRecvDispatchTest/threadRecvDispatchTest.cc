@@ -51,6 +51,7 @@ TEST(threadRecvDispatchTest, piggyback_dispatch_accepts_only_adopted_session_dat
     ctx.peer_session_ts.tv_nsec = 100;
     // [状態確認] - 採用中のセッション (ts=500.100, id=200) と受信ウィンドウを用意できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 16U, 128U));
+    // [状態] - 旧セッションの DATA (ack_num=999) と採用中セッションの DATA (ack_num=77) を用意する。
     thread_recv_slot_init_ctx(&slot, &ctx);
     stale_pkt.flags = (uint16_t)(POTR_FLAG_DATA | POTR_FLAG_SEND_LIMIT);
     stale_pkt.session_tv_sec = 400;
@@ -65,7 +66,6 @@ TEST(threadRecvDispatchTest, piggyback_dispatch_accepts_only_adopted_session_dat
     adopted_pkt.session_tv_nsec = 100;
     adopted_pkt.session_id = 200U;
     adopted_pkt.ack_num = 77U;
-    // [状態] - 旧セッションの DATA (ack_num=999) と採用中セッションの DATA (ack_num=77) を用意する。
     // Pre-Assert
     InSequence order;
     // [Pre-Assert確認_異常系] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、&stale_pkt、&sender、POTR_TRACE_DISCARD_SESSION を指定して 1 回呼び出されること。
@@ -81,9 +81,9 @@ TEST(threadRecvDispatchTest, piggyback_dispatch_accepts_only_adopted_session_dat
     // [Pre-Assert確認_正常系] - potr_internal_flow_control_on_peer_packet() が &ctx、nullptr、&adopted_pkt を指定して 1 回呼び出されること。
     EXPECT_CALL(mock_porter, potr_internal_flow_control_on_peer_packet(&ctx, nullptr, &adopted_pkt)).Times(1);
     // Act
+    // [手順] - 旧セッションと採用中セッションの相乗り DATA を順に振り分ける。
     int ret_stale = thread_recv_dispatch_packet(&slot, &stale_pkt, 0, &sender, wire, sizeof(wire));
     int ret_adopted = thread_recv_dispatch_packet(&slot, &adopted_pkt, 0, &sender, wire, sizeof(wire));
-    // [手順] - 旧セッションと採用中セッションの相乗り DATA を順に振り分ける。
     // Assert
     EXPECT_EQ(0, ret_stale); // [確認_正常系] - 旧 DATA の thread_recv_dispatch_packet() の戻り値が 0 であること。
     EXPECT_EQ(0,
@@ -147,8 +147,8 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
             .Times(1);
     }
     // Act
-    int actual_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender, wire, sizeof(wire));
     // [手順] - DATA より先に PING を受信ディスパッチへ渡す。
+    int actual_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender, wire, sizeof(wire));
     // Assert
     EXPECT_EQ(1, actual_ret); // [確認_正常系] - 初回の thread_recv_dispatch_packet() の戻り値が 1 であること。
     EXPECT_EQ(1, ctx.peer_session_known); // [確認_正常系] - ctx.peer_session_known が 1 であること。
@@ -160,8 +160,8 @@ TEST(threadRecvDispatchTest, ping_adoption_triggers_initial_flow_control_notific
         .WillByDefault(Return(
             CPLAT_ERR_UNKNOWN)); // [状態] - cplat_monotonic_time_now() から CPLAT_ERR_UNKNOWN を返すように既定動作を設定する。
     // Act_2
-    const int fatal_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender, wire, sizeof(wire));
     // [手順] - 単調時計の失敗を発生させて、致命的エラー後に同じ PING を振り分ける。
+    const int fatal_ret = thread_recv_dispatch_packet(&slot, &ping_pkt, 0, &sender, wire, sizeof(wire));
     // Assert_2
     EXPECT_EQ(0, fatal_ret); // [確認_異常系] - 時計取得失敗時の thread_recv_dispatch_packet() の戻り値が 0 であること。
     // [確認_異常系] - ctx.fatal_error を読み取った cplat_atomic_load_i32() の戻り値が POTR_ERR_IO であること。
@@ -193,6 +193,7 @@ TEST(threadRecvDispatchTest, udp_interrupt_ping_wake_targets_both_bidirectional_
     // [Pre-Assert確認_正常系] - UDP 双方向 2 種別だけで health thread の条件変数へ通知すること。
     EXPECT_CALL(mock_cplat, cplat_condvar_signal(ctx.health_wakeup[0])).Times(2);
     // Act
+    // [手順] - 対象の 2 種別、対象外の種別、状態変化なしでヘルパーを呼ぶ。
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR;
     thread_recv_wake_udp_interrupt_ping(&ctx, 1);
     ctx.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
@@ -202,7 +203,6 @@ TEST(threadRecvDispatchTest, udp_interrupt_ping_wake_targets_both_bidirectional_
     ctx.service.type = POTR_TYPE_TCP_BIDIR;
     thread_recv_wake_udp_interrupt_ping(&ctx, 1);
     thread_recv_wake_udp_interrupt_ping(&ctx, 0);
-    // [手順] - 対象の 2 種別、対象外の種別、状態変化なしでヘルパーを呼ぶ。
     // Assert
     SUCCEED();
     delegate_real_cplat_condvar_dispose(ctx.health_wakeup[0]);
@@ -643,6 +643,7 @@ TEST(threadRecvDispatchTest, unused_kinds_are_recorded_as_malformed)
 TEST(threadRecvDispatchTest, accepted_fin_is_recorded_before_fin_handling)
 {
     // Arrange
+    // [状態] - 追跡中のセッションと一致する FIN を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_context ctx = {};
@@ -662,7 +663,6 @@ TEST(threadRecvDispatchTest, accepted_fin_is_recorded_before_fin_handling)
     potr_packet fin = {};
     fin.flags = POTR_FLAG_FIN;
     fin.session_id = 42U;
-    // [状態] - 追跡中のセッションと一致する FIN を用意する。
 
     // Pre-Assert
     InSequence order;
@@ -1468,14 +1468,14 @@ TEST_P(threadRecvDispatchFragmentRestTest, notifies_only_messages_received_from_
     ON_CALL(mock_porter, potr_internal_flow_control_admit(_, _, _, _, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_flow_control_admit() から POTR_OK を返すように既定動作を設定する。
-    thread_recv_slot_init_ctx(&slot, &ctx);
     // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    thread_recv_slot_init_ctx(&slot, &ctx);
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
     // [状態確認] - potr_internal_notify_start() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
     // [状態] - param.type の受信役を、まだ何も受信していない状態で用意する。
+    ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
 
     // Pre-Assert
 
@@ -1594,14 +1594,14 @@ TEST_P(threadRecvDispatchGapFragmentTest, notifies_loss_before_following_message
                 *out = now;
                 return CPLAT_OK;
             }); // [状態] - cplat_monotonic_time_now() から、テストが進める時刻を返すように既定動作を設定する。
-    thread_recv_slot_init_ctx(&slot, &ctx);
     // [状態確認] - potr_internal_callback_mutex_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
+    thread_recv_slot_init_ctx(&slot, &ctx);
     // [状態確認] - potr_internal_window_init() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
+    ASSERT_EQ(POTR_OK, potr_internal_callback_mutex_init(&ctx));
     // [状態確認] - potr_internal_notify_start() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
+    ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.recv_window, 0U, 8U, 64U));
     // [状態] - 欠番を 10 ミリ秒だけ待つ、param.type の受信役を、まだ何も受信していない状態で用意する。
+    ASSERT_EQ(POTR_OK, potr_internal_notify_start(&ctx));
 
     // Pre-Assert
 

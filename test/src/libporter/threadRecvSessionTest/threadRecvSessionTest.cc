@@ -274,12 +274,12 @@ TEST(threadRecvSessionTest, peer_new_session_clears_flow_control_request)
     // Pre-Assert
 
     // Act
+    // [手順] - 同じセッション 30 の PING で採用を判定する。
     int adopted_same = thread_recv_session_adopt(&slot, &same_ping);
     uint8_t reasons_same = peer.flow_request_reasons;
     int request_same = potr_internal_optional_monotonic_time_is_set(&peer.flow_request_expire_at);
-    // [手順] - 同じセッション 30 の PING で採用を判定する。
-    int adopted_new = thread_recv_session_adopt(&slot, &new_ping);
     // [手順] - 新しいセッション 31 の PING で採用を判定する。
+    int adopted_new = thread_recv_session_adopt(&slot, &new_ping);
 
     // Assert
     EXPECT_EQ(1, adopted_same); // [確認_正常系] - 同じセッションを受理すること。
@@ -305,6 +305,7 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     potr_internal_peer_context peers[2] = {};
     // [状態] - ピアの生存中に常にある、送信ウィンドウの排他を作る。
     porter_test_owned_lock first_window_lock(&peers[0].send_window_mutex);
+    // [状態] - 2 ピアが異なる断片を保持し、先頭のピアのセッションが未知に戻っている。
     porter_test_owned_lock second_window_lock(&peers[1].send_window_mutex);
     ctx.is_multi_peer = 1;
     ctx.peers = peers;
@@ -327,7 +328,6 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     potr_packet ping = {};
     ping.flags = POTR_FLAG_PING;
     ping.session_id = 30U;
-    // [状態] - 2 ピアが異なる断片を保持し、先頭のピアのセッションが未知に戻っている。
 
     // Pre-Assert
 

@@ -346,14 +346,14 @@ TEST_F(potrFlowControlBufferTest, receive_buffer_width_examples)
     // Arrange
     // Pre-Assert
     // Act
-    uint64_t width_linux = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 1376U);
     // [手順] - 212992 [byte]、100%、max_payload 1376 で幅を求める。
-    uint64_t width_windows = flow_receive_buffer_width((uint64_t)kWindowsDefaultBuffer, 100U, 1376U);
+    uint64_t width_linux = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 1376U);
     // [手順] - 65536 [byte]、100%、max_payload 1376 で幅を求める。
-    uint64_t width_half = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 50U, 1376U);
+    uint64_t width_windows = flow_receive_buffer_width((uint64_t)kWindowsDefaultBuffer, 100U, 1376U);
     // [手順] - 212992 [byte]、50%、max_payload 1376 で幅を求める。
-    uint64_t width_small_payload = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 100U);
+    uint64_t width_half = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 50U, 1376U);
     // [手順] - 212992 [byte]、100%、max_payload 100 で幅を求める。
+    uint64_t width_small_payload = flow_receive_buffer_width((uint64_t)kLinuxDefaultBuffer, 100U, 100U);
     // Assert
     EXPECT_EQ(42U, width_linux);         // [確認_正常系] - 212992 ÷ (2 × (96 + 1376 + 16) + 2048) = 42 であること。
     EXPECT_EQ(13U, width_windows);       // [確認_正常系] - 65536 ÷ 5024 = 13 であること。
@@ -440,9 +440,9 @@ TEST_F(potrFlowControlBufferTest, capacity_receiver_uses_smaller_allowance)
 TEST_F(potrFlowControlBufferTest, disabled_receive_buffer_uses_window_size_only)
 {
     // Arrange
+    // [状態] - unicast 受信者で容量 0、受信バッファーの幅の割合を 0、window_size を 256 にする。
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ctx.flow_control_config.window_limited = 1U;
-    // [状態] - unicast 受信者で容量 0、受信バッファーの幅の割合を 0、window_size を 256 にする。
     // Pre-Assert
     // Act
     int actual_ret = potr_internal_flow_control_start(&ctx); // [手順] - start を呼び出す。
@@ -464,9 +464,9 @@ TEST_F(potrFlowControlBufferTest, disabled_receive_buffer_uses_window_size_only)
 TEST_F(potrFlowControlBufferTest, query_failure_does_not_use_receive_buffer)
 {
     // Arrange
+    // [状態] - cplat_socket_get_receive_buffer_size() を失敗させ、window_size を 256 にする。
     receive_buffer_query_fails = 1;
     ctx.flow_control_config.window_limited = 1U;
-    // [状態] - cplat_socket_get_receive_buffer_size() を失敗させ、window_size を 256 にする。
     // Pre-Assert
     // Act
     int actual_ret_zero = potr_internal_flow_control_start(&ctx); // [手順] - 容量 0 で start を呼び出す。
@@ -555,9 +555,9 @@ TEST_F(potrFlowControlBufferTest, report_limit_after_adoption)
     int held_adopted = potr_internal_flow_control_report_limit(&ctx, &limit_adopted, &max_adopted);
     // [手順] - 次に受信する通番 10 で採用した後に report_limit を呼び出す。
     int held_null_limit = potr_internal_flow_control_report_limit(&ctx, nullptr, &max_none);
+    // [手順] - send_limit、max_allowance、ctx を順に NULL にして report_limit を呼び出す。
     int held_null_max = potr_internal_flow_control_report_limit(&ctx, &limit_none, nullptr);
     int held_null_ctx = potr_internal_flow_control_report_limit(nullptr, &limit_none, &max_none);
-    // [手順] - send_limit、max_allowance、ctx を順に NULL にして report_limit を呼び出す。
     // Assert
     EXPECT_EQ(0, held_disabled);   // [確認_正常系] - 資源がない受信側では送出上限がないこと。
     EXPECT_EQ(0U, limit_disabled); // [確認_正常系] - 資源がない受信側で送出上限に 0 を格納すること。
@@ -578,13 +578,13 @@ TEST_F(potrFlowControlBufferTest, report_limit_after_adoption)
 TEST_F(potrFlowControlBufferTest, shared_receiver_notifies_and_spreads_first_update)
 {
     // Arrange
+    // [状態] - 容量 0、幅 41 の受信者を、セッション識別子を変えて種別ごとに 200 個用意する。
     const potr_type types[2] = {POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST};
     std::vector<uint32_t> first_positions[2];
     int out_of_range_count = 0;
     int first_notice_count = 0;
     int early_update_count = 0;
     int second_update_count = 0;
-    // [状態] - 容量 0、幅 41 の受信者を、セッション識別子を変えて種別ごとに 200 個用意する。
     // Pre-Assert
     // Act
     for (size_t t = 0U; t < 2U; t++)
@@ -671,6 +671,7 @@ TEST_F(potrFlowControlBufferTest, multicast_receiver_requests_resumes_and_update
 TEST_F(potrFlowControlBufferTest, shared_receiver_answers_only_addressed_query)
 {
     // Arrange
+    // [状態] - 容量 1000 (要求 80%)、max_payload 100 (許可数 9) の受信者とする。
     const potr_type types[2] = {POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST};
     std::vector<uint8_t> included_payload;
     std::vector<uint8_t> excluded_payload;
@@ -680,7 +681,6 @@ TEST_F(potrFlowControlBufferTest, shared_receiver_answers_only_addressed_query)
     std::vector<uint32_t> actual_limits[2];
     ctx.flow_control_config.capacity = 1000U;
     ctx.global.max_payload = 100U;
-    // [状態] - 容量 1000 (要求 80%)、max_payload 100 (許可数 9) の受信者とする。
     // Pre-Assert
     // Act
     for (size_t t = 0U; t < 2U; t++)
@@ -722,12 +722,12 @@ TEST_F(potrFlowControlBufferTest, shared_receiver_answers_only_addressed_query)
 TEST_F(potrFlowControlBufferTest, multicast_and_broadcast_receivers_do_not_send_unlimited)
 {
     // Arrange
+    // [状態] - 容量 0、受信バッファーの幅の割合 0、window_size 256 の受信者とする。
     const potr_type types[2] = {POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST};
     std::vector<uint8_t> actual_states[2];
     std::vector<uint32_t> actual_limits[2];
     ctx.flow_control_config.receive_buffer_percent = 0U;
     ctx.flow_control_config.window_limited = 1U;
-    // [状態] - 容量 0、受信バッファーの幅の割合 0、window_size 256 の受信者とする。
     // Pre-Assert
     // Act
     for (size_t t = 0U; t < 2U; t++)
@@ -851,6 +851,7 @@ TEST_F(potrFlowControlBufferTest, query_responds_resume_and_ignores_other_sessio
 TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
 {
     // Arrange
+    // [状態] - 解除で送出上限 10 を保持し、次の通番 10 で送出上限に達した状態にする。
     uint8_t resume_payload[POTR_FLOW_CONTROL_PAYLOAD_SIZE] = {kResume, 0U, 0U, 0U, 10U, 0U};
     uint8_t unlimited_payload[POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE] = {kUnlimited, 0U, 0U, 0U, 0U};
     potr_packet resume_pkt = {};
@@ -865,7 +866,6 @@ TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
     unlimited_pkt.payload = unlimited_payload;
     unlimited_pkt.payload_size = POTR_FLOW_CONTROL_UNLIMITED_PAYLOAD_SIZE;
     potr_internal_flow_control_on_packet(&ctx, nullptr, &resume_pkt);
-    // [状態] - 解除で送出上限 10 を保持し、次の通番 10 で送出上限に達した状態にする。
     // Pre-Assert
     // Act
     cplat_timespan wait_span = flow_test_timespan_from_ms(0);
@@ -873,8 +873,8 @@ TEST_F(potrFlowControlBufferTest, sender_clears_limit_on_unlimited)
     int suppressed_before = potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
     // [手順] - 「上限なし」を受ける前に、抑制の判定を行う。
     potr_internal_flow_control_on_packet(&ctx, nullptr, &unlimited_pkt); // [手順] - 状態「上限なし」を受ける。
-    int suppressed = potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
     // [手順] - 「上限なし」を受けた後に、抑制の判定を行う。
+    int suppressed = potr_internal_flow_control_suppressed(&ctx, now_at, &wait_span, &allowance);
     // Assert
     // [確認_正常系] - 送出上限の状態が「上限なし (通知済み)」になること。
     EXPECT_EQ(POTR_FLOW_SEND_LIMIT_UNLIMITED, cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE));
@@ -918,6 +918,7 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
             POTR_OK)); // [状態] - potr_internal_tcp_send_all_locked() から POTR_OK を返すように既定動作を設定する。
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [手順] - TCP 受信側では有効期限の半分以上たっても途中更新を送出しないことを確認する。
     now_at = flow_test_monotonic_from_ms(1000U);
     received(POTR_PEER_NA, 10U, 1);
     clear_records();
@@ -926,7 +927,6 @@ TEST_F(potrFlowControlBufferTest, receiver_updates_after_half_lifetime_idle_gap)
     size_t tcp_count = states.size();
     cplat_local_lock_dispose(ctx.tcp_send_mutex[0]);
     ctx.tcp_send_mutex[0] = nullptr;
-    // [手順] - TCP 受信側では有効期限の半分以上たっても途中更新を送出しないことを確認する。
     // Assert
     EXPECT_EQ(0U, count_before_half); // [確認_正常系] - 半分未満 (499 [ms]) では更新を送出しないこと。
     // [確認_正常系] - ちょうど半分 (500 [ms]) で更新を送出すること。
@@ -960,6 +960,7 @@ TEST_F(potrFlowControlBufferTest, context_width_tracks_flow_control)
 TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_and_occupancy)
 {
     // Arrange
+    // [状態] - 構成を順に切り替えて potr_internal_flow_control_report_limit() の出力を採取する。
     uint32_t limit_width_only = 0U;
     uint32_t max_width_only = 0U;
     uint32_t limit_cap_only = 0U;
@@ -976,22 +977,22 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     uint32_t max_both_width_smaller = 0U;
     uint32_t limit_neither = 99U;
     uint32_t max_neither = 99U;
-    // [状態] - 構成を順に切り替えて potr_internal_flow_control_report_limit() の出力を採取する。
     // Pre-Assert
     // Act
     // 1. 幅だけ (容量 0、OS の受信バッファー幅 41)
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [手順] - 幅だけの構成で採用後に report_limit を呼ぶ。
     received(POTR_PEER_NA, 10U, 0);
     int held_width_only = potr_internal_flow_control_report_limit(&ctx, &limit_width_only, &max_width_only);
     potr_internal_flow_control_stop(&ctx);
-    // [手順] - 幅だけの構成で採用後に report_limit を呼ぶ。
 
     // 2. 容量だけ (容量 10000、要求 80% = 8000、max_payload 1400 -> 最大許可数 8000 ÷ 1400 + 1 = 6)
     ctx.flow_control_config.capacity = 10000U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [手順] - 容量だけの構成で、占有量 0・5000・8500 (しきい値超過)・容量超過 (refused) の順に report_limit を呼ぶ。
     received(POTR_PEER_NA, 10U, 0);
     int held_cap_only = potr_internal_flow_control_report_limit(&ctx, &limit_cap_only, &max_cap_only);
     int ret_admit_mid = potr_internal_flow_control_admit(&ctx, POTR_PEER_NA, kSenderSessionId, &sender_ts, 5000U);
@@ -1001,39 +1002,38 @@ TEST_F(potrFlowControlBufferTest, report_limit_max_allowance_by_configuration_an
     int ret_admit_over = potr_internal_flow_control_admit(&ctx, POTR_PEER_NA, kSenderSessionId, &sender_ts, 2000U);
     int held_refused = potr_internal_flow_control_report_limit(&ctx, &limit_refused, &max_refused);
     potr_internal_flow_control_stop(&ctx);
-    // [手順] - 容量だけの構成で、占有量 0・5000・8500 (しきい値超過)・容量超過 (refused) の順に report_limit を呼ぶ。
 
     // 3. 両方 (幅 41、容量から決まる最大許可数 6 -> 小さいほうの 6)
     ctx.flow_control_config.capacity = 10000U;
     ctx.flow_control_config.receive_buffer_percent = 100U;
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [手順] - 両方ありで容量側が小さい構成で report_limit を呼ぶ。
     received(POTR_PEER_NA, 10U, 0);
     int held_both_cap_smaller =
         potr_internal_flow_control_report_limit(&ctx, &limit_both_cap_smaller, &max_both_cap_smaller);
     potr_internal_flow_control_stop(&ctx);
-    // [手順] - 両方ありで容量側が小さい構成で report_limit を呼ぶ。
 
     // 4. 両方 (幅 41、容量 200000 -> 要求 160000 -> 最大許可数 115 -> 小さいほうの 41)
     ctx.flow_control_config.capacity = 200000U;
     ctx.flow_control_config.receive_buffer_percent = 100U;
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [手順] - 両方ありで幅側が小さい構成で report_limit を呼ぶ。
     received(POTR_PEER_NA, 10U, 0);
     int held_both_width_smaller =
         potr_internal_flow_control_report_limit(&ctx, &limit_both_width_smaller, &max_both_width_smaller);
     potr_internal_flow_control_stop(&ctx);
-    // [手順] - 両方ありで幅側が小さい構成で report_limit を呼ぶ。
 
     // 5. どちらもなし (容量 0、幅の割合 0 -> 上限なしモード)
     ctx.flow_control_config.capacity = 0U;
     ctx.flow_control_config.receive_buffer_percent = 0U;
     // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx));
+    // [手順] - どちらもなしの構成で report_limit を呼ぶ。
     received(POTR_PEER_NA, 10U, 0);
     int held_neither = potr_internal_flow_control_report_limit(&ctx, &limit_neither, &max_neither);
     potr_internal_flow_control_stop(&ctx);
-    // [手順] - どちらもなしの構成で report_limit を呼ぶ。
 
     // Assert
     EXPECT_EQ(1, held_width_only);      // [確認_正常系] - 幅だけで送出上限ありになること。
@@ -1154,6 +1154,7 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_queries_with_backoff_and_res
     int sent_after_switch = sendto_count;
     // [手順] - 止まったまま、止まる理由が送出上限に変わっても、間隔が変わらないことを確認する。
     mock_suppressed = 0;
+    // [手順] - 停止解除後に間隔が元に戻ることと、broadcast でも同様に 10 [ms] 後に送出することを確認する。
     mock_limit_stalled = 0;
     int sup_open =
         potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2015U), &wait_span, &allowance);
@@ -1164,7 +1165,6 @@ TEST_F(potrFlowControlBufferTest, multicast_stalled_queries_with_backoff_and_res
     cplat_timespan wait_broadcast = wait_span;
     (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2110U), &wait_span, &allowance);
     int sent_broadcast = sendto_count;
-    // [手順] - 停止解除後に間隔が元に戻ることと、broadcast でも同様に 10 [ms] 後に送出することを確認する。
     // Assert
     EXPECT_EQ(1, sup_0);                              // [確認_正常系] - 送出上限で抑制を返すこと。
     EXPECT_EQ(10, flow_test_timespan_to_ms(wait_0));  // [確認_正常系] - 最初の問い合わせまでの 10 [ms] を返すこと。

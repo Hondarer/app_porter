@@ -40,11 +40,11 @@ TEST(configSchemaTest, findsAllGlobalAndServiceSchemaEntries)
     // Pre-Assert
 
     // Act
+    // [手順] - 両スキーマ表の取得と、未知キー・経路キー・NULL 検索を行う。
     const potr_internal_config_field_spec *g_unknown = potr_internal_config_schema_find_global("unknown_g");
     const potr_internal_config_field_spec *g_null = potr_internal_config_schema_find_global(nullptr);
     const potr_internal_config_field_spec *s_path = potr_internal_config_schema_find_service("src_addr1");
     const potr_internal_config_field_spec *s_null = potr_internal_config_schema_find_service(nullptr);
-    // [手順] - 両スキーマ表の取得と、未知キー・経路キー・NULL 検索を行う。
 
     // Assert
     ASSERT_NE(nullptr, gtab);                            // [確認_正常系] - global 表が非 NULL であること。
@@ -144,11 +144,11 @@ TEST(configSchemaTest, checksTypeConversionApplicabilityAndDefaults)
     // Pre-Assert
 
     // Act
+    // [手順] - NULL 許容と既定値初期化、通信種別変換・適用判定を呼び出す。
     potr_internal_config_global_init_defaults(nullptr);
     potr_internal_config_service_init_defaults(nullptr, 1);
     potr_internal_config_global_init_defaults(&global);
     potr_internal_config_service_init_defaults(&service, 42);
-    // [手順] - NULL 許容と既定値初期化、通信種別変換・適用判定を呼び出す。
 
     // Assert
     // [確認_正常系] - potr_internal_config_type_from_string() の戻り値が POTR_TYPE_UNICAST であること。

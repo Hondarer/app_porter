@@ -185,8 +185,8 @@ TEST_F(certificateTest, receive_warns_when_handshake_output_fails)
         .Times(1); // [Pre-Assert確認_異常系] - WARNING と出力の失敗を示す文字列でトレースが 1 回出力されること。
 
     // Act
-    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
     // [手順] - potr_internal_certificate_receive() でハンドシェイクを処理する。
+    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
 
     // Assert
     // [確認_異常系] - 出力の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
@@ -290,8 +290,8 @@ TEST_F(certificateTest, receive_drops_handshake_from_rejected_slow_peer_in_n1)
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
 
     // Act
-    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
     // [手順] - potr_internal_certificate_receive() で拒否中のセッションの HANDSHAKE を処理する。
+    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret);     // [確認_正常系] - パケットを消費 (破棄) して POTR_OK を返すこと。
@@ -342,8 +342,8 @@ TEST_F(certificateTest, receive_does_not_warn_when_session_is_disconnected)
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, _, _, HasSubstr("handshake output failed"))).Times(0);
 
     // Act
-    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
     // [手順] - potr_internal_certificate_receive() で認証に失敗するハンドシェイクを処理する。
+    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
 
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret); // [確認_異常系] - potr_internal_certificate_receive() が POTR_OK を返すこと。
@@ -397,8 +397,8 @@ TEST_F(certificateTest, receive_warns_when_group_key_send_fails)
         .Times(1);
 
     // Act
-    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
     // [手順] - potr_internal_certificate_receive() で認証を確立するハンドシェイクを処理する。
+    int actual_ret = potr_internal_certificate_receive(ctx, &packet, wire_header, &sender, 0);
 
     // Assert
     // [確認_異常系] - 送出の失敗でも potr_internal_certificate_receive() が POTR_OK を返すこと。
@@ -672,9 +672,9 @@ TEST_F(certificateTest, tick_client_retries_after_failure)
     // Arrange
     NiceMock<Mock_porter> mock_porter;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+    // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
     ctx->certificate.failed = 1;
     ctx->certificate.retry_at = monotonic_ms(0U);
-    // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 認証セッションがないため、再送の期限を問い合わせないこと。
@@ -703,9 +703,9 @@ TEST_F(certificateTest, tick_client_waits_retry_interval_after_failure)
     // Arrange
     NiceMock<Mock_porter> mock_porter;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
+    // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
     ctx->certificate.failed = 1;
     ctx->certificate.retry_at = monotonic_ms(0U);
-    // [状態] - 時刻 0 [ms] に開始した試行が失敗し、認証セッションを破棄した状態を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 新しい試行の認証セッションを作成しないこと。
@@ -779,8 +779,8 @@ TEST_F(certificateTest, tick_client_starts_first_attempt_without_session)
     // Arrange
     NiceMock<Mock_porter> mock_porter;
     PrepareClient(mock_porter, 500U); // [サブ手順参照 名前=certificateTest.PrepareClient]
-    ctx->certificate.retry_at = monotonic_ms(0U);
     // [状態] - 認証セッションを持たず、失敗もしていない状態を用意する。
+    ctx->certificate.retry_at = monotonic_ms(0U);
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 再送 (potr_internal_auth_session_handle_timeout()) を呼ばないこと。

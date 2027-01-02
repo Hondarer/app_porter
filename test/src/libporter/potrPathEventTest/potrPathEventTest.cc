@@ -237,10 +237,10 @@ TEST_F(potrPathEventTest, service_disconnect_repeated_zero_sync_does_not_emit_du
     // Act
     // [サブ手順参照 名前=potrPathEventTest.capture_callback 回数=2]
     potr_internal_sync_service_path_state_locked(&ctx, next_states, &first_prepared);
+    // [手順] - 経路同期での全経路切断に続けて、全経路切断の同期をもう一度実行する。
     potr_internal_emit_service_path_events_locked(&ctx, &first_prepared);
     potr_internal_sync_service_path_state_locked(&ctx, next_states, &second_prepared);
     potr_internal_emit_service_path_events_locked(&ctx, &second_prepared);
-    // [手順] - 経路同期での全経路切断に続けて、全経路切断の同期をもう一度実行する。
 
     // Assert
     EXPECT_EQ(1, first_prepared.changed_count); // [確認_正常系] - 1 回目の同期で経路変化が 1 件記録されること。

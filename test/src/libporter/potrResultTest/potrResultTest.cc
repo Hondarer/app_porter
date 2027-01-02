@@ -118,6 +118,7 @@ TEST_F(potrResultTest, socket_result_without_detail)
     // Pre-Assert
 
     // Act
+    // [手順] - 各 cplat 結果コードを詳細なし (または空の詳細) で変換する。
     int ret_ok = potr_internal_result_from_socket_result(CPLAT_OK, nullptr);
     int ret_timeout = potr_internal_result_from_socket_result(CPLAT_ERR_TIMEOUT, nullptr);
     int ret_canceled = potr_internal_result_from_socket_result(CPLAT_ERR_CANCELED, nullptr);
@@ -127,7 +128,6 @@ TEST_F(potrResultTest, socket_result_without_detail)
     int ret_oom = potr_internal_result_from_socket_result(CPLAT_ERR_OUT_OF_MEMORY, nullptr);
     int ret_invalid_arg = potr_internal_result_from_socket_result(CPLAT_ERR_INVALID_ARGUMENT, nullptr);
     int ret_unknown = potr_internal_result_from_socket_result(CPLAT_ERR_UNKNOWN, &empty_detail);
-    // [手順] - 各 cplat 結果コードを詳細なし (または空の詳細) で変換する。
 
     // Assert
     EXPECT_EQ(POTR_OK, ret_ok);                 // [確認_正常系] - CPLAT_OK が POTR_OK であること。
@@ -192,6 +192,7 @@ TEST_F(potrResultTest, socket_result_with_detail)
     // Pre-Assert
 
     // Act
+    // [手順] - 各 cplat 結果コードを詳細付きで変換する。
     int ret_timeout = potr_internal_result_from_socket_result(CPLAT_ERR_TIMEOUT, &detail_timeout);
     int ret_canceled = potr_internal_result_from_socket_result(CPLAT_ERR_CANCELED, &detail_reset);
     int ret_eof = potr_internal_result_from_socket_result(CPLAT_ERR_EOF, &detail_reset);
@@ -199,7 +200,6 @@ TEST_F(potrResultTest, socket_result_with_detail)
     int ret_busy = potr_internal_result_from_socket_result(CPLAT_ERR_BUSY, &detail_busy);
     int ret_oom = potr_internal_result_from_socket_result(CPLAT_ERR_OUT_OF_MEMORY, &detail_oom);
     int ret_reset = potr_internal_result_from_socket_result(CPLAT_ERR_UNKNOWN, &detail_reset);
-    // [手順] - 各 cplat 結果コードを詳細付きで変換する。
 
     // Assert
     EXPECT_EQ(POTR_ERR_TIMEOUT, ret_timeout); // [確認_正常系] - TIMEOUT が POTR_ERR_TIMEOUT であること。

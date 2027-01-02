@@ -374,9 +374,9 @@ TEST_F(potrSendThreadTcpTest, encrypted_packet_packing_reserves_tag_capacity)
 TEST_F(potrSendThreadTcpTest, idle_sender_skips_flow_control_check)
 {
     // Arrange
+    // [状態] - 要求の期限は未設定、送出上限は「上限なし (通知済み)」、止まった時刻が残っている状態にする。
     potr_internal_optional_monotonic_time_set(&ctx.flow_limit_stalled_at, cplat_monotonic_time{0, INT64_C(777000000)});
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNLIMITED, CPLAT_MEMORY_ORDER_RELAXED);
-    // [状態] - 要求の期限は未設定、送出上限は「上限なし (通知済み)」、止まった時刻が残っている状態にする。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 抑制の判定を呼び出さないこと。

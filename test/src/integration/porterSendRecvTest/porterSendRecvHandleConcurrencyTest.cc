@@ -354,13 +354,13 @@ TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_fragmented_compressed_sen
                 }
             },
             t); // [手順] - 4 スレッドから同一ハンドルへ、分割されるメッセージを交互に圧縮して 10 件ずつ送信する。
+    // [手順] - 全メッセージの到着を待つ。
     }
     for (std::thread &th : threads)
     {
         th.join();
     }
     bool all_arrived = wait_for([] { return s_received.size() == (size_t)(send_threads * messages_per_thread); });
-    // [手順] - 全メッセージの到着を待つ。
 
     // Assert
     EXPECT_EQ(0, failures.load()); // [確認_正常系] - すべての potr_service_send() が POTR_OK を返すこと。
@@ -578,10 +578,10 @@ TEST_F(porterSendRecvHandleConcurrencyTest, n1_callback_supports_send_and_discon
     // Pre-Assert
 
     // Act
-    int send_ret = potr_service_send(client, POTR_PEER_NA, payload, sizeof(payload), POTR_SEND_BLOCKING, nullptr);
     // [手順] - クライアントからサーバーへ 1 件送信し、サーバーのコールバックを発火させる。
-    bool done = wait_for([] { return s_reentry_done; });
+    int send_ret = potr_service_send(client, POTR_PEER_NA, payload, sizeof(payload), POTR_SEND_BLOCKING, nullptr);
     // [手順] - コールバック内の呼び出しが終わるまで待つ。
+    bool done = wait_for([] { return s_reentry_done; });
 
     // Assert
     EXPECT_EQ(POTR_OK, send_ret); // [確認_正常系] - クライアントの送信が成功すること。
@@ -637,6 +637,7 @@ TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_close_and_send_preserve_h
     }
     go.store(true);
     int closed = potr_service_close(client); // [手順] - 送信開始と競合してハンドルを閉じる。
+    // [手順] - close 完了後の同じ値で各公開操作を実行する。
     clients.clear();
     for (auto &thread : threads)
     {
@@ -646,7 +647,6 @@ TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_close_and_send_preserve_h
     int stale_send = potr_service_send(client, POTR_PEER_NA, &value, sizeof(value), 0, nullptr);
     int stale_disconnect = potr_peer_disconnect(client, 1U);
     int stale_close = potr_service_close(client);
-    // [手順] - close 完了後の同じ値で各公開操作を実行する。
     // Assert
     EXPECT_EQ(POTR_OK, closed);      // [確認_正常系] - 競合中の close を完了できること。
     EXPECT_EQ(0, unexpected.load()); // [確認_正常系] - 送信が成功または受付状態に対応するエラーで復帰すること。

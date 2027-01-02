@@ -58,6 +58,7 @@ class threadRecvHealthGroupTest : public Test
     // [サブ手順 名前=threadRecvHealthGroupTest.SetUp]
     void SetUp() override
     {
+        // [状態] - 監視の期限が 1 秒で、5 秒の時点を最後の受信とする、接続中でない範囲の端局 (ピア ID 9) を 1 つ持つ GROUP を用意する。
         now = monotonicMs(kOriginMs);
         ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP;
         ctx.service.auth = POTR_AUTH_PSK;
@@ -78,7 +79,6 @@ class threadRecvHealthGroupTest : public Test
         peer.replay_window.highest = potr_internal_u128{0U, 77U};
         peer.send_drop_epoch = kDropEpoch;
         potr_internal_optional_monotonic_time_set(&peer.last_recv_at, monotonicMs(kOriginMs));
-        // [状態] - 監視の期限が 1 秒で、5 秒の時点を最後の受信とする、接続中でない範囲の端局 (ピア ID 9) を 1 つ持つ GROUP を用意する。
 
         ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
             .WillByDefault(
@@ -268,11 +268,11 @@ TEST_F(threadRecvHealthGroupTest, released_state_is_not_forgotten_by_time)
     record.kind = POTR_INTERNAL_RELEASED_CLOSED;
     record.expire_at = monotonicMs(kOriginMs + kTimeoutMs);
     ctx.group_released = &record; // [状態] - 6 秒に監視の期限が過ぎる、範囲の端局の FIN の記録を用意する。
+    // [状態] - ピアを、期限切れで切断し、6 秒に監視の期限が過ぎる固定の相手にする。
     peer.is_fixed = 1;
     peer.released_kind = POTR_INTERNAL_RELEASED_EXPIRED;
     peer.released_expire_at = monotonicMs(kOriginMs + kTimeoutMs);
     potr_internal_optional_monotonic_time_clear(&peer.last_recv_at);
-    // [状態] - ピアを、期限切れで切断し、6 秒に監視の期限が過ぎる固定の相手にする。
 
     // Pre-Assert
 

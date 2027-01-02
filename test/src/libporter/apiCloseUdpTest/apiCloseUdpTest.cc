@@ -441,10 +441,10 @@ TEST_P(apiCloseUdpTest, blocked_or_failed_service_is_not_queried)
         }
         for (int failed : {0, 1})
         {
+            // [状態] - 閉塞と、閉塞を解いて異常が起きた状態を順に設定する。
             SCOPED_TRACE(Message() << "confirmed " << confirmed << ", failed " << failed);
             blocked = 1 - failed;
             cplat_atomic_store_i32(&ctx.fatal_error, failed != 0 ? POTR_ERR_IO : POTR_OK, CPLAT_MEMORY_ORDER_RELEASE);
-            // [状態] - 閉塞と、閉塞を解いて異常が起きた状態を順に設定する。
 
             // Pre-Assert
 

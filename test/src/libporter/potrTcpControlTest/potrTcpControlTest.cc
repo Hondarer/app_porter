@@ -95,8 +95,8 @@ TEST(potrTcpControlTest, tcp_locks_cover_fin_and_fin_ack)
     int actual_ret_fin = potr_internal_tcp_send_control_packet(&ctx, &control);
     // [状態確認] - FIN_ACK を構築できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_build_fin_ack(&control, &identity, 1));
-    int actual_ret_ack = potr_internal_tcp_send_control_packet(&ctx, &control);
     // [手順] - FIN、FIN_ACK を各経路へ書き込む。
+    int actual_ret_ack = potr_internal_tcp_send_control_packet(&ctx, &control);
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_fin);  // [確認_正常系] - FIN の送出が成功すること。
     EXPECT_EQ(POTR_OK, actual_ret_ack);  // [確認_正常系] - FIN_ACK の送出が成功すること。

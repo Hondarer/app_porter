@@ -68,17 +68,18 @@ void capture_issue_cb(const potr_config_issue *issue, void *user_data)
 TEST(configReportTest, reporterInitAndIssueDispatch)
 {
     // Arrange
+    // [状態] - コールバック付き・トレース無効の報告先と、パスが NULL の報告先を用意する。
     NiceMock<Mock_cplat> mock_cplat;
     std::vector<captured_issue> issues;
     potr_internal_config_reporter reporter = {};
     potr_internal_config_reporter null_path_reporter = {};
-    // [状態] - コールバック付き・トレース無効の報告先と、パスが NULL の報告先を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - trace_errors == 0 の報告では ERROR トレースが出ないこと。
     EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, _, _)).Times(0);
 
     // Act
+    // [手順] - 初期化と報告の呼び出しを実行する。
     potr_internal_config_reporter_init(nullptr, "ignored", capture_issue_cb, &issues, 0);
     potr_internal_config_reporter_init(&reporter, "cfg.jsonc", capture_issue_cb, &issues, 0);
     potr_internal_config_reporter_init(&null_path_reporter, nullptr, nullptr, nullptr, 0);
@@ -88,7 +89,6 @@ TEST(configReportTest, reporterInitAndIssueDispatch)
                                       "value is out of range", "1..65535", 5U, 9U);
     potr_internal_config_report_issue(&null_path_reporter, POTR_CONFIG_ISSUE_MISSING, 0, 0, nullptr, nullptr, nullptr,
                                       0U, 0U);
-    // [手順] - 初期化と報告の呼び出しを実行する。
 
     // Assert
     // [確認_正常系] - config_path == NULL が "(null)" になること。
@@ -139,12 +139,12 @@ TEST(configReportTest, formatsTraceErrorsWithEscapingAndOptionalSuffixes)
             1); // [Pre-Assert確認_異常系] - 512 byte 超のキーパス末尾が ... で省略され、expected と service_id が付くこと。
 
     // Act
+    // [手順] - 3 通りの誤りをトレース出力有効で報告する。
     potr_internal_config_report_issue(&reporter, POTR_CONFIG_ISSUE_SYNTAX, 0, 0, "", "bad json", nullptr, 2U, 4U);
     potr_internal_config_report_issue(&reporter, POTR_CONFIG_ISSUE_TYPE_MISMATCH, 0, 0, "", "root err", nullptr, 0U,
                                       0U);
     potr_internal_config_report_issue(&reporter, POTR_CONFIG_ISSUE_OUT_OF_RANGE, 1, 42, long_path.c_str(), "capped",
                                       "1..10", 0U, 0U);
-    // [手順] - 3 通りの誤りをトレース出力有効で報告する。
 
     // Assert
     EXPECT_EQ(3U, reporter.issue_count); // [確認_異常系] - 3 件すべて計上されること。

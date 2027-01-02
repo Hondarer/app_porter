@@ -103,6 +103,7 @@ TEST_F(potrFlowControlResolveTest, unset_values_use_defaults)
 TEST_F(potrFlowControlResolveTest, global_values_used_when_service_is_zero)
 {
     // Arrange
+    // [状態] - グローバルへ 8 項目の値を設定する。サービスは 0 のままにする。
     glb.flow_control_capacity = 70000U;
     glb.flow_control_suppress_percent = 90U;
     glb.flow_control_resume_percent = 50U;
@@ -111,7 +112,6 @@ TEST_F(potrFlowControlResolveTest, global_values_used_when_service_is_zero)
     glb.flow_control_excluded_receiver_count = 3U;
     glb.flow_control_excluded_receiver_percent = 25U;
     set_time_ms(&glb.flow_control_grace, 500U);
-    // [状態] - グローバルへ 8 項目の値を設定する。サービスは 0 のままにする。
     // Pre-Assert
     // Act
     int actual_ret = resolve(); // [手順] - resolve() を呼び出す。
@@ -132,6 +132,7 @@ TEST_F(potrFlowControlResolveTest, global_values_used_when_service_is_zero)
 TEST_F(potrFlowControlResolveTest, service_values_take_precedence)
 {
     // Arrange
+    // [状態] - グローバルとサービスへ、異なる 8 項目の値を設定する。
     glb.flow_control_capacity = 70000U;
     glb.flow_control_suppress_percent = 90U;
     glb.flow_control_resume_percent = 50U;
@@ -148,7 +149,6 @@ TEST_F(potrFlowControlResolveTest, service_values_take_precedence)
     svc.flow_control_excluded_receiver_count = 4U;
     svc.flow_control_excluded_receiver_percent = 50U;
     set_time_ms(&svc.flow_control_grace, 350U);
-    // [状態] - グローバルとサービスへ、異なる 8 項目の値を設定する。
     // Pre-Assert
     // Act
     int actual_ret = resolve(); // [手順] - resolve() を呼び出す。
@@ -169,13 +169,13 @@ TEST_F(potrFlowControlResolveTest, service_values_take_precedence)
 TEST_F(potrFlowControlResolveTest, service_disabled_overrides_global_for_capacity_and_excluded)
 {
     // Arrange
+    // [状態] - グローバルに値を設定し、サービスの容量、除外する台数、除外する割合を DISABLED にする。
     glb.flow_control_capacity = 70000U;
     glb.flow_control_excluded_receiver_count = 3U;
     glb.flow_control_excluded_receiver_percent = 25U;
     svc.flow_control_capacity = POTR_FLOW_CONTROL_DISABLED;
     svc.flow_control_excluded_receiver_count = POTR_FLOW_CONTROL_DISABLED;
     svc.flow_control_excluded_receiver_percent = POTR_FLOW_CONTROL_DISABLED;
-    // [状態] - グローバルに値を設定し、サービスの容量、除外する台数、除外する割合を DISABLED にする。
     // Pre-Assert
     // Act
     int actual_ret = resolve(); // [手順] - resolve() を呼び出す。
@@ -191,10 +191,10 @@ TEST_F(potrFlowControlResolveTest, service_disabled_overrides_global_for_capacit
 TEST_F(potrFlowControlResolveTest, service_disabled_is_invalid_for_non_disableable_fields)
 {
     // Arrange
+    // [状態] - 数値 2 項目と時間幅 3 項目を DISABLED にする。
     uint32_t potr_service_def::*fields[] = {&potr_service_def::flow_control_suppress_percent,
                                             &potr_service_def::flow_control_resume_percent};
     int actual_rets[5] = {};
-    // [状態] - 数値 2 項目と時間幅 3 項目を DISABLED にする。
     // Pre-Assert
     // Act
     for (size_t i = 0; i < 2; i++)
@@ -203,6 +203,7 @@ TEST_F(potrFlowControlResolveTest, service_disabled_is_invalid_for_non_disableab
         actual_rets[i] = resolve();
         svc.*(fields[i]) = 0U;
     }
+    // [手順] - 項目ごとに DISABLED を設定して resolve() を呼び出し、戻り値を記録する。
     set_time_ms(&svc.flow_control_request_interval, 0, POTR_TIME_CONTROL_DISABLED);
     actual_rets[2] = resolve();
     svc.flow_control_request_interval.control = POTR_TIME_CONTROL_INHERIT;
@@ -211,7 +212,6 @@ TEST_F(potrFlowControlResolveTest, service_disabled_is_invalid_for_non_disableab
     svc.flow_control_request_lifetime.control = POTR_TIME_CONTROL_INHERIT;
     set_time_ms(&svc.flow_control_grace, 0, POTR_TIME_CONTROL_DISABLED);
     actual_rets[4] = resolve();
-    // [手順] - 項目ごとに DISABLED を設定して resolve() を呼び出し、戻り値を記録する。
     // Assert
     for (size_t i = 0; i < 5; i++)
     {
@@ -225,11 +225,11 @@ TEST_F(potrFlowControlResolveTest, service_disabled_is_invalid_for_non_disableab
 TEST_F(potrFlowControlResolveTest, global_disabled_is_invalid)
 {
     // Arrange
+    // [状態] - グローバルの数値 3 項目と時間幅 3 項目を DISABLED にする。
     uint32_t potr_global_config::*fields[] = {&potr_global_config::flow_control_capacity,
                                               &potr_global_config::flow_control_suppress_percent,
                                               &potr_global_config::flow_control_resume_percent};
     int actual_rets[6] = {};
-    // [状態] - グローバルの数値 3 項目と時間幅 3 項目を DISABLED にする。
     // Pre-Assert
     // Act
     for (size_t i = 0; i < 3; i++)
@@ -238,6 +238,7 @@ TEST_F(potrFlowControlResolveTest, global_disabled_is_invalid)
         actual_rets[i] = resolve();
         glb.*(fields[i]) = 0U;
     }
+    // [手順] - 項目ごとに DISABLED を設定して resolve() を呼び出し、戻り値を記録する。
     set_time_ms(&glb.flow_control_request_interval, 0, POTR_TIME_CONTROL_DISABLED);
     actual_rets[3] = resolve();
     set_time_ms(&glb.flow_control_request_interval, POTR_DEFAULT_FLOW_CONTROL_REQUEST_INTERVAL_MS);
@@ -246,7 +247,6 @@ TEST_F(potrFlowControlResolveTest, global_disabled_is_invalid)
     set_time_ms(&glb.flow_control_request_lifetime, POTR_DEFAULT_FLOW_CONTROL_REQUEST_LIFETIME_MS);
     set_time_ms(&glb.flow_control_grace, 0, POTR_TIME_CONTROL_DISABLED);
     actual_rets[5] = resolve();
-    // [手順] - 項目ごとに DISABLED を設定して resolve() を呼び出し、戻り値を記録する。
     // Assert
     for (size_t i = 0; i < 6; i++)
     {
@@ -323,9 +323,9 @@ TEST_F(potrFlowControlResolveTest, excluded_receiver_overlay_and_disabled)
     uint32_t global_disabled_percent = cfg.excluded_receiver_percent;
     // [手順] - グローバルの台数と割合を DISABLED、サービスを 0 にして resolve() を呼び出す。
     svc.flow_control_excluded_receiver_count = 2U;
+    // [手順] - グローバルが DISABLED のまま、サービスに台数 2、割合 15 を設定して resolve() を呼び出す。
     svc.flow_control_excluded_receiver_percent = 15U;
     int actual_ret_service_over_disabled = resolve();
-    // [手順] - グローバルが DISABLED のまま、サービスに台数 2、割合 15 を設定して resolve() を呼び出す。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_global_disabled); // [確認_正常系] - グローバルの DISABLED で POTR_OK であること。
     EXPECT_EQ(0U, global_disabled_count);   // [確認_正常系] - グローバルの DISABLED で台数が 0 (無効) であること。
@@ -366,11 +366,11 @@ TEST_F(potrFlowControlResolveTest, grace_accepts_values_above_int_max_ms)
     // Arrange
     // Pre-Assert
     // Act
+    // [手順] - サービスの猶予時間を INT_MAX [ms] より 1 [ms] 大きくして resolve() を呼び出す。
     set_time_ms(&svc.flow_control_grace, 1U);
     int actual_ret_min = resolve();
     set_time_ms(&svc.flow_control_grace, (int64_t)INT_MAX + 1);
     int actual_ret_large = resolve();
-    // [手順] - サービスの猶予時間を INT_MAX [ms] より 1 [ms] 大きくして resolve() を呼び出す。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_min);              // [確認_正常系] - 猶予時間 1 ms で POTR_OK であること。
     EXPECT_EQ(POTR_OK, actual_ret_large);            // [確認_正常系] - INT_MAX [ms] 超過でも POTR_OK であること。
@@ -398,9 +398,9 @@ TEST_F(potrFlowControlResolveTest, margin_must_hold_max_message)
     int actual_ret_no_margin = resolve();
     // [手順] - 要求のしきい値を 100 [%] (余裕 0) にして、十分に大きい容量で resolve() を呼び出す。
     svc.flow_control_suppress_percent = 80U;
+    // [手順] - 容量を 0xFFFFFFFE (容量 × 要求のしきい値が 32 ビットを超える) にして resolve() を呼び出す。
     svc.flow_control_capacity = 0xFFFFFFFEU;
     int actual_ret_large = resolve();
-    // [手順] - 容量を 0xFFFFFFFE (容量 × 要求のしきい値が 32 ビットを超える) にして resolve() を呼び出す。
     // Assert
     // [確認_異常系] - 余裕が 1 小さい容量で POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, actual_ret_smaller);
@@ -418,10 +418,10 @@ TEST_F(potrFlowControlResolveTest, interval_and_lifetime_accept_values_above_int
     // Arrange
     // Pre-Assert
     // Act
+    // [手順] - 再送周期と有効期限を INT_MAX [ms] より大きくし、大小関係を保って resolve() を呼び出す。
     set_time_ms(&svc.flow_control_request_interval, (int64_t)INT_MAX + 1);
     set_time_ms(&svc.flow_control_request_lifetime, (int64_t)INT_MAX + 2);
     int actual_ret_large = resolve();
-    // [手順] - 再送周期と有効期限を INT_MAX [ms] より大きくし、大小関係を保って resolve() を呼び出す。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_large); // [確認_正常系] - INT_MAX [ms] を超えても POTR_OK であること。
     expect_time_ms(cfg.request_interval, (int64_t)INT_MAX + 1); // [確認_正常系] - 再送周期が保持されること。
@@ -433,15 +433,16 @@ TEST_F(potrFlowControlResolveTest, interval_and_lifetime_accept_values_above_int
 TEST_F(potrFlowControlResolveTest, one_to_many_receiver_requires_health_interval)
 {
     // Arrange
+    // [状態] - 容量 70000 を設定する。通信種別ごとに 4 通りを確認する (ループ 2 回)。
     potr_type types[] = {POTR_TYPE_MULTICAST, POTR_TYPE_BROADCAST};
     int receiver_zero[2] = {};
     int receiver_disabled[2] = {};
     int sender_zero[2] = {};
     int receiver_nonzero[2] = {};
     svc.flow_control_capacity = 70000U;
-    // [状態] - 容量 70000 を設定する。通信種別ごとに 4 通りを確認する (ループ 2 回)。
     // Pre-Assert
     // Act
+    // [手順] - 受信者の 0、受信者の DISABLED、送信者の 0、受信者の 1000 で resolve() を呼び出し、戻り値を記録する。
     for (size_t i = 0; i < 2; i++)
     {
         svc.type = types[i];
@@ -450,7 +451,6 @@ TEST_F(potrFlowControlResolveTest, one_to_many_receiver_requires_health_interval
         sender_zero[i] = resolve(POTR_ROLE_SENDER, 0U);
         receiver_nonzero[i] = resolve(POTR_ROLE_RECEIVER, 1000U);
     }
-    // [手順] - 受信者の 0、受信者の DISABLED、送信者の 0、受信者の 1000 で resolve() を呼び出し、戻り値を記録する。
     // Assert
     for (size_t i = 0; i < 2; i++)
     {
@@ -470,21 +470,21 @@ TEST_F(potrFlowControlResolveTest, one_to_many_receiver_requires_health_interval
 TEST_F(potrFlowControlResolveTest, raw_types_ignore_settings)
 {
     // Arrange
+    // [状態] - 容量 70000 と不正な要求のしきい値 200 を設定する (ループ 3 回)。
     potr_type types[] = {POTR_TYPE_UNICAST_RAW, POTR_TYPE_MULTICAST_RAW, POTR_TYPE_BROADCAST_RAW};
     int actual_rets[3] = {};
     uint32_t actual_capacities[3] = {};
     svc.flow_control_capacity = 70000U;
     svc.flow_control_suppress_percent = 200U;
-    // [状態] - 容量 70000 と不正な要求のしきい値 200 を設定する (ループ 3 回)。
     // Pre-Assert
     // Act
+    // [手順] - RAW 系の 3 種別で resolve() を呼び出し、戻り値と容量を記録する。
     for (size_t i = 0; i < 3; i++)
     {
         svc.type = types[i];
         actual_rets[i] = resolve(POTR_ROLE_RECEIVER, 0U);
         actual_capacities[i] = cfg.capacity;
     }
-    // [手順] - RAW 系の 3 種別で resolve() を呼び出し、戻り値と容量を記録する。
     // Assert
     for (size_t i = 0; i < 3; i++)
     {
@@ -502,13 +502,13 @@ TEST_F(potrFlowControlResolveTest, null_arguments)
     set_time_ms(&health_interval, 0);
     // Pre-Assert
     // Act
+    // [手順] - service を NULL にして resolve() を呼び出す。
     int actual_ret_service =
         potr_internal_flow_control_resolve(nullptr, &glb, POTR_ROLE_SENDER, &health_interval, &cfg);
-    // [手順] - service を NULL にして resolve() を呼び出す。
-    int actual_ret_global = potr_internal_flow_control_resolve(&svc, nullptr, POTR_ROLE_SENDER, &health_interval, &cfg);
     // [手順] - global を NULL にして resolve() を呼び出す。
-    int actual_ret_config = potr_internal_flow_control_resolve(&svc, &glb, POTR_ROLE_SENDER, &health_interval, nullptr);
+    int actual_ret_global = potr_internal_flow_control_resolve(&svc, nullptr, POTR_ROLE_SENDER, &health_interval, &cfg);
     // [手順] - config を NULL にして resolve() を呼び出す。
+    int actual_ret_config = potr_internal_flow_control_resolve(&svc, &glb, POTR_ROLE_SENDER, &health_interval, nullptr);
     // Assert
     // [確認_異常系] - service が NULL で POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, actual_ret_service);
@@ -559,8 +559,8 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_overlay_and_disabled)
     uint32_t global_disabled_percent = cfg.receive_buffer_percent;
     // [手順] - サービスを 0、グローバルを DISABLED にして resolve() を呼び出す。
     svc.flow_control_receive_buffer_percent = 40U;
-    int actual_ret_service_over_disabled = resolve(POTR_ROLE_RECEIVER);
     // [手順] - グローバルを DISABLED のまま、サービスを 40 にして resolve() を呼び出す。
+    int actual_ret_service_over_disabled = resolve(POTR_ROLE_RECEIVER);
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_global);           // [確認_正常系] - グローバルだけの場合に POTR_OK であること。
     EXPECT_EQ(50U, global_percent);                  // [確認_正常系] - 割合がグローバルの値であること。
@@ -627,6 +627,7 @@ struct receive_buffer_case
 TEST_F(potrFlowControlResolveTest, receive_buffer_percent_applies_to_target_types)
 {
     // Arrange
+    // [状態] - 14 通りの通信種別、役割、実効 health_interval の組を用意する (ループ 14 回)。
     const receive_buffer_case cases[] = {
         {POTR_TYPE_UNICAST, POTR_ROLE_RECEIVER, 0U, 100U},
         {POTR_TYPE_UNICAST, POTR_ROLE_SENDER, 0U, 0U},
@@ -648,7 +649,6 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_applies_to_target_type
     uint32_t actual_percents[CPLAT_COUNTOF(cases)] = {};
     uint32_t actual_limited[CPLAT_COUNTOF(cases)] = {};
     uint32_t actual_limited_without_buffer[CPLAT_COUNTOF(cases)] = {};
-    // [状態] - 14 通りの通信種別、役割、実効 health_interval の組を用意する (ループ 14 回)。
     // Pre-Assert
     // Act
     for (size_t i = 0; i < case_count; i++)
@@ -660,13 +660,13 @@ TEST_F(potrFlowControlResolveTest, receive_buffer_percent_applies_to_target_type
     }
     // [手順] - 組ごとに resolve() を呼び出し、戻り値、受信バッファーの幅の割合、window_size による制限の有無を記録する。
     svc.flow_control_receive_buffer_percent = POTR_FLOW_CONTROL_DISABLED;
+    // [手順] - 受信バッファーの幅の割合を DISABLED にして、同じ組で resolve() を呼び出す。
     for (size_t i = 0; i < case_count; i++)
     {
         svc.type = cases[i].type;
         (void)resolve(cases[i].role, cases[i].health_interval); // 戻り値は受信バッファーの幅を使う場合で確かめる
         actual_limited_without_buffer[i] = cfg.window_limited;
     }
-    // [手順] - 受信バッファーの幅の割合を DISABLED にして、同じ組で resolve() を呼び出す。
     // Assert
     for (size_t i = 0; i < case_count; i++)
     {

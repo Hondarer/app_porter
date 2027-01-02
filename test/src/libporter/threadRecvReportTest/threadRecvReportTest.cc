@@ -76,6 +76,7 @@ TEST(threadRecvReportTest, randomized_intervals_include_bounds)
             }); // [状態] - 乱数の下限と上限を指定できるようにする。
     // Pre-Assert
     // Act
+    // [手順] - multicast と broadcast の下限と上限の間隔を取得する。
     ctx.service.type = POTR_TYPE_MULTICAST;
     actual_ret[0] = thread_recv_report_interval(&ctx, &interval[0]);
     random_value = 50000000U;
@@ -85,7 +86,6 @@ TEST(threadRecvReportTest, randomized_intervals_include_bounds)
     actual_ret[2] = thread_recv_report_interval(&ctx, &interval[2]);
     random_value = 50000000U;
     actual_ret[3] = thread_recv_report_interval(&ctx, &interval[3]);
-    // [手順] - multicast と broadcast の下限と上限の間隔を取得する。
     // Assert
     for (size_t i = 0; i < 4; i++)
     {
@@ -111,6 +111,7 @@ TEST(threadRecvReportTest, disabled_and_raw_do_not_send)
     // [Pre-Assert確認_正常系] - 対象外の構成で受信報告を送出しないこと。
     EXPECT_CALL(mock_porter, potr_internal_udp_sendto(_, _, _, _, _, _)).Times(0);
     // Act
+    // [手順] - RAW 3 種、監視無効、送信者に対して周期処理を行う。
     ctx.service.type = POTR_TYPE_UNICAST_RAW;
     actual_ret[0] = thread_recv_report_tick(&ctx, MonoMs(1000));
     ctx.service.type = POTR_TYPE_MULTICAST_RAW;
@@ -123,7 +124,6 @@ TEST(threadRecvReportTest, disabled_and_raw_do_not_send)
     SetHealthInterval(ctx, 100);
     ctx.role = POTR_ROLE_SENDER;
     actual_ret[4] = thread_recv_report_tick(&ctx, MonoMs(1000));
-    // [手順] - RAW 3 種、監視無効、送信者に対して周期処理を行う。
     // Assert
     for (size_t i = 0; i < 5; i++)
     {
@@ -174,11 +174,11 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
                 return POTR_OK;
             });
     // Act
+    // [手順] - 起動時、期限直前、1 周期目と 2 周期目で報告処理を行う。
     int actual_ret_start = thread_recv_report_tick(&ctx, MonoMs(1000));
     int actual_ret_early = thread_recv_report_tick(&ctx, MonoMs(1099));
     int actual_ret_first = thread_recv_report_tick(&ctx, MonoMs(1100));
     int actual_ret_second = thread_recv_report_tick(&ctx, MonoMs(1200));
-    // [手順] - 起動時、期限直前、1 周期目と 2 周期目で報告処理を行う。
     // Assert
     EXPECT_EQ(POTR_OK, actual_ret_start);                      // [確認_正常系] - 初回は予定時刻を設定すること。
     EXPECT_EQ(POTR_OK, actual_ret_early);                      // [確認_正常系] - 期限前の処理が成功すること。

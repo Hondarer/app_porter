@@ -576,8 +576,8 @@ TEST(potrSocketIoTest, udp_sendto_multi_rejects_invalid_arguments)
     // [手順] - count を CPLAT_SOCKET_SENDTO_MULTI_MAX + 1 にして呼び出す。
     int element_buf = potr_internal_udp_sendto_multi(&ctx, 0, null_buf, 2U,
                                                      results); // [手順] - 要素の buf が NULL の配列で呼び出す。
-    int element_endpoint = potr_internal_udp_sendto_multi(&ctx, 0, null_endpoint, 2U, results);
     // [手順] - 要素の endpoint が NULL の配列で呼び出す。
+    int element_endpoint = potr_internal_udp_sendto_multi(&ctx, 0, null_endpoint, 2U, results);
 
     // Assert
     // [確認_異常系] - ctx が NULL の場合に POTR_ERR_INVALID_ARGUMENT を返すこと。

@@ -243,10 +243,10 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
     std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_FLOW_CONTROL_QUERY_PAYLOAD_MAX + POTR_CRYPTO_TAG_SIZE>
         valid_wire{};
     size_t wrong_wire_len = wrong_wire.size();
+    // [状態] - 証明書方式 multicast で同じグループ鍵を持つ送信者・受信者と、別のグループ鍵を持つ送信者を用意する。
     size_t valid_wire_len = valid_wire.size();
     potr_packet parsed_wrong{};
     potr_packet parsed_valid{};
-    // [状態] - 証明書方式 multicast で同じグループ鍵を持つ送信者・受信者と、別のグループ鍵を持つ送信者を用意する。
 
     // Pre-Assert
     // Act
@@ -254,8 +254,8 @@ TEST(certificatePacketTest, receiver_query_sealed_with_group_key_is_verified_and
                                                                   &query_pkt, wrong_wire.data(), &wrong_wire_len);
     // [状態確認] - 別のグループ鍵で封緘したパケットを解析できること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&parsed_wrong, wrong_wire.data(), wrong_wire_len));
-    int actual_wrong_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_wrong, wrong_wire.data(), "test", 0);
     // [手順] - 別のグループ鍵で封緘した問い合わせを受信者で検証する。
+    int actual_wrong_auth = thread_recv_authenticate_packet(&receiver_ctx, &parsed_wrong, wrong_wire.data(), "test", 0);
 
     int actual_valid_seal = potr_internal_packet_seal_for_context(&sender_ctx, &sender_ctx.tx_session, &query_pkt,
                                                                   valid_wire.data(), &valid_wire_len);
