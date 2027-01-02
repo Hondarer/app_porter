@@ -799,8 +799,7 @@ TEST_P(configDecodeGroupKeysTest, reports_group_specific_errors)
 
     // Act
     // [手順] - 全役割を指定して potr_internal_config_decode_validate_all() を呼び出す。
-    int ret =
-        potr_internal_config_decode_validate_all(root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap, &reporter);
+    int ret = potr_internal_config_decode_validate_all(root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr, &cap, &reporter);
     cjson_app_cJSON_Delete(root);
 
     // Assert

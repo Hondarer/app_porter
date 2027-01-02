@@ -763,8 +763,7 @@ TEST_P(configCheckSenderCallbackTest, sender_callback_is_accepted_only_for_bidir
 
     // Act
     // [手順] - 送信役と受信役のそれぞれで、コールバックの有無を変えて potr_internal_validate_role_member_callback() を呼び出す。
-    const int sender_with =
-        potr_internal_validate_role_member_callback(param.type, POTR_ROLE_SENDER, 0U, ignore_event);
+    const int sender_with = potr_internal_validate_role_member_callback(param.type, POTR_ROLE_SENDER, 0U, ignore_event);
     const int sender_without = potr_internal_validate_role_member_callback(param.type, POTR_ROLE_SENDER, 0U, nullptr);
     const int receiver_with =
         potr_internal_validate_role_member_callback(param.type, POTR_ROLE_RECEIVER, 0U, ignore_event);
@@ -772,9 +771,10 @@ TEST_P(configCheckSenderCallbackTest, sender_callback_is_accepted_only_for_bidir
         potr_internal_validate_role_member_callback(param.type, POTR_ROLE_RECEIVER, 0U, nullptr);
 
     // Assert
-    EXPECT_EQ(expected_with, sender_with);       // [確認_異常系 回数=PARAM] - sender_with が expected_with であること。
-    EXPECT_EQ(expected_without, sender_without); // [確認_正常系 回数=PARAM] - sender_without が expected_without であること。
-    EXPECT_EQ(POTR_OK, receiver_with);           // [確認_正常系 回数=PARAM] - receiver_with が POTR_OK であること。
+    EXPECT_EQ(expected_with, sender_with); // [確認_異常系 回数=PARAM] - sender_with が expected_with であること。
+    EXPECT_EQ(expected_without,
+              sender_without);         // [確認_正常系 回数=PARAM] - sender_without が expected_without であること。
+    EXPECT_EQ(POTR_OK, receiver_with); // [確認_正常系 回数=PARAM] - receiver_with が POTR_OK であること。
     // [確認_異常系 回数=PARAM] - receiver_without が POTR_ERR_INVALID_ARGUMENT であること。
     EXPECT_EQ(POTR_ERR_INVALID_ARGUMENT, receiver_without);
 }
@@ -1041,8 +1041,9 @@ TEST_P(configCheckRosterStationTest, counts_fixed_members_and_range_addresses)
 
     // Assert
     EXPECT_EQ(POTR_OK, stations_ret); // [確認_正常系 回数=PARAM] - stations_ret が POTR_OK であること。
-    EXPECT_EQ(param.expected_stations, stations); // [確認_正常系 回数=PARAM] - stations が param.expected_stations と一致すること。
-    EXPECT_EQ(expected_ret, threshold_ret);         // [確認_正常系 回数=PARAM] - threshold_ret が expected_ret であること。
+    EXPECT_EQ(param.expected_stations,
+              stations); // [確認_正常系 回数=PARAM] - stations が param.expected_stations と一致すること。
+    EXPECT_EQ(expected_ret, threshold_ret); // [確認_正常系 回数=PARAM] - threshold_ret が expected_ret であること。
     // [確認_正常系 回数=PARAM] - threshold が param.expected_threshold と一致すること。
     EXPECT_EQ(param.expected_threshold, threshold);
     EXPECT_EQ(expected_ret, check_ret); // [確認_正常系 回数=PARAM] - check_ret が expected_ret であること。
@@ -1055,22 +1056,34 @@ INSTANTIATE_TEST_SUITE_P(
     Values(RosterStationParam{"one_fixed", {{"192.0.2.1"}}, 1U, UINT64_C(1) << 52},
            RosterStationParam{"two_fixed", {{"192.0.2.1"}, {"192.0.2.2"}}, 2U, UINT64_C(1) << 51},
            RosterStationParam{"three_fixed", {{"192.0.2.1"}, {"192.0.2.2"}, {"192.0.2.3"}}, 3U, UINT64_C(1) << 50},
-           RosterStationParam{"design_example_1001",
-                              {{"192.0.2.1", "198.51.100.1"},
-                               {"192.0.2.2", "198.51.100.2"},
-                               {"192.0.2.128/25", "198.51.100.128/25"}},
-                              130U,
-                              UINT64_C(1) << 44},
+           RosterStationParam{
+               "design_example_1001",
+               {{"192.0.2.1", "198.51.100.1"}, {"192.0.2.2", "198.51.100.2"}, {"192.0.2.128/25", "198.51.100.128/25"}},
+               130U,
+               UINT64_C(1) << 44},
            RosterStationParam{"larger_path_is_counted",
                               {{"192.0.2.1", "198.51.100.1"}, {"192.0.2.128/28", "198.51.100.128/26"}},
                               65U,
                               UINT64_C(1) << 45},
            RosterStationParam{"single_address_range", {{"192.0.2.1"}, {"192.0.2.9/32"}}, 2U, UINT64_C(1) << 51},
            RosterStationParam{"largest_accepted",
-                              {{"192.0.2.1"}, {"192.0.2.2"}, {"10.0.0.0/17"}, {"10.0.128.0/18"}, {"10.0.192.0/19"},
-                               {"10.0.224.0/20"}, {"10.0.240.0/21"}, {"10.0.248.0/22"}, {"10.0.252.0/23"},
-                               {"10.0.254.0/24"}, {"10.0.255.0/25"}, {"10.0.255.128/26"}, {"10.0.255.192/27"},
-                               {"10.0.255.224/28"}, {"10.0.255.240/29"}, {"10.0.255.248/30"}, {"10.0.255.252/31"}},
+                              {{"192.0.2.1"},
+                               {"192.0.2.2"},
+                               {"10.0.0.0/17"},
+                               {"10.0.128.0/18"},
+                               {"10.0.192.0/19"},
+                               {"10.0.224.0/20"},
+                               {"10.0.240.0/21"},
+                               {"10.0.248.0/22"},
+                               {"10.0.252.0/23"},
+                               {"10.0.254.0/24"},
+                               {"10.0.255.0/25"},
+                               {"10.0.255.128/26"},
+                               {"10.0.255.192/27"},
+                               {"10.0.255.224/28"},
+                               {"10.0.255.240/29"},
+                               {"10.0.255.248/30"},
+                               {"10.0.255.252/31"}},
                               65536U,
                               UINT64_C(1) << 36},
            RosterStationParam{"one_over_limit", {{"192.0.2.1"}, {"10.0.0.0/16"}}, 65537U, 0U}),
@@ -1229,17 +1242,17 @@ TEST_P(configCheckFixedPeerLimitTest, compares_only_fixed_peers_other_than_self)
     EXPECT_EQ(param.expected_ret, ret);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    Boundaries, configCheckFixedPeerLimitTest,
-    Values(FixedPeerLimitParam{"unknown_self_fixed_only_equal", 0, 0U, 2U, POTR_OK},
-           FixedPeerLimitParam{"unknown_self_fixed_only_over", 0, 0U, 1U, POTR_ERR_INVALID_CONFIG},
-           FixedPeerLimitParam{"unknown_self_with_range_equal", 1, 0U, 3U, POTR_OK},
-           FixedPeerLimitParam{"unknown_self_with_range_over", 1, 0U, 2U, POTR_ERR_INVALID_CONFIG},
-           FixedPeerLimitParam{"fixed_self_equal", 1, 1U, 2U, POTR_OK},
-           FixedPeerLimitParam{"fixed_self_over", 1, 1U, 1U, POTR_ERR_INVALID_CONFIG},
-           FixedPeerLimitParam{"range_self_equal", 1, 4U, 3U, POTR_OK},
-           FixedPeerLimitParam{"range_self_over", 1, 4U, 2U, POTR_ERR_INVALID_CONFIG}),
-    [](const TestParamInfo<FixedPeerLimitParam> &param_info) { return std::string(param_info.param.name); });
+INSTANTIATE_TEST_SUITE_P(Boundaries, configCheckFixedPeerLimitTest,
+                         Values(FixedPeerLimitParam{"unknown_self_fixed_only_equal", 0, 0U, 2U, POTR_OK},
+                                FixedPeerLimitParam{"unknown_self_fixed_only_over", 0, 0U, 1U, POTR_ERR_INVALID_CONFIG},
+                                FixedPeerLimitParam{"unknown_self_with_range_equal", 1, 0U, 3U, POTR_OK},
+                                FixedPeerLimitParam{"unknown_self_with_range_over", 1, 0U, 2U, POTR_ERR_INVALID_CONFIG},
+                                FixedPeerLimitParam{"fixed_self_equal", 1, 1U, 2U, POTR_OK},
+                                FixedPeerLimitParam{"fixed_self_over", 1, 1U, 1U, POTR_ERR_INVALID_CONFIG},
+                                FixedPeerLimitParam{"range_self_equal", 1, 4U, 3U, POTR_OK},
+                                FixedPeerLimitParam{"range_self_over", 1, 4U, 2U, POTR_ERR_INVALID_CONFIG}),
+                         [](const TestParamInfo<FixedPeerLimitParam> &param_info)
+                         { return std::string(param_info.param.name); });
 
 namespace
 {

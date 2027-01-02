@@ -251,7 +251,7 @@ TEST_F(TraceFileTest, OpenNext_PrunesWhenGenerationsLowered)
     potr_internal_trace_file_close(&file, &detail);
 
     // Assert
-    EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, ret);                            // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_FALSE(std::filesystem::exists(path_of(1U))); // [確認_正常系] - 1 番目の世代を削除していること。
     EXPECT_FALSE(std::filesystem::exists(path_of(2U))); // [確認_正常系] - 2 番目の世代を削除していること。
     EXPECT_FALSE(std::filesystem::exists(path_of(3U))); // [確認_正常系] - 3 番目の世代を削除していること。
@@ -283,7 +283,7 @@ TEST_F(TraceFileTest, OpenNext_PrunesWhenSizeLimitLowered)
     potr_internal_trace_file_close(&file, &detail);
 
     // Assert
-    EXPECT_EQ(POTR_OK, ret); // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, ret);                            // [確認_正常系] - 戻り値が POTR_OK であること。
     EXPECT_FALSE(std::filesystem::exists(path_of(1U))); // [確認_正常系] - 1 番目の世代を削除していること。
     // [確認_正常系] - 2 番目の世代を削除していること。(合計 480 バイトを 200 バイト以下にすることの確認)
     EXPECT_FALSE(std::filesystem::exists(path_of(2U)));
@@ -368,7 +368,7 @@ TEST_F(TraceFileTest, NeedsRotation_AtSizeLimitBoundary)
 TEST_F(TraceFileTest, Write_ReturnsIoErrorOnFailure)
 {
     // Arrange
-    int not_open = write_bytes(10U);           // [状態] - 記録ファイルを開く前に、10 バイトの書き込みを試しておく。
+    int not_open = write_bytes(10U); // [状態] - 記録ファイルを開く前に、10 バイトの書き込みを試しておく。
     // [状態] - 記録ファイルを作成する。
     // [状態確認] - potr_internal_trace_file_open_next() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, open_next(1000U, 10U));

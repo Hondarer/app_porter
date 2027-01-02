@@ -12,8 +12,7 @@ MOCK_WEAK_IMPL(int, potr_internal_tcp_frame_reader_step, potr_internal_tcp_frame
     int mock_ret = POTR_OK;
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
-        mock_ret =
-            mock_call->potr_internal_tcp_frame_reader_step(reader, fd, buf, max_buf, complete_out, detail_out);
+        mock_ret = mock_call->potr_internal_tcp_frame_reader_step(reader, fd, buf, max_buf, complete_out, detail_out);
     }
     return mock_ret;
 }

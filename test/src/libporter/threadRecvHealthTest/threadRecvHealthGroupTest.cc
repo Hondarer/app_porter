@@ -88,8 +88,7 @@ class threadRecvHealthGroupTest : public Test
                     return CPLAT_OK;
                 }); // [状態] - cplat_monotonic_time_now() から、テストが進める時刻を返すように既定動作を設定する。
         // [状態] - cplat_local_lock_lock() から CPLAT_OK を返すように既定動作を設定する。
-        ON_CALL(mock_cplat, cplat_local_lock_lock(_, _))
-            .WillByDefault(Return(CPLAT_OK));
+        ON_CALL(mock_cplat, cplat_local_lock_lock(_, _)).WillByDefault(Return(CPLAT_OK));
         ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
             .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() から何もせずに戻るように既定動作を設定する。
     }
@@ -124,8 +123,7 @@ TEST_F(threadRecvHealthGroupTest, range_peer_not_connected_is_released_on_timeou
                                                                          &peer.peer_session_ts, _, _))
         .Times(1);
     // [Pre-Assert確認_正常系] - potr_internal_peer_free() がピア ID 9 のピアを指定して 1 回呼び出されること。
-    EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer))
-        .Times(1);
+    EXPECT_CALL(mock_porter, potr_internal_peer_free(&ctx, &peer)).Times(1);
 
     // Act_2
     now = monotonicMs(kOriginMs + kTimeoutMs);

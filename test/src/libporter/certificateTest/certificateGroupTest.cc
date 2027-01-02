@@ -145,8 +145,7 @@ class certificateGroupTest : public Test
                     return CPLAT_OK;
                 }); // [状態] - cplat_monotonic_time_now() から、テストが進める時刻を返すように既定動作を設定する。
         // [状態] - potr_internal_peer_find_group_fixed() から相手の固定のピアを返すように既定動作を設定する。
-        ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(_, _))
-            .WillByDefault(Return(&peers[0]));
+        ON_CALL(mock_porter, potr_internal_peer_find_group_fixed(_, _)).WillByDefault(Return(&peers[0]));
         // [状態] - potr_internal_auth_session_create() から、作成ごとに異なる認証セッションを返すように既定動作を設定する。
         ON_CALL(mock_porter, potr_internal_auth_session_create(_, _, _, _))
             .WillByDefault(
@@ -474,8 +473,8 @@ TEST_F(certificateGroupTest, server_replaces_session_when_newer_session_complete
 TEST_F(certificateGroupTest, server_resends_last_flight_after_established)
 {
     // Arrange
-    UseServer();          // [サブ手順参照 名前=certificateGroupTest.UseServer]
-    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    UseServer();                                       // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    EstablishPeer(0xAAU);                              // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
     auth_state = POTR_INTERNAL_AUTH_STATE_ESTABLISHED; // [状態] - 認証セッションが確立済みを返すようにする。
 
     // Pre-Assert
@@ -500,8 +499,8 @@ TEST_F(certificateGroupTest, server_resends_last_flight_after_established)
 TEST_F(certificateGroupTest, server_keeps_keys_when_session_fails_after_established)
 {
     // Arrange
-    UseServer();          // [サブ手順参照 名前=certificateGroupTest.UseServer]
-    EstablishPeer(0xAAU); // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
+    UseServer();                                  // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    EstablishPeer(0xAAU);                         // [サブ手順参照 名前=certificateGroupTest.EstablishPeer]
     auth_state = POTR_INTERNAL_AUTH_STATE_FAILED; // [状態] - 認証セッションが失敗を返すようにする。
 
     // Pre-Assert
@@ -602,7 +601,7 @@ TEST_F(certificateGroupTest, server_distinguishes_attempts_by_client_random)
     EXPECT_EQ(std::vector<int>({0, 1}), sent_by_duplicate);
     // [確認_正常系] - 乱数が違う ClientHello の後の認証セッションの作成が 2 回であること。
     EXPECT_EQ(2U, created_count);
-    EXPECT_EQ(1, activeSlots());  // [確認_正常系] - 使用中の仮の枠が 1 個であること。
+    EXPECT_EQ(1, activeSlots()); // [確認_正常系] - 使用中の仮の枠が 1 個であること。
     // [確認_正常系] - 処理中の認証セッションが 2 回目に作成したものであること。
     EXPECT_EQ(fakeSession(2U), handshakes[0].certificate.session);
 }
@@ -946,7 +945,7 @@ TEST_F(certificateGroupTest, server_fails_attempt_when_expected_name_cannot_be_s
 {
     // Arrange
     char cert_name[] = "node1.example.org";
-    UseServer(); // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    UseServer();                      // [サブ手順参照 名前=certificateGroupTest.UseServer]
     members[0].cert_name = cert_name; // [状態] - 相手のメンバーに、期待する証明書名を指定する。
 
     // Pre-Assert
@@ -1001,7 +1000,7 @@ TEST_F(certificateGroupTest, client_logs_slot_shortage_once)
 TEST_F(certificateGroupTest, server_records_peer_limit_when_completed_without_room)
 {
     // Arrange
-    UseServer(); // [サブ手順参照 名前=certificateGroupTest.UseServer]
+    UseServer();             // [サブ手順参照 名前=certificateGroupTest.UseServer]
     members[0].is_range = 1; // [状態] - 相手のメンバー 1 を、範囲のメンバーにする。
     ctx->trace_recorder =
         reinterpret_cast<potr_internal_trace_recorder *>(0x300); // [状態] - 通信記録を利用する状態にする。

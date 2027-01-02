@@ -1478,8 +1478,8 @@ static void p1_receiver_cb(int64_t service_id, potr_peer_id peer_id, potr_event 
             if (!ctx->closing.load(std::memory_order_acquire))
             {
                 ctx->unexpected_events.fetch_add(1ULL, std::memory_order_relaxed);
-                std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%llu\n", ctx->is_tcp ? "P5" : "P1",
-                             potr_event_name(event), static_cast<long long>(service_id),
+                std::fprintf(stderr, "[%s] event=%s stage=recv service_id=%lld peer_id=%llu\n",
+                             ctx->is_tcp ? "P5" : "P1", potr_event_name(event), static_cast<long long>(service_id),
                              static_cast<unsigned long long>(peer_id));
             }
         }
@@ -2104,8 +2104,8 @@ static void p2_server_cb(int64_t /*service_id*/, potr_peer_id peer_id, potr_even
             !ctx->aborted.load(std::memory_order_acquire))
         {
             ctx->server_send_errors.fetch_add(1ULL, std::memory_order_relaxed);
-            p2_abort(ctx, "stage=cb_reply peer_id=" + std::to_string(peer_id) +
-                              " err=" + std::to_string(rc) + " (" + potr_err_name(rc) + ")");
+            p2_abort(ctx, "stage=cb_reply peer_id=" + std::to_string(peer_id) + " err=" + std::to_string(rc) + " (" +
+                              potr_err_name(rc) + ")");
         }
     }
     else
@@ -2286,9 +2286,8 @@ static bool run_p2(const Options &opt, std::vector<RunMetrics> *out_runs, std::s
                             !ctx.aborted.load(std::memory_order_acquire))
                         {
                             ctx.server_send_errors.fetch_add(1ULL, std::memory_order_relaxed);
-                            p2_abort(&ctx,
-                                     "stage=ext_reply peer_id=" + std::to_string(item.peer_id) +
-                                         " err=" + std::to_string(sret) + " (" + potr_err_name(sret) + ")");
+                            p2_abort(&ctx, "stage=ext_reply peer_id=" + std::to_string(item.peer_id) +
+                                               " err=" + std::to_string(sret) + " (" + potr_err_name(sret) + ")");
                             break;
                         }
                     }

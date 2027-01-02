@@ -1176,8 +1176,8 @@ TEST_F(TraceRecorderTest, Rotation_BySizeLimitAndGenerations)
     bool valid3 = false;
     std::vector<uint32_t> seqs2 = packet_seqs(read_file(out_dir, names[0], &valid2));
     std::vector<uint32_t> seqs3 = packet_seqs(read_file(out_dir, names[1], &valid3));
-    EXPECT_TRUE(valid2); // [確認_正常系] - 0002 のファイルが、最後まで読み出せること。
-    EXPECT_TRUE(valid3); // [確認_正常系] - 0003 のファイルが、最後まで読み出せること。
+    EXPECT_TRUE(valid2);           // [確認_正常系] - 0002 のファイルが、最後まで読み出せること。
+    EXPECT_TRUE(valid3);           // [確認_正常系] - 0003 のファイルが、最後まで読み出せること。
     ASSERT_EQ(17U, seqs2.size());  // [確認_正常系] - 0002 のファイルに、1 MiB に収まる 17 件があること。
     EXPECT_EQ(18U, seqs2.front()); // [確認_正常系] - 0002 のファイルの最初の通番が 18 であること。
     EXPECT_EQ(34U, seqs2.back());  // [確認_正常系] - 0002 のファイルの最後の通番が 34 であること。
@@ -1309,7 +1309,7 @@ TEST_F(TraceRecorderTest, RawMode_NoSuppressionAndDropsAreSummarized)
     {
         dropped += e.dropped;
     }
-    EXPECT_EQ(3U, dropped); // [確認_正常系] - 集計に残した欠落の件数の合計が 3 であること。
+    EXPECT_EQ(3U, dropped);     // [確認_正常系] - 集計に残した欠落の件数の合計が 3 であること。
     ASSERT_GE(sums.size(), 2U); // [確認_正常系] - 記録ファイルに、集計が 2 件以上あること。
     // [確認_正常系] - 欠落を、欠落の集計 (DROPPED) として記録に残していること。
     EXPECT_EQ(POTR_TRACE_SUMMARY_REASON_DROPPED, sums.front().reason);

@@ -67,7 +67,7 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     EXPECT_EQ(POTR_ERR_UNKNOWN, actual[5]);
     for (const auto &packet : packets)
     {
-        EXPECT_EQ(ciphertext, packet.payload);             // [確認_異常系 回数=6] - 失敗した復号出力を公開しないこと。
+        EXPECT_EQ(ciphertext, packet.payload);              // [確認_異常系 回数=6] - 失敗した復号出力を公開しないこと。
         EXPECT_EQ(sizeof(ciphertext), packet.payload_size); // [確認_異常系 回数=6] - 元の長さを保持すること。
     }
 }

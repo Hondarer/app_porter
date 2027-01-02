@@ -242,7 +242,7 @@ TEST_P(threadRecvWindowRawOnewayTest, accepts_restarted_sender_from_first_seq)
     (void)receive(old_data, 10U, 0); // [手順] - セッション 10 の通番 100 の DATA を受信する。
     // [手順] - 再起動した送信者の、識別子が大きいセッション 11 の通番 0 の DATA を受信する。
     int first_adopted = receive(new_first, 11U, 1);
-    int late_adopted = receive(old_late, 10U, 0); // [手順] - 遅れて届いた、前のセッション 10 の DATA を受信する。
+    int late_adopted = receive(old_late, 10U, 0);     // [手順] - 遅れて届いた、前のセッション 10 の DATA を受信する。
     int second_adopted = receive(new_second, 11U, 0); // [手順] - セッション 11 の続きの通番 1 の DATA を受信する。
 
     // Assert

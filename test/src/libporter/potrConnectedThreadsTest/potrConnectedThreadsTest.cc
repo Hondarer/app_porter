@@ -227,8 +227,8 @@ TEST_F(potrConnectedThreadsTest, recv_failure_keeps_send_thread_started_by_this_
 
     // [確認_異常系] - potr_internal_start_connected_threads() の戻り値が POTR_ERR_IO であること。
     EXPECT_EQ(POTR_ERR_IO, actual_ret);
-    EXPECT_EQ(1, s_calls.send_start_calls);    // [確認_異常系] - s_calls.send_start_calls が 1 であること。
-    EXPECT_EQ(1, s_calls.recv_start_calls);    // [確認_異常系] - s_calls.recv_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.send_start_calls); // [確認_異常系] - s_calls.send_start_calls が 1 であること。
+    EXPECT_EQ(1, s_calls.recv_start_calls); // [確認_異常系] - s_calls.recv_start_calls が 1 であること。
     EXPECT_EQ(fake_send_thread(),
               ctx.send_thread);                // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
     EXPECT_EQ(1, s_calls.request_close_calls); // [確認_異常系] - s_calls.request_close_calls が 1 であること。
@@ -306,8 +306,8 @@ TEST_F(potrConnectedThreadsTest, health_failure_rolls_back_recv_and_keeps_new_se
     EXPECT_EQ(1, s_calls.join_recv_calls);     // [確認_異常系] - s_calls.join_recv_calls が 1 であること。
     EXPECT_EQ(0, s_calls.stop_health_calls);   // [確認_異常系] - s_calls.stop_health_calls が 0 であること。
     EXPECT_EQ(fake_send_thread(),
-              ctx.send_thread);                // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
-    EXPECT_EQ(1, s_calls.release_conn_calls);  // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
+              ctx.send_thread);               // [確認_異常系] - ctx.send_thread が起動したスレッドのままであること。
+    EXPECT_EQ(1, s_calls.release_conn_calls); // [確認_異常系] - s_calls.release_conn_calls が 1 であること。
     // [確認_異常系] - ctx.tcp_conn_fd[0] が CPLAT_INVALID_SOCKET であること。
     EXPECT_EQ(CPLAT_INVALID_SOCKET, ctx.tcp_conn_fd[0]);
 }

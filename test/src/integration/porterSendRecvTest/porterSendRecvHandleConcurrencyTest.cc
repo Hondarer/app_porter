@@ -346,8 +346,8 @@ TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_fragmented_compressed_sen
                     {
                         flags |= POTR_SEND_COMPRESS;
                     }
-                    if (potr_service_send(client, POTR_PEER_NA, msg.data(), msg.size(), static_cast<int>(flags), nullptr) !=
-                        POTR_OK)
+                    if (potr_service_send(client, POTR_PEER_NA, msg.data(), msg.size(), static_cast<int>(flags),
+                                          nullptr) != POTR_OK)
                     {
                         failures.fetch_add(1);
                     }
@@ -623,7 +623,8 @@ TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_close_and_send_preserve_h
                 }
                 for (int n = 0; n < 100; ++n)
                 {
-                    int ret = potr_service_send(client, POTR_PEER_NA, payload, sizeof(payload), POTR_SEND_BLOCKING, nullptr);
+                    int ret =
+                        potr_service_send(client, POTR_PEER_NA, payload, sizeof(payload), POTR_SEND_BLOCKING, nullptr);
                     if (ret != POTR_OK && ret != POTR_ERR_CANCELED && ret != POTR_ERR_INVALID_HANDLE)
                     {
                         unexpected.fetch_add(1);
@@ -828,11 +829,13 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
     const uint8_t payload_c2s[16] = {1U, 2U, 3U, 4U};
     const uint8_t payload_s2c[16] = {5U, 6U, 7U, 8U};
     // [状態確認] - 送信側から送る potr_service_send() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_send(client, POTR_PEER_NA, payload_c2s, sizeof(payload_c2s), POTR_SEND_BLOCKING, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(client, POTR_PEER_NA, payload_c2s, sizeof(payload_c2s), POTR_SEND_BLOCKING, nullptr));
     // [状態確認] - 送信したメッセージが届くまで待つ wait_for() の戻り値が true であること。
     ASSERT_TRUE(wait_for([] { return s_received.size() == 1U; }));
     // [状態確認] - 受信側から送る potr_service_send() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_send(srv, POTR_PEER_NA, payload_s2c, sizeof(payload_s2c), POTR_SEND_BLOCKING, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(srv, POTR_PEER_NA, payload_s2c, sizeof(payload_s2c), POTR_SEND_BLOCKING, nullptr));
     // [状態確認] - 両端がそれぞれ DATA を送受信したこと。
     ASSERT_TRUE(wait_for([] { return s_client_data_count.load() == 1; }));
 
@@ -888,11 +891,13 @@ TEST_F(porterSendRecvHandleConcurrencyTest, tcp_bidir_both_send_consecutive_clos
     const uint8_t payload_c2s[16] = {1U, 2U, 3U, 4U};
     const uint8_t payload_s2c[16] = {5U, 6U, 7U, 8U};
     // [状態確認] - 送信側から送る potr_service_send() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_send(client, POTR_PEER_NA, payload_c2s, sizeof(payload_c2s), POTR_SEND_BLOCKING, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(client, POTR_PEER_NA, payload_c2s, sizeof(payload_c2s), POTR_SEND_BLOCKING, nullptr));
     // [状態確認] - 送信したメッセージが届くまで待つ wait_for() の戻り値が true であること。
     ASSERT_TRUE(wait_for([] { return s_received.size() == 1U; }));
     // [状態確認] - 受信側から送る potr_service_send() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_service_send(srv, POTR_PEER_NA, payload_s2c, sizeof(payload_s2c), POTR_SEND_BLOCKING, nullptr));
+    ASSERT_EQ(POTR_OK,
+              potr_service_send(srv, POTR_PEER_NA, payload_s2c, sizeof(payload_s2c), POTR_SEND_BLOCKING, nullptr));
     // [状態確認] - 両端がそれぞれ DATA を送受信したこと。
     ASSERT_TRUE(wait_for([] { return s_client_data_count.load() == 1; }));
 

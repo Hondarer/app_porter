@@ -1074,9 +1074,9 @@ TEST(potrRecvThreadTest, oneway_sender_records_before_handling)
             }
             // [Pre-Assert確認_正常系 回数=6*3] - potr_internal_trace_point_record_recv() が &ctx、0、wire、sizeof(wire)、flags と同じフラグのパケット、条件ごとの expected_result を指定して 1 回呼び出されること。
             // [Pre-Assert手順] - potr_internal_trace_point_record_recv() で記録時の抑制要求フラグを pending_at_record に保存する。
-            EXPECT_CALL(mock_porter, potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
-                                                                           Field(&potr_packet::flags, flags), _,
-                                                                           expected_result))
+            EXPECT_CALL(mock_porter,
+                        potr_internal_trace_point_record_recv(&ctx, 0, wire, sizeof(wire),
+                                                              Field(&potr_packet::flags, flags), _, expected_result))
                 .WillOnce(WithoutArgs(
                     [&]
                     {
@@ -1816,10 +1816,11 @@ TEST_P(potrRecvThreadGroupAuthTest, counts_only_failures_of_established_session)
     delegate_real_cplat_local_lock_dispose(ctx.certificate_mutex);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    Sessions, potrRecvThreadGroupAuthTest,
-    Values(GroupAuthFailureParam{"other_session", 41U, 0U}, GroupAuthFailureParam{"same_session", 42U, 1U}),
-    [](const TestParamInfo<GroupAuthFailureParam> &param_info) { return std::string(param_info.param.name); });
+INSTANTIATE_TEST_SUITE_P(Sessions, potrRecvThreadGroupAuthTest,
+                         Values(GroupAuthFailureParam{"other_session", 41U, 0U},
+                                GroupAuthFailureParam{"same_session", 42U, 1U}),
+                         [](const TestParamInfo<GroupAuthFailureParam> &param_info)
+                         { return std::string(param_info.param.name); });
 
 // GROUP の局が、開封の処理の中のメモリの不足を資源の不足として、照合の失敗を認証の失敗として、1 件だけ記録し、メモリの不足を認証の失敗の件数に数えないことの確認
 // potr-req: id=POTR-TRACE-FUNC-028; uuid=95a81258-0c58-49c6-a589-7255b98c5a4c

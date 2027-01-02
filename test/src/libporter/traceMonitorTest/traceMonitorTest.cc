@@ -211,7 +211,7 @@ TEST_F(TraceMonitorTest, Valid_AppliesItemsAndExplicitDisable)
     std::string message_disabled = result.message;
     // [手順] - 自分の項目がない内容に書き換える (同じ時刻の書き換えでもサイズが変わるよう、直前の内容と長さを変える)。
     write_file(R"({ "2000": { "enabled": true, "output_dir": ")" + output_dir + R"(" } })");
-    check(2000);             // [手順] - 2 秒後に呼び出す。
+    check(2000); // [手順] - 2 秒後に呼び出す。
 
     // Assert
     EXPECT_EQ(1, recording_full); // [確認_正常系] - 全項目の内容で、記録を有効にする結果であること。

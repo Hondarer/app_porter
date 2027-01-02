@@ -889,8 +889,8 @@ TEST_F(potrFlowControlN1WidthTest, turn_mode_refills_on_exhaustion_including_hal
     add_peer(3U);
     ASSERT_EQ(POTR_OK, potr_internal_flow_control_start(&ctx)); // [状態確認] - 開始に成功すること。
     // [状態] - 全体の幅 10、送信中 3 台 (順番の許可)。ピア 1 が残り 10、ピア 2 が残り 5、ピア 3 が残り 0。
-    received(1U, 10U, 1);                                       // 通常 (幅 10): limit 20 (残り 10)
-    received(2U, 20U, 1);                                       // 通常 (幅 5): limit 25 (残り 5)
+    received(1U, 10U, 1); // 通常 (幅 10): limit 20 (残り 10)
+    received(2U, 20U, 1); // 通常 (幅 5): limit 25 (残り 5)
     received(3U, 30U, 1); // 順番切替 (幅 3 < 4)、枠超過 (used=15 >= 10): limit 30 (残り 0)
     clear_records();
     // Pre-Assert

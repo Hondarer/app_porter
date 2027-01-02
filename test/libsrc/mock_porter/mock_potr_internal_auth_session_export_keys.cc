@@ -13,7 +13,7 @@ MOCK_WEAK_IMPL(int, potr_internal_auth_session_export_keys, potr_internal_auth_s
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)
     {
         mock_ret = mock_call->potr_internal_auth_session_export_keys(session, context, context_size,
-                                                                        client_to_server_key, server_to_client_key);
+                                                                     client_to_server_key, server_to_client_key);
     }
     return mock_ret;
 }

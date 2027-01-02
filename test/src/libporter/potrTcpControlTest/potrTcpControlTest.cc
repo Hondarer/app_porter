@@ -98,9 +98,9 @@ TEST(potrTcpControlTest, tcp_locks_cover_fin_and_fin_ack)
     // [手順] - FIN、FIN_ACK を各経路へ書き込む。
     int actual_ret_ack = potr_internal_tcp_send_control_packet(&ctx, &control);
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_fin);  // [確認_正常系] - FIN の送出が成功すること。
-    EXPECT_EQ(POTR_OK, actual_ret_ack);  // [確認_正常系] - FIN_ACK の送出が成功すること。
-    ASSERT_EQ(4U, counters.size());      // [確認_正常系] - 4 回の書き込みを捕捉すること。
+    EXPECT_EQ(POTR_OK, actual_ret_fin); // [確認_正常系] - FIN の送出が成功すること。
+    EXPECT_EQ(POTR_OK, actual_ret_ack); // [確認_正常系] - FIN_ACK の送出が成功すること。
+    ASSERT_EQ(4U, counters.size());     // [確認_正常系] - 4 回の書き込みを捕捉すること。
     for (size_t i = 0; i < counters.size(); i++)
     {
         EXPECT_EQ(4U + i, counters[i]); // [確認_正常系 回数=4] - 経路内で採番順と書き込み順が一致すること。

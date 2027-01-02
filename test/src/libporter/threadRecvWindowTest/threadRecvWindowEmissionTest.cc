@@ -106,8 +106,8 @@ TEST(threadRecvWindowEmissionTest, udp_ping_and_rejects_are_sealed_independently
     test_slot_send_packet(&slot, &reject);
     test_slot_send_packet(&slot, &reject);
     // Assert
-    EXPECT_EQ(8U, nonces.size());                     // [確認_正常系] - すべての nonce が異なること。
-    ASSERT_EQ(8U, emitted.size());                    // [確認_正常系] - 全経路への送出を捕捉できること。
+    EXPECT_EQ(8U, nonces.size());  // [確認_正常系] - すべての nonce が異なること。
+    ASSERT_EQ(8U, emitted.size()); // [確認_正常系] - 全経路への送出を捕捉できること。
     const std::array<int64_t, 8> expected_elapsed_nsec = {500, 600, 700, 800, 1000, 1100, 1300, 1400};
     for (size_t i = 0; i < emitted.size(); i++)
     {

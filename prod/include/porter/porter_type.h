@@ -176,10 +176,10 @@ typedef struct potr_time_setting
  */
 typedef struct potr_member_def
 {
-    uint32_t member_id;               /**< メンバー ID (1 以上、UINT32_MAX 以下)。0 は予約値です。 */
-    uint32_t _pad;                    /**< 8 [byte] アラインメント用の明示パディングです。 */
-    const char *addr[POTR_MAX_PATH];  /**< 経路ごとの固定 IPv4 アドレスまたは CIDR 範囲。未使用経路は NULL。 */
-    const char *cert_name;            /**< 証明書方式で期待する証明書名 (SAN の DNS 名または URI)。省略時は NULL。\n
+    uint32_t member_id;              /**< メンバー ID (1 以上、UINT32_MAX 以下)。0 は予約値です。 */
+    uint32_t _pad;                   /**< 8 [byte] アラインメント用の明示パディングです。 */
+    const char *addr[POTR_MAX_PATH]; /**< 経路ごとの固定 IPv4 アドレスまたは CIDR 範囲。未使用経路は NULL。 */
+    const char *cert_name; /**< 証明書方式で期待する証明書名 (SAN の DNS 名または URI)。省略時は NULL。\n
                                        *   指定した場合は、CA による検証に合格した証明書と pinned_certs に一致した
                                        *   証明書のどちらでも名前を照合し、一致しなければ拒否します。\n
                                        *   省略した場合は、CA による検証では peer_names で照合し、
@@ -320,10 +320,10 @@ typedef struct potr_service_def
  */
 typedef struct potr_global_config
 {
-    uint16_t window_size;              /**< スライディング ウィンドウ サイズ (パケット数)。 */
+    uint16_t window_size; /**< スライディング ウィンドウ サイズ (パケット数)。 */
     uint16_t
         max_payload; /**< 1 パケットで送るペイロードの最大長 [byte]。デフォルト: POTR_DEFAULT_MAX_PAYLOAD。UDP では、自局の NIC の MTU に収まらない場合、サービスを開くときに MTU に合わせて小さくします。相手が受け取れる大きさがこの値より小さい場合は、相手に合わせて小さく送ります。受信できる長さは、この値と POTR_DEFAULT_MAX_PAYLOAD の大きいほうです。 */
-    uint32_t _pad_align8;              /**< reorder_timeout を 8 [byte] 境界に揃える明示パディングです。 */
+    uint32_t _pad_align8; /**< reorder_timeout を 8 [byte] 境界に揃える明示パディングです。 */
     potr_time_setting
         reorder_timeout; /**< 欠番を待つ時間です。過ぎると、再送する通信種別は NACK を送り、RAW の通信種別は欠番を飛ばします。VALUE は全通信種別でその値を使い、ゼロは待ちません。INHERIT は通信種別ごとの既定値 (RAW は POTR_DEFAULT_RAW_REORDER_TIMEOUT_MS、ほかは待たない) を使います。0 で初期化した構造体は VALUE のゼロです。 */
     uint32_t
@@ -467,16 +467,16 @@ typedef struct potr_send_results
 /** @brief 相手ピアの経路ごとの判明したアドレス 1 件です。 */
 typedef struct potr_peer_path_addr
 {
-    size_t path_index;           /**< 経路番号 (0〜POTR_MAX_PATH - 1)。 */
+    size_t path_index;            /**< 経路番号 (0〜POTR_MAX_PATH - 1)。 */
     char address[POTR_ADDR_SIZE]; /**< 判明した IPv4 アドレス文字列 (終端 NUL を含む)。 */
 } potr_peer_path_addr;
 
 /** @brief potr_peer_get_info() が返す相手ピアの情報です。 */
 typedef struct potr_peer_info
 {
-    uint32_t member_id;                        /**< 相手のメンバー ID。 */
-    uint32_t _pad;                             /**< 8 [byte] アラインメント用の明示パディングです。 */
-    size_t path_count;                         /**< paths に格納された有効な経路数。 */
+    uint32_t member_id;                       /**< 相手のメンバー ID。 */
+    uint32_t _pad;                            /**< 8 [byte] アラインメント用の明示パディングです。 */
+    size_t path_count;                        /**< paths に格納された有効な経路数。 */
     potr_peer_path_addr paths[POTR_MAX_PATH]; /**< 経路番号と判明したアドレスの組。 */
 } potr_peer_info;
 
@@ -664,10 +664,10 @@ typedef struct potr_config_issue
     int64_t service_id;          /**< has_service_id が 1 の場合のサービスの ID。0 の場合は 0。 */
     const char *key_path; /**< 誤りのある項目の、RFC 6901 の JSON Pointer の形のパス (例: "/services/1001/dst_port")。
                                       ルートの誤りは空文字列。NULL になりません。 */
-    const char *message;  /**< 理由の文 (英語、1 行)。NULL になりません。 */
-    const char *expected; /**< 期待する範囲または形式 (例: "1..65535")。ない場合は NULL。 */
-    uint32_t line;        /**< 構文の誤りの行 (1 から)。構文の誤り以外は 0。 */
-    uint32_t column;      /**< 構文の誤りの桁 (1 から、byte 単位)。構文の誤り以外は 0。 */
+    const char *message;   /**< 理由の文 (英語、1 行)。NULL になりません。 */
+    const char *expected;  /**< 期待する範囲または形式 (例: "1..65535")。ない場合は NULL。 */
+    uint32_t line;         /**< 構文の誤りの行 (1 から)。構文の誤り以外は 0。 */
+    uint32_t column;       /**< 構文の誤りの桁 (1 から、byte 単位)。構文の誤り以外は 0。 */
     const char *file_path; /**< 誤りがあるファイルのパス (UTF-8)。設定ファイル、またはトレース専用ファイルのパスです。
                                       NULL になりません。 */
 } potr_config_issue;

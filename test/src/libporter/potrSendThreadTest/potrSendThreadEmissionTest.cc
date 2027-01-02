@@ -22,7 +22,7 @@ using namespace testing;
 
 class potrSendThreadEmissionTest : public Test
 {
-protected:
+  protected:
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_porter> mock_porter;
     potr_internal_path_group_result selection = {};
@@ -30,38 +30,38 @@ protected:
     void SetUp() override
     {
         ON_CALL(mock_porter, potr_internal_window_init(_, _, _, _))
-            .WillByDefault([](potr_internal_window *win, uint32_t seq, uint16_t count, uint16_t)
-     {
-         win->base_seq = win->next_seq = seq;
-         win->window_size = count;
-         return POTR_OK;
-     });
+            .WillByDefault(
+                [](potr_internal_window *win, uint32_t seq, uint16_t count, uint16_t)
+                {
+                    win->base_seq = win->next_seq = seq;
+                    win->window_size = count;
+                    return POTR_OK;
+                });
         ON_CALL(mock_porter, potr_internal_window_send_push(_, _))
             .WillByDefault(Invoke(this, &potrSendThreadEmissionTest::store_packet));
         ON_CALL(mock_porter, potr_internal_window_send_get(_, _, _))
             .WillByDefault(Invoke(this, &potrSendThreadEmissionTest::get_packet));
         ON_CALL(mock_porter, potr_internal_path_group_select(_, _, _))
-            .WillByDefault([this](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *out)
-     {
-         // 経路選択と各経路の封緘で、それぞれ単調増加時計を読む。
-         cplat_monotonic_time selected_at = {};
-         if (cplat_monotonic_time_now(&selected_at) != CPLAT_OK)
-         {
-             return POTR_ERR_IO;
-         }
-         *out = selection;
-         return POTR_OK;
-     });
+            .WillByDefault(
+                [this](potr_context *, potr_internal_peer_context *, potr_internal_path_group_result *out)
+                {
+                    // 経路選択と各経路の封緘で、それぞれ単調増加時計を読む。
+                    cplat_monotonic_time selected_at = {};
+                    if (cplat_monotonic_time_now(&selected_at) != CPLAT_OK)
+                    {
+                        return POTR_ERR_IO;
+                    }
+                    *out = selection;
+                    return POTR_OK;
+                });
         ON_CALL(mock_porter, potr_internal_tcp_announce_ping_state_locked(_, _))
             .WillByDefault(Invoke(this, &potrSendThreadEmissionTest::announce_ping));
         ON_CALL(mock_porter, potr_internal_health_send_data_record(_, _, _))
             .WillByDefault([this](potr_context *, int path, cplat_monotonic_time sent_at)
-     {
-         last_send[path] = sent_at;
-     });
+                           { last_send[path] = sent_at; });
     }
 
-private:
+  private:
     std::array<potr_packet, 4> packets = {};
     std::array<std::vector<uint8_t>, 4> payloads;
     bool announced[POTR_MAX_PATH] = {};
@@ -202,9 +202,9 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
     // [状態確認] - 保持された DATA を取り出せること。
     ASSERT_EQ(POTR_OK, potr_internal_window_send_get(&ctx.send_window, 0, &retained));
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret);                    // [確認_正常系] - DATA の送出が成功すること。
-    EXPECT_EQ(2U, nonces.size());                     // [確認_正常系] - すべての nonce が異なること。
-    ASSERT_EQ(2U, emitted.size());                    // [確認_正常系] - 全経路への送出を捕捉できること。
+    EXPECT_EQ(POTR_OK, actual_ret);                     // [確認_正常系] - DATA の送出が成功すること。
+    EXPECT_EQ(2U, nonces.size());                       // [確認_正常系] - すべての nonce が異なること。
+    ASSERT_EQ(2U, emitted.size());                      // [確認_正常系] - 全経路への送出を捕捉できること。
     EXPECT_EQ(2U, cplat_ntoh16(retained.payload_size)); // [確認_正常系] - ウィンドウは認証タグを保持しないこと。
     // [確認_正常系] - ウィンドウは暗号化フラグを保持しないこと。
     EXPECT_EQ(POTR_FLAG_DATA, cplat_ntoh16(retained.flags));
@@ -216,20 +216,19 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
         potr_packet packet = {};
         // [確認_正常系 回数=2] - 各送出ワイヤーが解析可能であること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&packet, emitted[i].data(), emitted[i].size()));
-        EXPECT_EQ(2U + i, packet.tx_counter); // [確認_正常系 回数=2] - 経路複製でも採番すること。
+        EXPECT_EQ(2U + i, packet.tx_counter);                      // [確認_正常系 回数=2] - 経路複製でも採番すること。
         EXPECT_EQ(10 + static_cast<int64_t>(i), packet.tx_tv_sec); // [確認_正常系 回数=2] - 実時刻を取得し直すこと。
         // [確認_正常系 回数=2] - packet.time_state が POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID と一致すること。
         EXPECT_EQ(POTR_TIME_STATE_TX_UTC_VALID | POTR_TIME_STATE_ELAPSED_VALID, packet.time_state);
         EXPECT_EQ(0, packet.elapsed_sec); // [確認_正常系 回数=2] - packet.elapsed_sec が 0 であること。
         EXPECT_EQ(expected_elapsed_nsec[i], packet.elapsed_nsec); // [確認_正常系 回数=2] - 経過時間を取得し直すこと。
-        EXPECT_EQ(0U, packet.seq_num); // [確認_正常系 回数=2] - DATA の通番を保持すること。
+        EXPECT_EQ(0U, packet.seq_num);                            // [確認_正常系 回数=2] - DATA の通番を保持すること。
     }
     // Cleanup
     potr_internal_window_dispose(&ctx.send_window);
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }
-
 
 // PING、DATA の封緘から書き込みまでを経路ごとの送信ロック内で行うことの確認
 TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
@@ -333,7 +332,6 @@ TEST_F(potrSendThreadEmissionTest, tcp_locks_cover_ping_and_data)
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }
 
-
 // DATA を最優先グループに送ることの確認
 TEST_F(potrSendThreadEmissionTest, selected_data_paths)
 {
@@ -408,7 +406,6 @@ TEST_F(potrSendThreadEmissionTest, selected_data_paths)
     delegate_real_cplat_local_lock_dispose(ctx.send_window_mutex);
     delegate_real_cplat_local_lock_dispose(ctx.callback_mutex);
 }
-
 
 // TCP 切り替え時に保持範囲内の DATA を新グループへ通番順に送り直すことの確認
 TEST_F(potrSendThreadEmissionTest, tcp_failover_replays_retained_window_before_new_data)

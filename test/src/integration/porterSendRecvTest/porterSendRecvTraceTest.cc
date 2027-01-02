@@ -288,7 +288,8 @@ TEST_F(porterSendRecvTraceTest, udp_data_and_fin_are_recorded_on_both_sides)
     {
         // [手順] - 8 バイトのメッセージを、送出の完了を待つ指定で 3 回送る。
         // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_send(sender, POTR_PEER_NA, message, sizeof(message), POTR_SEND_BLOCKING, nullptr));
+        ASSERT_EQ(POTR_OK,
+                  potr_service_send(sender, POTR_PEER_NA, message, sizeof(message), POTR_SEND_BLOCKING, nullptr));
     }
 
     // [状態確認] - 受信側が 3 件のメッセージを受け取ること。
@@ -372,7 +373,8 @@ TEST_F(porterSendRecvTraceTest, tcp_frames_fin_and_fin_ack_are_recorded_on_both_
     {
         // [手順] - 8 バイトのメッセージを、送出の完了を待つ指定で 3 回送る。
         // [状態確認] - potr_service_send() の戻り値が POTR_OK であること。
-        ASSERT_EQ(POTR_OK, potr_service_send(sender, POTR_PEER_NA, message, sizeof(message), POTR_SEND_BLOCKING, nullptr));
+        ASSERT_EQ(POTR_OK,
+                  potr_service_send(sender, POTR_PEER_NA, message, sizeof(message), POTR_SEND_BLOCKING, nullptr));
     }
 
     // [状態確認] - 受信側が 3 件のメッセージを受け取ること。

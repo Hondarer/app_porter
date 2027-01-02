@@ -32,8 +32,8 @@
                  int(POTR_API *)(potr_context * handle, const potr_block_peer *peer, size_t path_index)) \
     EXPORT_ENTRY(potr_service_unblock, \
                  int(POTR_API *)(potr_context * handle, const potr_block_peer *peer, size_t path_index)) \
-    EXPORT_ENTRY(potr_service_get_blocks, int(POTR_API *)(potr_context * handle, potr_block_info * items, \
-                                                          size_t capacity, size_t *total)) \
+    EXPORT_ENTRY(potr_service_get_blocks, \
+                 int(POTR_API *)(potr_context * handle, potr_block_info * items, size_t capacity, size_t *total)) \
     EXPORT_ENTRY(potr_peer_connect, int(POTR_API *)(potr_context * handle, const potr_block_peer *peer)) \
     EXPORT_ENTRY(potr_service_close, int(POTR_API *)(potr_context * handle)) \
     EXPORT_ENTRY(potr_tracer_get, cplat_tracer *(POTR_API *)(void)) \
@@ -57,7 +57,7 @@
     EXPORT_ENTRY(potr_peer_find_by_address, \
                  int(POTR_API *)(potr_context * handle, const char *address, potr_peer_id *peer_id_out)) \
     EXPORT_ENTRY(potr_peer_get_info, \
-                 int(POTR_API *)(potr_context * handle, potr_peer_id peer_id, potr_peer_info *info_out))
+                 int(POTR_API *)(potr_context * handle, potr_peer_id peer_id, potr_peer_info * info_out))
 
 // libporter が公開エクスポートすべき変数の一覧。
 // 現時点ではエントリなし (公開ヘッダーに dllexport 付きの変数エクスポートが存在しないため)。

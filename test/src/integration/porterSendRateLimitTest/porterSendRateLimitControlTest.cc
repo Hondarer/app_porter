@@ -300,7 +300,7 @@ TEST_P(porterSendRateLimitControlTest, control_packets_are_sent_while_budget_is_
     const auto close_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - closing).count();
 
     // Assert
-    EXPECT_TRUE(received);                   // [確認_正常系] - 失われた 1 件も再送され、40 件がすべて届くこと。
+    EXPECT_TRUE(received); // [確認_正常系] - 失われた 1 件も再送され、40 件がすべて届くこと。
     // [確認_正常系] - 接続を保つ間の PING の数が、経過時間を PING の間隔で割った数と、端数の 2 個の和以下であること。
     EXPECT_GE(idle_ms / static_cast<int64_t>(kPingIntervalMs) + 2, pings);
     EXPECT_EQ(0, disconnected_before_close); // [確認_正常系] - 閉じるまで、どちらの局も切断を通知しないこと。

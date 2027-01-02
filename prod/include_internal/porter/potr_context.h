@@ -458,12 +458,12 @@ typedef struct potr_internal_peer_context
     int send_lost_result; /**< 途中の断片を送れなかったメッセージの残りを捨てている間は、その理由。peers_mutex で保護。 */
 
     /* フラグメント結合 (ピアごと独立) */
-    uint8_t *frag_buf;   /**< フラグメント結合バッファー (動的確保)。 */
-    size_t frag_buf_size; /**< 現在のデータ長。 */
+    uint8_t *frag_buf;        /**< フラグメント結合バッファー (動的確保)。 */
+    size_t frag_buf_size;     /**< 現在のデータ長。 */
     size_t frag_packet_count; /**< 結合中のフラグメントが届いたパケットの数。 */
-    int frag_compressed; /**< 圧縮フラグ (非 0: 圧縮あり)。 */
-    uint32_t frag_first_seq; /**< 結合中のメッセージの、先頭の断片が載っていた DATA の番号。 */
-    uint32_t _pad_frag;      /**< パディング (path_last_recv_at などの 8 [byte] 境界を保つ)。 */
+    int frag_compressed;      /**< 圧縮フラグ (非 0: 圧縮あり)。 */
+    uint32_t frag_first_seq;  /**< 結合中のメッセージの、先頭の断片が載っていた DATA の番号。 */
+    uint32_t _pad_frag;       /**< パディング (path_last_recv_at などの 8 [byte] 境界を保つ)。 */
 
     /* ヘルス チェック */
     cplat_atomic_i32 health_alive; /**< 疎通状態 (1: alive, 0: dead/未接続)。アトミックに読み書きします。 */
@@ -529,7 +529,7 @@ typedef struct potr_internal_peer_context
      */
     cplat_ipv4_endpoint dest_addr
         [POTR_MAX_PATH]; /**< 送信先エンドポイント (インデックス = ctx->sock[] のインデックス)。未使用スロットは endpoint_is_unset() が真。 */
-    int n_paths;         /**< アクティブ パス数。ループ境界には使わず管理カウンターとして使用します。 */
+    int n_paths; /**< アクティブ パス数。ループ境界には使わず管理カウンターとして使用します。 */
     cplat_atomic_u32
         payload_limit; /**< このピアが知らせた「自局の上限」[byte]。0 は不明。受信スレッドが書き、potr_internal_send_payload_limit() で読みます。 */
     potr_internal_optional_monotonic_time
@@ -538,15 +538,15 @@ typedef struct potr_internal_peer_context
         health_backlog; /**< 監視の期限の後に、届いているデータグラムを読み終えるのを待つ状態。 */
 
     /* GROUP 固有フィールド (is_group_type(ctx->service.type) のとき有効) */
-    uint32_t member_id;       /**< 相手のメンバー ID。 */
-    int is_fixed;             /**< 1: 固定メンバー (open 時に作成し常駐)、0: 範囲の端局 (認識時に作成し切断で解放)。 */
-    int recv_allocated;       /**< 1: 受信状態 (recv_window, frag_buf) を確保済み、0: 未確保。 */
+    uint32_t member_id; /**< 相手のメンバー ID。 */
+    int is_fixed;       /**< 1: 固定メンバー (open 時に作成し常駐)、0: 範囲の端局 (認識時に作成し切断で解放)。 */
+    int recv_allocated; /**< 1: 受信状態 (recv_window, frag_buf) を確保済み、0: 未確保。 */
     potr_internal_released_kind
         released_kind;       /**< 固定の相手を切断した種別。切断の後に有効なパケットを受け入れるまで保持。 */
     int cert_pending_notify; /**< 証明書方式でハンドシェイク完了後、最初の有効な PING/DATA 受信前か。 */
-    potr_internal_recv_rebase recv_rebase;   /**< 次の有効な PING/DATA で受信ウィンドウの基点を合わせ直すか。 */
-    cplat_monotonic_time released_expire_at; /**< 固定の相手の切断から監視の期限が過ぎる時刻。 */
-    uint8_t learned_path[POTR_MAX_PATH];     /**< 範囲の端局で過去に学習した経路の印。 */
+    potr_internal_recv_rebase recv_rebase;           /**< 次の有効な PING/DATA で受信ウィンドウの基点を合わせ直すか。 */
+    cplat_monotonic_time released_expire_at;         /**< 固定の相手の切断から監視の期限が過ぎる時刻。 */
+    uint8_t learned_path[POTR_MAX_PATH];             /**< 範囲の端局で過去に学習した経路の印。 */
     cplat_ipv4_endpoint learned_addr[POTR_MAX_PATH]; /**< 範囲の端局で過去に学習した送信元アドレス。 */
     uint64_t send_drop_epoch;                        /**< 未送信データの破棄を検出する世代番号。peers_mutex で保護。 */
     uint64_t
@@ -859,11 +859,11 @@ typedef struct potr_internal_path_thread_arg
 /** 送信ヘルス判定で共有する最終 PING / DATA 送信時刻です。health_mutex[0] で保護します。 */
 typedef struct potr_internal_health_send_state
 {
-    cplat_monotonic_time last_ping_send_at;       /**< 最後に送出した PING の単調時刻。 */
+    cplat_monotonic_time last_ping_send_at; /**< 最後に送出した PING の単調時刻。 */
     cplat_monotonic_time
-        last_valid_data_send_at; /**< 最後に送出した有効 DATA の単調時刻。片方向の RAW だけが記録します。 */
-    int has_last_ping_send;                       /**< PING 送出時刻が設定済みか。 */
-    int has_last_valid_data_send;                 /**< 有効 DATA 送出時刻が設定済みか。 */
+        last_valid_data_send_at;  /**< 最後に送出した有効 DATA の単調時刻。片方向の RAW だけが記録します。 */
+    int has_last_ping_send;       /**< PING 送出時刻が設定済みか。 */
+    int has_last_valid_data_send; /**< 有効 DATA 送出時刻が設定済みか。 */
 } potr_internal_health_send_state;
 
 /** 通信記録の受付と書き出しを担う不透明型です。定義は porter/trace/trace_recorder.h にあります。 */
@@ -1011,8 +1011,8 @@ struct potr_context
     potr_internal_path_group_state path_group_state; /**< 選択状態。callback_mutex で保護。 */
     cplat_monotonic_time started_at;                 /**< 起動時の単調時刻。スレッド起動後は不変。 */
     potr_internal_optional_monotonic_time
-        next_report_at;       /**< 次の報告予定時刻。未設定は予定なし。UDP 受信スレッドだけが使用。 */
-    int report_received;      /**< REPORT を一度以上受理したか。callback_mutex で保護。 */
+        next_report_at;  /**< 次の報告予定時刻。未設定は予定なし。UDP 受信スレッドだけが使用。 */
+    int report_received; /**< REPORT を一度以上受理したか。callback_mutex で保護。 */
     uint32_t
         flow_receive_buffer_width; /**< 受信側: OS の受信バッファーに基づく受信バッファーの幅 [パケット]。0 = 幅なし。 */
     potr_internal_optional_monotonic_time
@@ -1110,7 +1110,7 @@ struct potr_context
     cplat_atomic_u64
         receive_fin_seq; /**< unicast_bidir で、FIN に載せる、次に受け取る番号。受信スレッドが書き、閉じる処理が読みます。アトミックに読み書きします。 */
 
-    int send_has_data;          /**< 現セッションで DATA を 1 件以上送信済みか (1: 送信済み, 0: 未送信)。 */
+    int send_has_data; /**< 現セッションで DATA を 1 件以上送信済みか (1: 送信済み, 0: 未送信)。 */
     cplat_atomic_i32
         close_requested;        /**< potr_service_close 開始後の新規送信禁止フラグ。アトミックに読み書きします。 */
     int tcp_close_waiting_ack;  /**< TCP close が FIN_ACK 待機中か。tcp_close_mutex の下でだけ読み書きします。 */

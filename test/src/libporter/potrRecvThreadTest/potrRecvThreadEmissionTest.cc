@@ -60,14 +60,10 @@ static void use_receive_dependencies(Mock_porter &mock_porter, const uint8_t *ke
     ON_CALL(mock_porter, thread_recv_authenticate_packet(_, _, _, _, _))
         .WillByDefault(
             [key](potr_context *ctx, potr_packet *packet, const uint8_t *wire, const char *, int)
-            {
-                return potr_internal_packet_open(packet, wire, key, ctx->recv_crypto_buf, ctx->recv_payload_capacity);
-            });
+            { return potr_internal_packet_open(packet, wire, key, ctx->recv_crypto_buf, ctx->recv_payload_capacity); });
     ON_CALL(mock_porter, thread_recv_replay_packet(_, _, _))
         .WillByDefault([](potr_internal_replay_window *window, const potr_packet *packet, const uint8_t *)
- {
-     return potr_internal_replay_window_accept(window, packet);
- });
+                       { return potr_internal_replay_window_accept(window, packet); });
 }
 
 // 認証後のリプレイ破棄で経路と受信ウィンドウとセッションを変更しないことの確認

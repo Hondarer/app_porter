@@ -467,9 +467,7 @@ TEST(tcpServerWindowsTest, module_path_rejects_failure_and_truncation)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_malloc() が expected_capacity を指定して 3 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から製品 (prod) の処理へ委譲する。
-    EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity))
-        .Times(3)
-        .WillRepeatedly(delegate_real_cplat_malloc);
+    EXPECT_CALL(mock_cplat, cplat_malloc(expected_capacity)).Times(3).WillRepeatedly(delegate_real_cplat_malloc);
     // [Pre-Assert確認_異常系] - GetModuleFileNameU() が nullptr、nullptr 以外、expected_capacity を指定して 3 回呼び出されること。
     // [Pre-Assert手順] - GetModuleFileNameU() から 1 回目は 0、2 回目は expected_capacity、3 回目は expected_capacity + 1 を返す。
     EXPECT_CALL(mock_cplat, GetModuleFileNameU(nullptr, NotNull(), expected_capacity))

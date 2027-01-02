@@ -1121,8 +1121,8 @@ TEST_F(ConfigTraceDecodeService, OwnEntry_DecodesAllItems)
     EXPECT_EQ(1, found);          // [確認_正常系] - found が 1 であること。
     EXPECT_EQ(1, config.enabled); // [確認_正常系] - enabled が 1 であること。
     EXPECT_EQ(POTR_TRACE_VERBOSITY_HEAD_N,
-              config.verbosity);        // [確認_正常系] - verbosity が POTR_TRACE_VERBOSITY_HEAD_N であること。
-    EXPECT_EQ(128U, config.head_size);  // [確認_正常系] - head_size が 128 であること。
+              config.verbosity);       // [確認_正常系] - verbosity が POTR_TRACE_VERBOSITY_HEAD_N であること。
+    EXPECT_EQ(128U, config.head_size); // [確認_正常系] - head_size が 128 であること。
     // [確認_正常系] - allow_body_types が PING と HANDSHAKE の OR であること。
     EXPECT_EQ(static_cast<uint32_t>(POTR_TRACE_BODY_PING) | static_cast<uint32_t>(POTR_TRACE_BODY_HANDSHAKE),
               config.allow_body_types);
@@ -1150,12 +1150,12 @@ TEST_F(ConfigTraceDecodeService, NoOwnEntry_ReturnsDefaultsAndNotFound)
         decode(text); // [手順] - サービス 1001 を指定して potr_internal_trace_config_decode_service() を呼び出す。
 
     // Assert
-    EXPECT_EQ(POTR_OK, ret);                      // [確認_正常系] - 戻り値が POTR_OK であること。
-    EXPECT_EQ(0, found);                          // [確認_正常系] - found が 0 であること。
-    EXPECT_EQ(nullptr, config.output_dir);        // [確認_正常系] - output_dir が nullptr (既定値) であること。
-    EXPECT_EQ(67108864U, config.file_size_limit); // [確認_正常系] - file_size_limit が既定の 67108864 であること。
-    EXPECT_EQ(10U, config.generations);           // [確認_正常系] - generations が既定の 10 であること。
-    EXPECT_EQ(16777216U, config.buffer_limit);    // [確認_正常系] - buffer_limit が既定の 16777216 であること。
+    EXPECT_EQ(POTR_OK, ret);                       // [確認_正常系] - 戻り値が POTR_OK であること。
+    EXPECT_EQ(0, found);                           // [確認_正常系] - found が 0 であること。
+    EXPECT_EQ(nullptr, config.output_dir);         // [確認_正常系] - output_dir が nullptr (既定値) であること。
+    EXPECT_EQ(67108864U, config.file_size_limit);  // [確認_正常系] - file_size_limit が既定の 67108864 であること。
+    EXPECT_EQ(10U, config.generations);            // [確認_正常系] - generations が既定の 10 であること。
+    EXPECT_EQ(16777216U, config.buffer_limit);     // [確認_正常系] - buffer_limit が既定の 16777216 であること。
     EXPECT_EQ(1073741824U, config.min_free_space); // [確認_正常系] - min_free_space が既定の 1073741824 であること。
 }
 

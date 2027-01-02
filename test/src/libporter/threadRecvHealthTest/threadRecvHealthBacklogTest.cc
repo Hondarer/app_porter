@@ -239,7 +239,7 @@ TEST_P(threadRecvHealthBacklogTest, arrived_ping_keeps_connection)
     // [状態] - 2 つの経路で PING を受けた状態にする。
     receivePing(0U, 0);
     receivePing(0U, 1);
-    check(kTimeoutMs);  // [状態] - 期限を過ぎ、届いていた分を読み終えるのを待っている状態にする。
+    check(kTimeoutMs); // [状態] - 期限を過ぎ、届いていた分を読み終えるのを待っている状態にする。
 
     // Pre-Assert
 

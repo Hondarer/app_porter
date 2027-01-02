@@ -155,7 +155,7 @@ TEST_F(receiverReportPayloadLimitTest, counts_receiver_known_only_by_nack)
     now_sec = 109;
     accept(1U, 1376U);
     accept(2U, 600U, POTR_FLAG_NACK);
-    now_sec = 118;                    // [手順] - 最後の NACK から 9 秒後に、送信のときの走査を行う。
+    now_sec = 118; // [手順] - 最後の NACK から 9 秒後に、送信のときの走査を行う。
     (void)potr_internal_receiver_groups_locked(&ctx, cplat_monotonic_time{now_sec, 0});
     const uint32_t kept_limit = peer_limit();
     now_sec = 119;

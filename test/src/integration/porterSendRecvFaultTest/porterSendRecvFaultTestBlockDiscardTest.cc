@@ -91,16 +91,16 @@ TEST(porterSendRecvFaultTestBlockDiscardTest, blocked_sender_discards_unsent_and
     const std::vector<uint8_t> after = peer.receiveData(10000);
 
     // Assert
-    EXPECT_EQ(POTR_OK, first_ret);                  // [確認_正常系] - first_ret が POTR_OK であること。
-    EXPECT_TRUE(first_nack);                        // [確認_正常系] - first_nack が true であること。
-    EXPECT_EQ(POTR_OK, queued_ret);                 // [確認_正常系] - queued_ret が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, block_ret);                  // [確認_正常系] - block_ret が POTR_OK であること。
-    EXPECT_EQ(POTR_OK, unblock_ret);                // [確認_正常系] - unblock_ret が POTR_OK であること。
-    EXPECT_EQ(0U, unsent.size());                   // [確認_正常系] - "queued" の DATA が届かないこと。
-    EXPECT_TRUE(second_nack);                       // [確認_正常系] - second_nack が true であること。
-    EXPECT_EQ(0U, retained.size());                 // [確認_正常系] - "first" の DATA を再送しないこと。
-    EXPECT_EQ(POTR_OK, after_ret);                  // [確認_正常系] - after_ret が POTR_OK であること。
-    EXPECT_NE(0U, after.size());                    // [確認_正常系] - "after" の DATA が届くこと。
+    EXPECT_EQ(POTR_OK, first_ret);   // [確認_正常系] - first_ret が POTR_OK であること。
+    EXPECT_TRUE(first_nack);         // [確認_正常系] - first_nack が true であること。
+    EXPECT_EQ(POTR_OK, queued_ret);  // [確認_正常系] - queued_ret が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, block_ret);   // [確認_正常系] - block_ret が POTR_OK であること。
+    EXPECT_EQ(POTR_OK, unblock_ret); // [確認_正常系] - unblock_ret が POTR_OK であること。
+    EXPECT_EQ(0U, unsent.size());    // [確認_正常系] - "queued" の DATA が届かないこと。
+    EXPECT_TRUE(second_nack);        // [確認_正常系] - second_nack が true であること。
+    EXPECT_EQ(0U, retained.size());  // [確認_正常系] - "first" の DATA を再送しないこと。
+    EXPECT_EQ(POTR_OK, after_ret);   // [確認_正常系] - after_ret が POTR_OK であること。
+    EXPECT_NE(0U, after.size());     // [確認_正常系] - "after" の DATA が届くこと。
 
     // [確認_異常系] - "queued" を捨てたため、sender を閉じる戻り値が POTR_ERR_DISCONNECTED であること。
     EXPECT_EQ(POTR_ERR_DISCONNECTED, potr_service_close(sender));

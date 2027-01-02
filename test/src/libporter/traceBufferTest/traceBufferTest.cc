@@ -177,9 +177,9 @@ TEST_F(TraceBufferTest, Suppress_KeptAboveFiftyPercentAndReleasedAtFifty)
     // [状態] - 記録を始める。
     // [状態確認] - potr_internal_trace_buffer_start() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_trace_buffer_start(&buffer));
-    push_sized(99U, 0);                                                     // [状態] - 99 バイトの記録を 1 件積む。
-    push_sized(100U, 0);                                                    // [状態] - 100 バイトの記録を 1 件積む。
-    push_sized(101U, 0);                                                    // [状態] - 101 バイトの記録を 1 件積む。
+    push_sized(99U, 0);  // [状態] - 99 バイトの記録を 1 件積む。
+    push_sized(100U, 0); // [状態] - 100 バイトの記録を 1 件積む。
+    push_sized(101U, 0); // [状態] - 101 バイトの記録を 1 件積む。
     for (int i = 0; i < 5; i++)
     {
         push_sized(100U, 0); // [状態] - 100 バイトの記録を 5 件積む (使用量 800。抑制が始まる)。

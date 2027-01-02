@@ -6,7 +6,8 @@
 #include <mock_porter.h>
 #include <porter/porter_result.h>
 
-MOCK_WEAK_IMPL(int, potr_internal_auth_session_set_expected_peer_name, potr_internal_auth_session *session, const char *name)
+MOCK_WEAK_IMPL(int, potr_internal_auth_session_set_expected_peer_name, potr_internal_auth_session *session,
+               const char *name)
 {
     int mock_ret = POTR_OK;
     if (auto mock_call = TESTFW_MOCK_ACQUIRE(_mock_porter); mock_call)

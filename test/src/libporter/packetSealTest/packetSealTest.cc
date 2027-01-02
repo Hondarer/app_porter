@@ -53,8 +53,8 @@ TEST(packetSealTest, plaintext_round_trip)
     // [確認_正常系] - ヘッダー長が 96 [byte]であること。
     EXPECT_EQ(POTR_PACKET_HEADER_SIZE + sizeof(payload), wire_size);
     EXPECT_EQ(96U, POTR_PACKET_HEADER_SIZE); // [確認_正常系] - ヘッダー定数が 96 であること。
-    EXPECT_EQ(0U, opened.tx_counter); // [確認_正常系] - 最初の送出通番が 0 であること。
-    EXPECT_EQ(9U, opened.seq_num);    // [確認_正常系] - DATA 通番を保持すること。
+    EXPECT_EQ(0U, opened.tx_counter);        // [確認_正常系] - 最初の送出通番が 0 であること。
+    EXPECT_EQ(9U, opened.seq_num);           // [確認_正常系] - DATA 通番を保持すること。
     EXPECT_EQ(0, std::memcmp(payload, opened.payload, sizeof(payload))); // [確認_正常系] - 平文が一致すること。
 }
 
@@ -83,11 +83,11 @@ TEST(packetSealTest, encrypted_round_trip)
     // [手順] - 暗号化して開封する。
     int actual_ret_open = potr_internal_packet_open(&opened, wire, key, plaintext, sizeof(plaintext));
     // Assert
-    EXPECT_EQ(POTR_OK, actual_ret_seal);            // [確認_正常系] - 暗号化が成功すること。
-    EXPECT_EQ(POTR_OK, actual_ret_open);            // [確認_正常系] - 認証と復号が成功すること。
+    EXPECT_EQ(POTR_OK, actual_ret_seal);             // [確認_正常系] - 暗号化が成功すること。
+    EXPECT_EQ(POTR_OK, actual_ret_open);             // [確認_正常系] - 認証と復号が成功すること。
     EXPECT_EQ(sizeof(payload), opened.payload_size); // [確認_正常系] - 認証タグを除いた長さになること。
     EXPECT_EQ(0, std::memcmp(payload, opened.payload, sizeof(payload))); // [確認_正常系] - 平文が復元されること。
-    EXPECT_EQ(POTR_FLAG_DATA, opened.flags);                      // [確認_正常系] - 認証後に暗号化フラグを除くこと。
+    EXPECT_EQ(POTR_FLAG_DATA, opened.flags);                       // [確認_正常系] - 認証後に暗号化フラグを除くこと。
     EXPECT_EQ(sizeof(payload), cplat_ntoh16(packet.payload_size)); // [確認_正常系] - 封緘元は平文のままであること。
 }
 
@@ -532,7 +532,7 @@ TEST(packetSealTest, concurrent_sealing_does_not_duplicate_counters)
     {
         EXPECT_EQ(0, failure); // [確認_正常系 回数=4] - 各スレッドで封緘と解析の失敗がないこと。
     }
-    EXPECT_EQ(256U, unique.size()); // [確認_正常系] - 256 回の通番がすべて異なること。
+    EXPECT_EQ(256U, unique.size());         // [確認_正常系] - 256 回の通番がすべて異なること。
     EXPECT_EQ(0U, session.next_counter_hi); // [確認_正常系] - session.next_counter_hi が 0 であること。
     // [確認_正常系] - session.next_counter_lo が 256 であること。(送出した回数だけ番号が進むことの確認)
     EXPECT_EQ(256U, session.next_counter_lo);
@@ -796,36 +796,36 @@ TEST(packetSealTest, psk_derive_session_key_separates_context_and_is_determinist
     uint8_t k_gen1[POTR_CRYPTO_KEY_SIZE] = {};
     // [手順] - 基準の条件を指定して potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_base));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                            2U, gen0, k_base));
     // [手順] - 基準と同じ条件をもう一度指定して potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_same));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                            2U, gen0, k_same));
     // [手順] - サービス ID だけを 1002 に変えて potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1002, 1U, 10, 20, 30U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_svc));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1002, 1U, 10, 20, 30U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                            2U, gen0, k_svc));
     // [手順] - 送信者のメンバー ID だけを 9 に変えて potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 9U, 10, 20, 30U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_sender));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 9U, 10, 20, 30U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                            2U, gen0, k_sender));
     // [手順] - セッション識別子だけを 31 に変えて potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 31U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen0, k_session));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 31U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                            2U, gen0, k_session));
     // [手順] - 宛先の種別を共有に、宛先のメンバー ID を 0 に変えて potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
-                                                            POTR_INTERNAL_PSK_DEST_SHARED, 0U, gen0, k_shared));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U, POTR_INTERNAL_PSK_DEST_SHARED,
+                                                            0U, gen0, k_shared));
     // [手順] - 宛先のメンバー ID だけを 3 に変えて potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 3U, gen0, k_dest));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                            3U, gen0, k_dest));
     // [手順] - 鍵の世代だけを 1 に変えて potr_internal_psk_derive_session_key() を呼び出す。
     // [状態確認] - potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U, gen1, k_gen1));
+    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(psk, 1001, 1U, 10, 20, 30U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                            2U, gen1, k_gen1));
 
     // Assert
     // [確認_正常系] - k_same が k_base と一致すること。(同じ条件から同じ鍵を導出することの確認)
@@ -849,7 +849,8 @@ TEST(packetSealTest, psk_derive_session_key_separates_context_and_is_determinist
     // [確認_正常系] - multicast の POTR_ROLE_RECEIVER が受けるパケットに対する potr_internal_psk_packet_dest() の戻り値が POTR_INTERNAL_PSK_DEST_SHARED であること。
     EXPECT_EQ(POTR_INTERNAL_PSK_DEST_SHARED, potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 0));
     // [確認_正常系] - multicast の POTR_ROLE_RECEIVER が送るパケットに対する potr_internal_psk_packet_dest() の戻り値が POTR_INTERNAL_PSK_DEST_UNICAST であること。
-    EXPECT_EQ(POTR_INTERNAL_PSK_DEST_UNICAST, potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 1));
+    EXPECT_EQ(POTR_INTERNAL_PSK_DEST_UNICAST,
+              potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_RECEIVER, 1));
     // [確認_正常系] - multicast の POTR_ROLE_SENDER が受けるパケットに対する potr_internal_psk_packet_dest() の戻り値が POTR_INTERNAL_PSK_DEST_UNICAST であること。
     EXPECT_EQ(POTR_INTERNAL_PSK_DEST_UNICAST, potr_internal_psk_packet_dest(POTR_TYPE_MULTICAST, POTR_ROLE_SENDER, 0));
 }
@@ -1005,7 +1006,7 @@ TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&p_after, wire_after, size_after));
     // [状態確認] - 境界前のパケットに対する potr_internal_packet_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&p_before, wire_before, size_before));
-    EXPECT_EQ(UINT64_C(1) << 23, p_after.tx_counter);       // [確認_正常系] - 境界後の番号が 2^23 であること。
+    EXPECT_EQ(UINT64_C(1) << 23, p_after.tx_counter);         // [確認_正常系] - 境界後の番号が 2^23 であること。
     EXPECT_EQ((UINT64_C(1) << 23) - 1U, p_before.tx_counter); // [確認_正常系] - 境界前の番号が 2^23 - 1 であること。
 
     uint8_t rx_key[POTR_CRYPTO_KEY_SIZE] = {};
@@ -1014,9 +1015,9 @@ TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder
     // [確認_正常系] - 復元した境界後の番号の鍵の世代が 1 であること。
     EXPECT_EQ(1U, potr_internal_u128_key_generation(full_after).lo);
     // [状態確認] - 境界後の番号の世代を指定した potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
-                                                            potr_internal_u128_key_generation(full_after), rx_key));
+    ASSERT_EQ(POTR_OK,
+              potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                   2U, potr_internal_u128_key_generation(full_after), rx_key));
     // [確認_正常系] - 境界後のパケットに対する potr_internal_packet_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_after, wire_after, rx_key, plain, sizeof(plain)));
     // [確認_正常系] - 境界後のパケットに対する potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
@@ -1028,9 +1029,9 @@ TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder
     // [確認_正常系] - 復元した境界前の番号の鍵の世代が 0 であること。
     EXPECT_EQ(0U, potr_internal_u128_key_generation(full_before).lo);
     // [状態確認] - 境界前の番号の世代を指定した potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
-                                                            potr_internal_u128_key_generation(full_before), rx_key));
+    ASSERT_EQ(POTR_OK,
+              potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                   2U, potr_internal_u128_key_generation(full_before), rx_key));
     // [確認_正常系] - 境界前のパケットに対する potr_internal_packet_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_before, wire_before, rx_key, plain, sizeof(plain)));
     // [確認_正常系] - 境界前のパケットに対する potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。(順序が逆転しても窓の中なら受理することの確認)
@@ -1059,31 +1060,32 @@ TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&p_post, wire_post_wrap, sz_post));
     EXPECT_EQ(UINT32_MAX, p_pre.tx_counter_high); // [確認_正常系] - p_pre.tx_counter_high が UINT32_MAX であること。
     EXPECT_EQ(UINT64_MAX, p_pre.tx_counter);      // [確認_正常系] - p_pre.tx_counter が UINT64_MAX であること。
-    EXPECT_EQ(0U, p_post.tx_counter_high); // [確認_正常系] - 2^96 でヘッダー番号が 0 に戻ること。
-    EXPECT_EQ(0U, p_post.tx_counter);      // [確認_正常系] - p_post.tx_counter が 0 であること。
+    EXPECT_EQ(0U, p_post.tx_counter_high);        // [確認_正常系] - 2^96 でヘッダー番号が 0 に戻ること。
+    EXPECT_EQ(0U, p_post.tx_counter);             // [確認_正常系] - p_post.tx_counter が 0 であること。
 
     // 受信側で 2^96 - 1 を受理した後、ヘッダー 0 のパケットを 2^96 として復元・復号・受理
     potr_internal_u128 pre_full = {UINT64_C(0xFFFFFFFF), UINT64_MAX};
     potr_internal_u128 post_full = {UINT64_C(0x100000000), 0U};
     potr_internal_replay_window wrap_win = {};
     // [状態確認] - 番号 2^96 - 1 の世代を指定した potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
-                                                            potr_internal_u128_key_generation(pre_full), rx_key));
+    ASSERT_EQ(POTR_OK,
+              potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                   2U, potr_internal_u128_key_generation(pre_full), rx_key));
     // [確認_正常系] - 番号 2^96 - 1 のパケットに対する potr_internal_packet_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_pre, wire_pre_wrap, rx_key, plain, sizeof(plain)));
     // [確認_正常系] - 番号 2^96 - 1 のパケットに対する potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
     EXPECT_EQ(POTR_OK, potr_internal_replay_window_accept_full(&wrap_win, &p_pre, pre_full));
 
     potr_internal_u128 expected = potr_internal_replay_window_expected(&wrap_win, &p_post);
-    potr_internal_u128 reconstructed = potr_internal_u128_reconstruct(expected, p_post.tx_counter_high, p_post.tx_counter);
+    potr_internal_u128 reconstructed =
+        potr_internal_u128_reconstruct(expected, p_post.tx_counter_high, p_post.tx_counter);
     EXPECT_EQ(post_full.hi, reconstructed.hi); // [確認_正常系] - reconstructed.hi が post_full.hi と一致すること。
     // [確認_正常系] - reconstructed.lo が post_full.lo と一致すること。(ヘッダーの番号 0 を 2^96 として復元することの確認)
     EXPECT_EQ(post_full.lo, reconstructed.lo);
     // [状態確認] - 番号 2^96 の世代を指定した potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
-                                                            potr_internal_u128_key_generation(reconstructed), rx_key));
+    ASSERT_EQ(POTR_OK,
+              potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                   2U, potr_internal_u128_key_generation(reconstructed), rx_key));
     // [確認_正常系] - 番号 2^96 のパケットに対する potr_internal_packet_open() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_open(&p_post, wire_post_wrap, rx_key, plain, sizeof(plain)));
     // [確認_正常系] - 番号 2^96 のパケットに対する potr_internal_replay_window_accept_full() の戻り値が POTR_OK であること。
@@ -1094,14 +1096,16 @@ TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder
     // [状態確認] - 一巡前に採取したパケットに対する potr_internal_packet_parse() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&replay_old, wire_before, size_before));
     potr_internal_u128 replay_exp = potr_internal_replay_window_expected(&wrap_win, &replay_old);
-    potr_internal_u128 replay_full = potr_internal_u128_reconstruct(replay_exp, replay_old.tx_counter_high, replay_old.tx_counter);
+    potr_internal_u128 replay_full =
+        potr_internal_u128_reconstruct(replay_exp, replay_old.tx_counter_high, replay_old.tx_counter);
     // [状態確認] - 一巡前のパケットから復元した番号の世代を指定した potr_internal_psk_derive_session_key() の戻り値が POTR_OK であること。
-    ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U,
-                                                            POTR_INTERNAL_PSK_DEST_UNICAST, 2U,
-                                                            potr_internal_u128_key_generation(replay_full), rx_key));
+    ASSERT_EQ(POTR_OK,
+              potr_internal_psk_derive_session_key(spec.secret, 1001, 1U, 100, 200, 77U, POTR_INTERNAL_PSK_DEST_UNICAST,
+                                                   2U, potr_internal_u128_key_generation(replay_full), rx_key));
     int auth_failed = 0;
     // [確認_異常系] - 一巡前のパケットに対する potr_internal_packet_open_ex() の戻り値が POTR_ERR_PROTOCOL であること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL, potr_internal_packet_open_ex(&replay_old, wire_before, rx_key, plain, sizeof(plain), &auth_failed));
+    EXPECT_EQ(POTR_ERR_PROTOCOL,
+              potr_internal_packet_open_ex(&replay_old, wire_before, rx_key, plain, sizeof(plain), &auth_failed));
     EXPECT_EQ(1, auth_failed); // [確認_異常系] - 一巡前の再送が照合失敗として区別されること。
     // [確認_異常系] - wrap_win.highest.hi が post_full.hi と一致すること。
     EXPECT_EQ(post_full.hi, wrap_win.highest.hi);
@@ -1109,8 +1113,8 @@ TEST(packetSealTest, generation_and_96bit_wrap_boundaries_round_trip_and_reorder
     EXPECT_EQ(post_full.lo, wrap_win.highest.lo);
 
     // 2^96 直後のパケットに対して、逆順で届いた 2^96 - 1 を復元できること
-    potr_internal_u128 back_reconstructed = potr_internal_u128_reconstruct(
-        potr_internal_u128_add(post_full, {0U, 1U}), UINT32_MAX, UINT64_MAX);
+    potr_internal_u128 back_reconstructed =
+        potr_internal_u128_reconstruct(potr_internal_u128_add(post_full, {0U, 1U}), UINT32_MAX, UINT64_MAX);
     // [確認_正常系] - back_reconstructed.hi が pre_full.hi と一致すること。
     EXPECT_EQ(pre_full.hi, back_reconstructed.hi);
     // [確認_正常系] - back_reconstructed.lo が pre_full.lo と一致すること。
@@ -1286,9 +1290,8 @@ TEST(packetSealTest, auth_failure_warnings_threshold_stop_and_reset)
     potr_packet bad_pkt = {};
     bad_pkt.flags = POTR_FLAG_DATA;
     // [確認_異常系] - 平文のパケットに対する potr_internal_packet_open_ex() の戻り値が POTR_ERR_PROTOCOL であること。
-    EXPECT_EQ(POTR_ERR_PROTOCOL,
-              potr_internal_packet_open_ex(&bad_pkt, wire, ctx.service.encrypt_key, recv_buf, sizeof(recv_buf),
-                                             &auth_failed));
+    EXPECT_EQ(POTR_ERR_PROTOCOL, potr_internal_packet_open_ex(&bad_pkt, wire, ctx.service.encrypt_key, recv_buf,
+                                                              sizeof(recv_buf), &auth_failed));
     EXPECT_EQ(0, auth_failed); // [確認_正常系] - 形式不正は照合失敗として数えないこと。
 
     // リセットで 0 に戻り再び受け入れること
@@ -1330,10 +1333,9 @@ TEST(packetSealTest, auth_failure_log_is_written_each_time_count_doubles)
                 .Times(1);
         }
         // [Pre-Assert確認_異常系] - 基準に達した時点で、受信を止めることを示す ERROR を 1 回出力すること。
-        EXPECT_CALL(mock_cplat,
-                    cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
-                                           HasSubstr("authentication failures reached threshold " +
-                                                     std::to_string(threshold) + ", stopping receive")))
+        EXPECT_CALL(mock_cplat, cplat_tracer_writef_at(_, CPLAT_TRACE_LEVEL_ERROR, nullptr,
+                                                       HasSubstr("authentication failures reached threshold " +
+                                                                 std::to_string(threshold) + ", stopping receive")))
             .Times(1);
     }
 
@@ -1366,11 +1368,8 @@ TEST(packetSealTest, auth_failures_of_every_generation_are_counted_together)
     potr_context ctx = {};
     uint8_t recv_buf[64] = {};
     std::array<uint8_t, POTR_PACKET_HEADER_SIZE + POTR_CRYPTO_TAG_SIZE> wire = {};
-    const potr_internal_u128 counters[] = {{0U, 0U},
-                                           {0U, (UINT64_C(1) << 23) - 1U},
-                                           {0U, UINT64_C(1) << 23},
-                                           {0U, UINT64_MAX},
-                                           {UINT32_MAX, UINT64_MAX}};
+    const potr_internal_u128 counters[] = {
+        {0U, 0U}, {0U, (UINT64_C(1) << 23) - 1U}, {0U, UINT64_C(1) << 23}, {0U, UINT64_MAX}, {UINT32_MAX, UINT64_MAX}};
     std::vector<int> results;
     ctx.service.type = POTR_TYPE_UNICAST;
     ctx.service.encrypt_enabled = 1;
@@ -1507,7 +1506,7 @@ TEST(packetSealTest, nack_counter_is_resolved_against_used_counters)
     constexpr size_t kShortNackPayloadSize = POTR_NACK_PAYLOAD_SIZE - 1U;
     potr_internal_tx_session_init(&session);
     nack_bitmap_set(payload + POTR_NACK_OFF_BITMAP, 0U); // [状態] - 最初の番号を求めるビット列を用意する。
-    session.next_counter_lo = 100U; // [状態] - 番号 0 から 99 を使ったセッションを用意する。
+    session.next_counter_lo = 100U;                      // [状態] - 番号 0 から 99 を使ったセッションを用意する。
 
     // Pre-Assert
 

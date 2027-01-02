@@ -532,10 +532,10 @@ TEST_F(potrSendThreadUdpBatchTest, udp_encrypted_batch_seals_each_packet)
         // [確認_正常系 回数=4] - i 番目のデータグラムを送出通番 i で個別に封緘すること。
         EXPECT_EQ(static_cast<uint64_t>(i), packet.tx_counter);
         // [状態確認] - PSK セッション世代鍵を導出できること。(確認 4 回)
-        ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id,
-                                                                packet.member_id, packet.session_tv_sec,
-                                                                packet.session_tv_nsec, packet.session_id,
-                                                                POTR_INTERNAL_PSK_DEST_UNICAST, 0U, gen, derived_key));
+        ASSERT_EQ(POTR_OK,
+                  potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id, packet.member_id,
+                                                       packet.session_tv_sec, packet.session_tv_nsec, packet.session_id,
+                                                       POTR_INTERNAL_PSK_DEST_UNICAST, 0U, gen, derived_key));
         // [確認_正常系 回数=4] - i 番目のデータグラムを導出した世代鍵で開封できること。
         EXPECT_EQ(POTR_OK, potr_internal_packet_open(&packet, multi_calls[0][i].data(), derived_key, opened.data(),
                                                      opened.size()));
@@ -898,13 +898,13 @@ TEST_F(potrSendThreadUdpBatchTest, n1_batch_is_limited_by_peer_allowance)
 TEST_F(potrSendThreadUdpBatchTest, group_drops_entries_registered_before_drop)
 {
     // Arrange
-    setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
+    setupN1();                                      // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP; // [状態] - 通信種別を unicast_raw_group にする。
     peers[0].send_drop_epoch = 3U;                  // [状態] - ピア 5 の破棄の世代を 3 にする。
-    addMessage(8U, 0xA0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
-    addMessage(8U, 0xB0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
-    entries[0].peer_drop_epoch = 2U; // [状態] - 1 件目を、世代 2 のときに登録した DATA にする。
-    entries[1].peer_drop_epoch = 3U; // [状態] - 2 件目を、世代 3 のときに登録した DATA にする。
+    addMessage(8U, 0xA0U, 5U);                      // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    addMessage(8U, 0xB0U, 5U);                      // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    entries[0].peer_drop_epoch = 2U;                // [状態] - 1 件目を、世代 2 のときに登録した DATA にする。
+    entries[1].peer_drop_epoch = 3U;                // [状態] - 2 件目を、世代 3 のときに登録した DATA にする。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 送らない 1 件を、POTR_ERR_DISCONNECTED の失敗として完了させること。
@@ -928,13 +928,13 @@ TEST_F(potrSendThreadUdpBatchTest, group_drops_entries_registered_before_drop)
 TEST_F(potrSendThreadUdpBatchTest, group_does_not_pack_entries_of_different_drop_epoch)
 {
     // Arrange
-    setupN1(); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
+    setupN1();                                      // [サブ手順参照 名前=potrSendThreadUdpBatchTest.setupN1]
     ctx.service.type = POTR_TYPE_UNICAST_RAW_GROUP; // [状態] - 通信種別を unicast_raw_group にする。
     peers[0].send_drop_epoch = 3U;                  // [状態] - ピア 5 の破棄の世代を 3 にする。
-    addMessage(8U, 0xA0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
-    addMessage(8U, 0xB0U, 5U); // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
-    entries[0].peer_drop_epoch = 3U; // [状態] - 1 件目を、世代 3 のときに登録した DATA にする。
-    entries[1].peer_drop_epoch = 4U; // [状態] - 2 件目を、破棄の直後の世代 4 で登録した DATA にする。
+    addMessage(8U, 0xA0U, 5U);                      // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    addMessage(8U, 0xB0U, 5U);                      // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage]
+    entries[0].peer_drop_epoch = 3U;                // [状態] - 1 件目を、世代 3 のときに登録した DATA にする。
+    entries[1].peer_drop_epoch = 4U;                // [状態] - 2 件目を、破棄の直後の世代 4 で登録した DATA にする。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 送らない 1 件を、POTR_ERR_DISCONNECTED の失敗として完了させること。

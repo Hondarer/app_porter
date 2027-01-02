@@ -335,13 +335,13 @@ TEST(threadRecvSessionTest, peer_readoption_is_local)
     const int adopted = thread_recv_session_adopt(&slot, &ping); // [手順] - 先頭のピアで PING を採用する。
 
     // Assert
-    EXPECT_EQ(1, adopted);                  // [確認_正常系] - thread_recv_session_adopt() の戻り値が 1 であること。
-    EXPECT_EQ(0U, peers[0].frag_buf_size);  // [確認_正常系] - peers[0].frag_buf_size が 0 であること。
+    EXPECT_EQ(1, adopted);                     // [確認_正常系] - thread_recv_session_adopt() の戻り値が 1 であること。
+    EXPECT_EQ(0U, peers[0].frag_buf_size);     // [確認_正常系] - peers[0].frag_buf_size が 0 であること。
     EXPECT_EQ(0U, peers[0].frag_packet_count); // [確認_正常系] - peers[0].frag_packet_count が 0 であること。
-    EXPECT_EQ(0, peers[0].frag_compressed); // [確認_正常系] - peers[0].frag_compressed が 0 であること。
-    EXPECT_EQ(2U, peers[1].frag_buf_size);  // [確認_正常系] - peers[1].frag_buf_size が 2 であること。
+    EXPECT_EQ(0, peers[0].frag_compressed);    // [確認_正常系] - peers[0].frag_compressed が 0 であること。
+    EXPECT_EQ(2U, peers[1].frag_buf_size);     // [確認_正常系] - peers[1].frag_buf_size が 2 であること。
     EXPECT_EQ(1U, peers[1].frag_packet_count); // [確認_正常系] - peers[1].frag_packet_count が 1 であること。
-    EXPECT_EQ(1, peers[1].frag_compressed); // [確認_正常系] - peers[1].frag_compressed が 1 であること。
+    EXPECT_EQ(1, peers[1].frag_compressed);    // [確認_正常系] - peers[1].frag_compressed が 1 であること。
     // [確認_正常系] - 別のピアの断片を "XY" と比較した std::memcmp() の戻り値が 0 であること。
     EXPECT_EQ(0, std::memcmp(peers[1].frag_buf, "XY", 2U));
 }

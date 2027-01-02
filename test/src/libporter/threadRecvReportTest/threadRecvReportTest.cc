@@ -199,16 +199,16 @@ TEST(threadRecvReportTest, encrypted_report_at_each_deadline_on_all_paths)
         const potr_internal_u128 full_counter = {packet.tx_counter_high, packet.tx_counter};
         const potr_internal_u128 gen = potr_internal_u128_key_generation(full_counter);
         // [状態確認] - PSK セッション世代鍵を導出できること。(確認 4 回)
-        ASSERT_EQ(POTR_OK, potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id,
-                                                                packet.member_id, packet.session_tv_sec,
-                                                                packet.session_tv_nsec, packet.session_id,
-                                                                POTR_INTERNAL_PSK_DEST_UNICAST, 0U, gen, derived_key));
+        ASSERT_EQ(POTR_OK,
+                  potr_internal_psk_derive_session_key(ctx.service.encrypt_key, packet.service_id, packet.member_id,
+                                                       packet.session_tv_sec, packet.session_tv_nsec, packet.session_id,
+                                                       POTR_INTERNAL_PSK_DEST_UNICAST, 0U, gen, derived_key));
         // [確認_正常系 回数=4] - REPORT のペイロードを導出した世代鍵で開封できること。
         ASSERT_EQ(POTR_OK,
                   potr_internal_packet_open(&packet, emitted[i].data(), derived_key, plaintext, sizeof(plaintext)));
-        EXPECT_EQ(123U, packet.session_id);           // [確認_正常系 回数=4] - 受信者自身のセッション識別子を使うこと。
-        EXPECT_EQ(0U, packet.seq_num);                // [確認_正常系 回数=4] - 通番を 0 とすること。
-        EXPECT_EQ(0U, packet.ack_num);                // [確認_正常系 回数=4] - 確認通番を 0 とすること。
+        EXPECT_EQ(123U, packet.session_id); // [確認_正常系 回数=4] - 受信者自身のセッション識別子を使うこと。
+        EXPECT_EQ(0U, packet.seq_num);      // [確認_正常系 回数=4] - 通番を 0 とすること。
+        EXPECT_EQ(0U, packet.ack_num);      // [確認_正常系 回数=4] - 確認通番を 0 とすること。
         EXPECT_EQ(POTR_MAX_PATH, packet.payload_size);     // [確認_正常系 回数=4] - 全経路の状態を格納すること。
         EXPECT_EQ(POTR_PING_STATE_NORMAL, plaintext[0]);   // [確認_正常系 回数=4] - 正常な経路を報告すること。
         EXPECT_EQ(POTR_PING_STATE_ABNORMAL, plaintext[1]); // [確認_正常系 回数=4] - 不達の経路を報告すること。

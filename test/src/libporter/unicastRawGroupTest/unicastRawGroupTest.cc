@@ -134,8 +134,8 @@ TEST_F(unicastRawGroupTest, ac06_memberAndPeerLookups)
     EXPECT_EQ(r_id_cb, r_id_addr);
     // [確認_正常系] - r_id_addr を指定した potr_peer_get_info() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_peer_get_info(ha, r_id_addr, &info));
-    EXPECT_EQ(3U, info.member_id); // [確認_正常系] - info.member_id が 3 であること。
-    ASSERT_EQ(1U, info.path_count); // [確認_正常系] - info.path_count が 1 であること。
+    EXPECT_EQ(3U, info.member_id);           // [確認_正常系] - info.member_id が 3 であること。
+    ASSERT_EQ(1U, info.path_count);          // [確認_正常系] - info.path_count が 1 であること。
     EXPECT_EQ(0U, info.paths[0].path_index); // [確認_正常系] - info.paths[0].path_index が 0 であること。
     // [確認_正常系] - info.paths[0].address が ips[1] と一致すること。
     EXPECT_STREQ(ips[1].c_str(), info.paths[0].address);
@@ -479,7 +479,8 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinUnsupportedDisconnectAndEx
     ASSERT_TRUE(r.open("127.0.0.129", port));
 
     // [状態] - メンバー 2 の DATA パケットを 127.0.0.1 へ送信するラムダ sendData() を用意する。
-    auto sendData = [&](uint32_t sid, int64_t ts, uint32_t seq, uint64_t ctr, const std::string &msg) {
+    auto sendData = [&](uint32_t sid, int64_t ts, uint32_t seq, uint64_t ctr, const std::string &msg)
+    {
         std::vector<uint8_t> elem = buildPlainDataPayload(msg);
         std::vector<uint8_t> pkt(POTR_PACKET_HEADER_WIRE_SIZE + elem.size());
         writeHeader(pkt.data(), kServiceId, ts, 0, sid, seq, 0U, POTR_FLAG_DATA, static_cast<uint16_t>(elem.size()),
@@ -488,7 +489,8 @@ TEST_F(unicastRawGroupTest, ac10_ac11_gapDisconnectFinUnsupportedDisconnectAndEx
         r.sendTo("127.0.0.1", port, pkt.data(), pkt.size());
     };
     // [状態] - メンバー 2 の FIN パケットを 127.0.0.1 へ送信するラムダ sendFin() を用意する。
-    auto sendFin = [&](uint32_t sid, int64_t ts, uint64_t ctr) {
+    auto sendFin = [&](uint32_t sid, int64_t ts, uint64_t ctr)
+    {
         uint8_t pkt[POTR_PACKET_HEADER_WIRE_SIZE];
         writeHeader(pkt, kServiceId, ts, 0, sid, 0U, 0U, POTR_FLAG_FIN, 0U, POTR_PROTOCOL_VERSION, 2U, 0U, ctr);
         r.sendTo("127.0.0.1", port, pkt, sizeof(pkt));
@@ -642,8 +644,9 @@ TEST_F(unicastRawGroupTest, ac12_rangeRestartAltPathKeepsPeerId)
     ASSERT_TRUE(r.open("127.0.0.129", port));
 
     // [状態] - メンバー 2 の DATA パケットを指定した宛先アドレスへ送信するラムダ sendToPath() を用意する。
-    auto sendToPath = [&](const char *dst, uint32_t sid, int64_t ts, uint32_t seq, uint64_t ctr,
-                          const std::string &msg, uint16_t elem_flags = 0U) {
+    auto sendToPath = [&](const char *dst, uint32_t sid, int64_t ts, uint32_t seq, uint64_t ctr, const std::string &msg,
+                          uint16_t elem_flags = 0U)
+    {
         std::vector<uint8_t> elem = buildPlainDataPayload(msg, elem_flags);
         std::vector<uint8_t> pkt(POTR_PACKET_HEADER_WIRE_SIZE + elem.size());
         writeHeader(pkt.data(), kServiceId, ts, 0, sid, seq, 0U, POTR_FLAG_DATA, static_cast<uint16_t>(elem.size()),
@@ -769,7 +772,8 @@ TEST_F(unicastRawGroupTest, ac16_maxPeersSaturationAndFixedExceedsMax)
     ASSERT_TRUE(r2.open("127.0.0.130", port));
 
     // [状態] - メンバー 3 の DATA パケットを指定した送信側から 127.0.0.1 へ送信するラムダ sendData() を用意する。
-    auto sendData = [&](RawUdpSender &sender, uint32_t sid, const std::string &msg) {
+    auto sendData = [&](RawUdpSender &sender, uint32_t sid, const std::string &msg)
+    {
         std::vector<uint8_t> elem = buildPlainDataPayload(msg);
         std::vector<uint8_t> pkt(POTR_PACKET_HEADER_WIRE_SIZE + elem.size());
         writeHeader(pkt.data(), kServiceId, 3000, 0, sid, 0U, 0U, POTR_FLAG_DATA, static_cast<uint16_t>(elem.size()),
@@ -1341,7 +1345,8 @@ TEST_F(unicastRawGroupTest, ac07_sameDataOverTwoPathsIsNotifiedOnce)
     // [状態確認] - r.open() の戻り値が true であること。
     ASSERT_TRUE(r.open("127.0.0.129", port));
     // [状態] - 通番と送出番号を指定した DATA を、指定した経路の宛先へ送信するラムダ sendData() を用意する。
-    auto sendData = [&](const char *dst, uint32_t seq, uint64_t ctr, const std::string &msg) {
+    auto sendData = [&](const char *dst, uint32_t seq, uint64_t ctr, const std::string &msg)
+    {
         std::vector<uint8_t> pkt = buildPlainPacket(2U, 1000, 10U, seq, 0U, POTR_FLAG_DATA, ctr, msg);
         r.sendTo(dst, port, pkt.data(), pkt.size());
     };
@@ -1924,7 +1929,7 @@ TEST_F(unicastRawGroupTest, ac11_finWaitsForReorderedLastData)
     b.sendTo("127.0.0.1", port, first.data(), first.size()); // [手順] - 通番 0 のデータ "first" を送信する。
     // [手順] - 目標通番 2 の FIN を、最後のデータより先に送信する。
     b.sendTo("127.0.0.1", port, fin.data(), fin.size());
-    b.sendTo("127.0.0.1", port, last.data(), last.size());   // [手順] - 通番 1 の最後のデータ "last" を送信する。
+    b.sendTo("127.0.0.1", port, last.data(), last.size()); // [手順] - 通番 1 の最後のデータ "last" を送信する。
 
     // Assert
     // [確認_正常系] - POTR_EVENT_DISCONNECTED を 1 件待つ logs[0].waitForEvent() の戻り値が true であること。
@@ -2013,7 +2018,8 @@ TEST_F(unicastRawGroupTest, ac17_replayAfterTimeoutDoesNotMoveReceiveBase)
     // [状態確認] - b.open() の戻り値が true であること。
     ASSERT_TRUE(b.open("127.0.0.2", port));
     // [状態] - 通番と送出番号を指定した、封緘済みの DATA を作るラムダ makeData() を用意する。
-    auto makeData = [&](uint32_t seq, uint64_t ctr, const std::string &msg) {
+    auto makeData = [&](uint32_t seq, uint64_t ctr, const std::string &msg)
+    {
         std::vector<uint8_t> elem = buildPlainDataPayload(msg);
         return buildPskPacket(s.encrypt_key, kServiceId, 4000, 0, 41U, seq, 0U, POTR_FLAG_DATA, 2U, 1U, 0U, ctr,
                               elem.data(), elem.size());

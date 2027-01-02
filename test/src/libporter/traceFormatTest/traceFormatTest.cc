@@ -165,8 +165,8 @@ TEST_F(TraceFormatTest, PacketPrefix_HasVersionedRecordHeader)
     EXPECT_EQ(0xA1B2C3D4U, le32(header + 88)); // [確認_正常系] - セッション識別子が 0xA1B2C3D4 であること。
     EXPECT_EQ(77U, le32(header + 92));         // [確認_正常系] - パケット通番が 77 であること。
     EXPECT_EQ(0x0102030405060708ULL, le64(header + 96)); // [確認_正常系] - 送出通番が 0x0102030405060708 であること。
-    EXPECT_EQ(7U, le32(header + 104));           // [確認_正常系] - 送信者のメンバー ID が 7 であること。
-    EXPECT_EQ(0x1A2B3C4DU, le32(header + 108));  // [確認_正常系] - 送出通番の上位が 0x1A2B3C4D であること。
+    EXPECT_EQ(7U, le32(header + 104));                   // [確認_正常系] - 送信者のメンバー ID が 7 であること。
+    EXPECT_EQ(0x1A2B3C4DU, le32(header + 108));          // [確認_正常系] - 送出通番の上位が 0x1A2B3C4D であること。
 }
 
 // パケットの記録の末尾が、4 バイト境界までの詰め物と、先頭と同じブロックの長さであることを確認する。

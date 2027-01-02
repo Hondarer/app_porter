@@ -1013,21 +1013,18 @@ TEST_P(payloadLimitCertificateTest, different_mtu_establishes_keys)
 }
 // [サブ手順参照 名前=payloadLimitFixture.TearDown]
 
-INSTANTIATE_TEST_SUITE_P(Stations, payloadLimitCertificateTest,
-                         Values(CertificateCase{"unicast_bidir_1500_1400", POTR_TYPE_UNICAST_BIDIR, 1500U, 1400U},
-                                CertificateCase{"unicast_bidir_1400_9000", POTR_TYPE_UNICAST_BIDIR, 1400U, 9000U},
-                                CertificateCase{"unicast_bidir_minimum", POTR_TYPE_UNICAST_BIDIR, 380U, 380U},
-                                CertificateCase{"unicast_1500_1400", POTR_TYPE_UNICAST, 1500U, 1400U},
-                                CertificateCase{"unicast_bidir_n1_1500_1400", POTR_TYPE_UNICAST_BIDIR_N1, 1500U,
-                                                1400U},
-                                CertificateCase{"unicast_raw_group_1500_1400", POTR_TYPE_UNICAST_RAW_GROUP, 1500U,
-                                                1400U},
-                                CertificateCase{"unicast_raw_group_1400_9000", POTR_TYPE_UNICAST_RAW_GROUP, 1400U,
-                                                9000U},
-                                CertificateCase{"multicast_1500_1400", POTR_TYPE_MULTICAST, 1500U, 1400U},
-                                CertificateCase{"multicast_1400_9000", POTR_TYPE_MULTICAST, 1400U, 9000U},
-                                CertificateCase{"broadcast_1500_1400", POTR_TYPE_BROADCAST, 1500U, 1400U}),
-                         [](const TestParamInfo<CertificateCase> &param_info)
-                         { return std::string(param_info.param.name); });
+INSTANTIATE_TEST_SUITE_P(
+    Stations, payloadLimitCertificateTest,
+    Values(CertificateCase{"unicast_bidir_1500_1400", POTR_TYPE_UNICAST_BIDIR, 1500U, 1400U},
+           CertificateCase{"unicast_bidir_1400_9000", POTR_TYPE_UNICAST_BIDIR, 1400U, 9000U},
+           CertificateCase{"unicast_bidir_minimum", POTR_TYPE_UNICAST_BIDIR, 380U, 380U},
+           CertificateCase{"unicast_1500_1400", POTR_TYPE_UNICAST, 1500U, 1400U},
+           CertificateCase{"unicast_bidir_n1_1500_1400", POTR_TYPE_UNICAST_BIDIR_N1, 1500U, 1400U},
+           CertificateCase{"unicast_raw_group_1500_1400", POTR_TYPE_UNICAST_RAW_GROUP, 1500U, 1400U},
+           CertificateCase{"unicast_raw_group_1400_9000", POTR_TYPE_UNICAST_RAW_GROUP, 1400U, 9000U},
+           CertificateCase{"multicast_1500_1400", POTR_TYPE_MULTICAST, 1500U, 1400U},
+           CertificateCase{"multicast_1400_9000", POTR_TYPE_MULTICAST, 1400U, 9000U},
+           CertificateCase{"broadcast_1500_1400", POTR_TYPE_BROADCAST, 1500U, 1400U}),
+    [](const TestParamInfo<CertificateCase> &param_info) { return std::string(param_info.param.name); });
 
 #endif /* PLATFORM_LINUX */

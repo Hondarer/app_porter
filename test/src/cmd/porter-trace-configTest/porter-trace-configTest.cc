@@ -219,9 +219,9 @@ TEST(porter_trace_configTest, setReplacesValueAndKeepsComments)
     int rc = run_cli({"set", "--trace-file", trace, "--service", "1001", "head_bytes=128"}, &out, &err);
 
     // Assert
-    EXPECT_EQ(0, rc);                                  // [確認_正常系] - 終了コード 0 を返すこと。
+    EXPECT_EQ(0, rc);                                   // [確認_正常系] - 終了コード 0 を返すこと。
     EXPECT_EQ(expected, dir.readFile("a.trace.jsonc")); // [確認_正常系] - 値だけが置き換わり、コメントが残ること。
-    EXPECT_EQ(0U, dir.countTempFiles());               // [確認_正常系] - 一時ファイルが残らないこと。
+    EXPECT_EQ(0U, dir.countTempFiles());                // [確認_正常系] - 一時ファイルが残らないこと。
 }
 
 // set がキー、サービスの項目、専用ファイルを追加し、値の型を変換することの確認
@@ -247,8 +247,8 @@ TEST(porter_trace_configTest, setAddsKeyServiceAndFile)
     int rc_new = run_cli({"set", "--config", config, "--service", "1001", "verbosity=metadata",
                           std::string("output_dir=") + kAbsDir, "allow_body_types="},
                          &out, &err);
-    int rc_missing = run_cli({"set", "--trace-file", dir.path("c.trace.jsonc"), "--service", "1001", "enabled=false"},
-                             &out, &err);
+    int rc_missing =
+        run_cli({"set", "--trace-file", dir.path("c.trace.jsonc"), "--service", "1001", "enabled=false"}, &out, &err);
 
     // Assert
     std::string content = dir.readFile("a.trace.jsonc");
@@ -358,9 +358,9 @@ TEST(porter_trace_configTest, setValidatesTargetServiceBeforeReplacing)
     int rc_other = run_cli({"set", "--trace-file", trace, "--service", "1001", "head_bytes=32"}, &out, &err_other);
 
     // Assert
-    EXPECT_EQ(2, rc_target);            // [確認_異常系] - 対象のサービスの誤りで終了コード 2 を返すこと。
-    EXPECT_EQ(original, after_target);  // [確認_異常系] - 対象のサービスの誤りでは置き換えないこと。
-    EXPECT_EQ(0U, temp_after_target);   // [確認_異常系] - 置き換えない場合も一時ファイルが残らないこと。
+    EXPECT_EQ(2, rc_target);           // [確認_異常系] - 対象のサービスの誤りで終了コード 2 を返すこと。
+    EXPECT_EQ(original, after_target); // [確認_異常系] - 対象のサービスの誤りでは置き換えないこと。
+    EXPECT_EQ(0U, temp_after_target);  // [確認_異常系] - 置き換えない場合も一時ファイルが残らないこと。
     // [確認_異常系] - 対象の誤りの項目を標準エラーに出すこと。
     EXPECT_NE(std::string::npos, err_target.find("/1001/head_bytes"));
     EXPECT_EQ(0, rc_other); // [確認_正常系] - ほかのサービスの誤りだけなら終了コード 0 を返すこと。
@@ -396,7 +396,8 @@ TEST(porter_trace_configTest, disableKeepsSettingsAndReenable)
     EXPECT_EQ(0, rc_one); // [確認_正常系] - サービスの指定の disable で終了コード 0 を返すこと。
     // [確認_正常系] - 指定したサービスだけ enabled を false にすること。
     EXPECT_NE(std::string::npos, after_one.find(std::string("\"") + kAbsDir + "\",\n    \"enabled\": false\n  }\n}"));
-    EXPECT_EQ(std::string::npos, after_one.find("\"enabled\": false\n  },")); // [確認_正常系] - ほかのサービスを変えないこと。
+    EXPECT_EQ(std::string::npos,
+              after_one.find("\"enabled\": false\n  },")); // [確認_正常系] - ほかのサービスを変えないこと。
     EXPECT_EQ(0, rc_all); // [確認_正常系] - すべてのサービスの disable で終了コード 0 を返すこと。
     // [確認_正常系] - すべてのサービスの enabled が false になること (2 件)。
     EXPECT_NE(after_all.find("\"enabled\": false"), after_all.rfind("\"enabled\": false"));
@@ -405,7 +406,8 @@ TEST(porter_trace_configTest, disableKeepsSettingsAndReenable)
     EXPECT_EQ(0, rc_enable); // [確認_正常系] - 再有効化で終了コード 0 を返すこと。
     // [確認_正常系] - 再有効化の後も、無効化の前の設定が残ること。
     EXPECT_NE(std::string::npos, after_enable.find("\"head_bytes\": 64,"));
-    EXPECT_NE(std::string::npos, after_enable.find("\"enabled\": true")); // [確認_正常系] - enabled が true になること。
+    EXPECT_NE(std::string::npos,
+              after_enable.find("\"enabled\": true")); // [確認_正常系] - enabled が true になること。
 }
 
 // clear (サービスの指定とすべてのサービス) と、対象やファイルがない場合の確認
@@ -434,12 +436,12 @@ TEST(porter_trace_configTest, clearRemovesItemsAndKeepsComments)
     EXPECT_EQ(0, rc_last); // [確認_正常系] - 最後のサービスの clear で終了コード 0 を返すこと。
     // [確認_正常系] - 最後の項目を取り除き、前の項目のコンマも取り除くこと。
     EXPECT_NE(std::string::npos, after_last.find(std::string("\"") + kAbsDir + "\"\n  }\n  /* サービス 2002 */\n}\n"));
-    EXPECT_EQ(0, rc_none);              // [確認_正常系] - 対象の項目がない場合も終了コード 0 を返すこと。
-    EXPECT_EQ(after_last, after_none);  // [確認_正常系] - 対象の項目がない場合はファイルを変えないこと。
-    EXPECT_EQ(0, rc_all);               // [確認_正常系] - すべてのサービスの clear で終了コード 0 を返すこと。
+    EXPECT_EQ(0, rc_none);             // [確認_正常系] - 対象の項目がない場合も終了コード 0 を返すこと。
+    EXPECT_EQ(after_last, after_none); // [確認_正常系] - 対象の項目がない場合はファイルを変えないこと。
+    EXPECT_EQ(0, rc_all);              // [確認_正常系] - すべてのサービスの clear で終了コード 0 を返すこと。
     // [確認_正常系] - すべての項目を取り除き、項目の外のコメントを残すこと。
     EXPECT_EQ("{\n  // サービス 1001\n  /* サービス 2002 */\n}\n", after_all);
-    EXPECT_EQ(0, rc_no_file); // [確認_正常系] - 専用ファイルがない場合の clear で終了コード 0 を返すこと。
+    EXPECT_EQ(0, rc_no_file);         // [確認_正常系] - 専用ファイルがない場合の clear で終了コード 0 を返すこと。
     EXPECT_EQ(0, rc_no_file_disable); // [確認_正常系] - 専用ファイルがない場合の disable で終了コード 0 を返すこと。
     EXPECT_FALSE(dir.exists("x.trace.jsonc")); // [確認_正常系] - 専用ファイルを作成しないこと。
     EXPECT_FALSE(dir.exists("y.trace.jsonc")); // [確認_正常系] - 専用ファイルを作成しないこと。
@@ -505,9 +507,9 @@ TEST(porter_trace_configTest, retriesRenameTwiceAndKeepsOriginalOnFailure)
     int rc = run_cli({"disable", "--trace-file", trace, "--all"}, &out, &err);
 
     // Assert
-    EXPECT_EQ(1, rc);                                      // [確認_異常系] - 終了コード 1 を返すこと。
+    EXPECT_EQ(1, rc);                                         // [確認_異常系] - 終了コード 1 を返すこと。
     EXPECT_EQ(sample_trace(), dir.readFile("a.trace.jsonc")); // [確認_異常系] - 元のファイルが残ること。
-    EXPECT_EQ(0U, dir.countTempFiles());                   // [確認_異常系] - 一時ファイルを削除すること。
+    EXPECT_EQ(0U, dir.countTempFiles());                      // [確認_異常系] - 一時ファイルを削除すること。
 }
 
 // 置き換えが再試行で成功した場合に、終了コード 0 で置き換えることの確認
@@ -559,8 +561,7 @@ TEST(porter_trace_configTest, failsWhenSecurityCannotBeCopied)
     // Pre-Assert
     // [Pre-Assert確認_異常系] - cplat_file_copy_security() が元のファイルを引き継ぎ元として呼ばれ、失敗すること。
     // [Pre-Assert手順] - cplat_file_copy_security() から CPLAT_ERR_PERMISSION_DENIED を返す。
-    EXPECT_CALL(mock_cplat, cplat_file_copy_security(StrEq(trace), _, _))
-        .WillOnce(Return(CPLAT_ERR_PERMISSION_DENIED));
+    EXPECT_CALL(mock_cplat, cplat_file_copy_security(StrEq(trace), _, _)).WillOnce(Return(CPLAT_ERR_PERMISSION_DENIED));
     // [Pre-Assert確認_異常系] - cplat_rename() が呼び出されないこと。
     EXPECT_CALL(mock_cplat, cplat_rename(_, _, _)).Times(0);
 
@@ -568,9 +569,9 @@ TEST(porter_trace_configTest, failsWhenSecurityCannotBeCopied)
     int rc = run_cli({"disable", "--trace-file", trace, "--all"}, &out, &err);
 
     // Assert
-    EXPECT_EQ(1, rc);                                       // [確認_異常系] - 終了コード 1 を返すこと。
+    EXPECT_EQ(1, rc);                                         // [確認_異常系] - 終了コード 1 を返すこと。
     EXPECT_EQ(sample_trace(), dir.readFile("a.trace.jsonc")); // [確認_異常系] - 元のファイルが残ること。
-    EXPECT_EQ(0U, dir.countTempFiles());                    // [確認_異常系] - 一時ファイルを削除すること。
+    EXPECT_EQ(0U, dir.countTempFiles());                      // [確認_異常系] - 一時ファイルを削除すること。
 }
 
 #if defined(PLATFORM_LINUX)
@@ -596,10 +597,10 @@ TEST(porter_trace_configTest, keepsPermissionOfOriginalAndConfig)
     int rc_new = run_cli({"set", "--config", config, "--service", "1001", "enabled=false"}, &out, &err);
 
     // Assert
-    EXPECT_EQ(0, rc_trace);                                    // [確認_正常系] - 置き換えで終了コード 0 を返すこと。
-    ASSERT_EQ(0, stat(trace.c_str(), &st_trace));              // [状態確認] - 置き換えたファイルを stat できること。
+    EXPECT_EQ(0, rc_trace);                                     // [確認_正常系] - 置き換えで終了コード 0 を返すこと。
+    ASSERT_EQ(0, stat(trace.c_str(), &st_trace));               // [状態確認] - 置き換えたファイルを stat できること。
     EXPECT_EQ(0640U, (unsigned int)(st_trace.st_mode & 07777)); // [確認_正常系] - 元のファイルの権限を引き継ぐこと。
-    EXPECT_EQ(0, rc_new);                                      // [確認_正常系] - 新規作成で終了コード 0 を返すこと。
+    EXPECT_EQ(0, rc_new);                                       // [確認_正常系] - 新規作成で終了コード 0 を返すこと。
     ASSERT_EQ(0, stat(dir.path("b.trace.jsonc").c_str(), &st_new)); // [状態確認] - 作成したファイルを stat できること。
     EXPECT_EQ(0604U, (unsigned int)(st_new.st_mode & 07777)); // [確認_正常系] - サービス設定の権限を引き継ぐこと。
 }

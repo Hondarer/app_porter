@@ -78,7 +78,6 @@ TEST(potrHealthThreadEmissionTest, standby_path_ping_is_not_suppressed_by_select
     delegate_real_cplat_local_lock_dispose(ctx.health_mutex[0]);
 }
 
-
 // 同じ経路の PING 状態を二重に通知しないことの確認
 TEST(potrHealthThreadEmissionTest, unchanged_ping_is_announced_once)
 {

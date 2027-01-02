@@ -814,9 +814,9 @@ TEST(potrSocketIoTest, close_deadline_is_judged_without_lock_and_records_timeout
     EXPECT_TRUE(cplat_timespan_is_infinity(remaining));
 
     // Act_2
-    potr_internal_close_deadline_publish(&ctx);     // [手順] - 期限を公開する。
-    AdvanceMs(&now, 20);                            // [手順] - 時刻を 20 [ms] 進める。
-    potr_internal_close_deadline_publish(&ctx);     // [手順] - もう一度、期限を公開する。
+    potr_internal_close_deadline_publish(&ctx); // [手順] - 期限を公開する。
+    AdvanceMs(&now, 20);                        // [手順] - 時刻を 20 [ms] 進める。
+    potr_internal_close_deadline_publish(&ctx); // [手順] - もう一度、期限を公開する。
     // [手順] - 期限の前に判定する。
     int actual_ret_before = potr_internal_close_remaining(&ctx, &has_deadline, &remaining);
     int actual_timed_out_before = cplat_atomic_load_i32(&ctx.close_timed_out, CPLAT_MEMORY_ORDER_ACQUIRE);

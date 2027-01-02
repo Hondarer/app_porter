@@ -230,9 +230,7 @@ TEST(potrConfigValidateFileTest, abortsOnSyntaxIoAndMidValidationOom)
     EXPECT_CALL(mock_cplat, cplat_malloc(_)).Times(AnyNumber());
     // [Pre-Assert確認_異常系] - 300 以上の値を指定した cplat_malloc() が 2 回呼び出されること。
     // [Pre-Assert手順] - cplat_malloc() から 1 回目は製品 (prod) の処理へ委譲し、2 回目は nullptr を返す。
-    EXPECT_CALL(mock_cplat, cplat_malloc(Ge(300U)))
-        .WillOnce(delegate_real_cplat_malloc)
-        .WillOnce(Return(nullptr));
+    EXPECT_CALL(mock_cplat, cplat_malloc(Ge(300U))).WillOnce(delegate_real_cplat_malloc).WillOnce(Return(nullptr));
 
     // Act_3
     int ret_oom = potr_config_validate_file("oom.jsonc", &opts, &count);
