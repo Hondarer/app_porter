@@ -36,11 +36,11 @@ static void slot_notify_restart(thread_recv_slot *slot);
 static void slot_clear_pending_data(thread_recv_slot *slot);
 static void slot_forget_flow_control(thread_recv_slot *slot);
 static void slot_forget_resends(thread_recv_slot *slot);
-static void start_receive(thread_recv_slot *slot);
 static void start_receive_if_needed(thread_recv_slot *slot, const potr_packet *pkt);
+static void start_receive(thread_recv_slot *slot);
+static void mark_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason);
 static int is_receive_started(const thread_recv_slot *slot);
 static void publish_receive_fin_seq(thread_recv_slot *slot);
-static void mark_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason);
 static uint32_t first_window_seq(const potr_context *ctx, const potr_packet *pkt);
 
 /* Doxygen コメントは、宣言に記載 */
@@ -225,97 +225,6 @@ void thread_recv_session_discard_fragments(thread_recv_slot *slot)
     }
 
     thread_recv_slot_clear_fragments(slot);
-}
-
-/*
- * 採用したセッションの DATA を受け取り始める番号を記録し、フロー制御へ伝える。再送を行う UDP 以外では何もしない。
- * セッションと受信ウィンドウを設定し終えてから呼ぶ。相手の window_size を不明に戻すため、呼び出し元は、続けて、
- * 受けたパケットの値を反映する。
- */
-static void start_receive(thread_recv_slot *slot)
-{
-    potr_internal_receive_start *start = slot->receive_start;
-
-    if (!is_reliable_udp_type(slot->ctx->service.type))
-    {
-        return;
-    }
-
-    potr_internal_receive_start_adopt(start, *slot->peer_session_id, slot->peer_session_ts,
-                                      slot->recv_window->next_seq);
-    publish_receive_fin_seq(slot);
-    *slot->peer_window_size = 0U;
-    potr_internal_flow_control_on_receive_start(slot->ctx, slot->peer_id, start, slot->recv_window->next_seq);
-}
-
-/*
- * すでに採用しているセッションで、受け取り始める番号をまだ記録していなければ、最初の DATA か PING で記録する。
- * N:1 でピアを作る処理 (証明書認証の完了を含む) は、受信スレッドの採用の判定を通らずにセッションを設定する。
- * 1:1 では、FIN を先に受けて採用した場合に、ここで記録する。記録しないと、捨てたデータの印と FIN に載せる番号が
- * 正しくならない。
- */
-static void start_receive_if_needed(thread_recv_slot *slot, const potr_packet *pkt)
-{
-    potr_context *ctx = slot->ctx;
-
-    if (!is_reliable_udp_type(ctx->service.type) || (pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0 ||
-        is_receive_started(slot) != 0)
-    {
-        return;
-    }
-
-    /*
-     * ピアを作った時点では、相手が続きから送る番号が分からないため、受信ウィンドウもここで合わせる。
-     * FIN の目標通番を待っている間は、目標までの欠番を埋めている途中のため、変えない。
-     */
-    if (slot->peer != NULL && *slot->pending_fin == 0)
-    {
-        /* ピアを作る時点で同じ大きさを確保しており、再確保が起きないため、戻り値は明示的に破棄する。 */
-        (void)potr_internal_window_init(slot->recv_window, first_window_seq(ctx, pkt), ctx->global.window_size,
-                                        ctx->recv_payload_capacity);
-    }
-
-    start_receive(slot);
-}
-
-/* いま受信している送信者のセッションで、受け取り始める番号を記録しているかを返す。 */
-static int is_receive_started(const thread_recv_slot *slot)
-{
-    const potr_internal_receive_start *start = slot->receive_start;
-
-    return start->is_known != 0 && start->session_id == *slot->peer_session_id &&
-           session_ts_compare(&start->session_ts, slot->peer_session_ts) == 0;
-}
-
-/*
- * いま受信している送信者のセッションで、データを利用者へ渡せなかったことを記録する。
- * 送信者のセッションが替わった後に、前のセッションの断片を捨てる場合は、知らせる相手がいないため記録しない。
- */
-static void mark_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason)
-{
-    if (is_receive_started(slot) == 0 || potr_internal_receive_start_mark_lost(slot->receive_start, lost_seq) == 0)
-    {
-        return;
-    }
-
-    publish_receive_fin_seq(slot);
-    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
-               "recv[service_id=%" PRId64 "]: peer_id=%" PRIu64 " received data lost, reason=%s seq=%u",
-               slot->ctx->service.service_id, slot->peer_id, reason, (unsigned)lost_seq);
-}
-
-/*
- * 1:1 の双方向で、FIN に載せる番号を、受信スレッドと並行して FIN を送る閉じる処理へ渡す。
- * N:1 では、FIN を送る処理が peers_mutex の下で受信の状態を直接読む。
- */
-static void publish_receive_fin_seq(thread_recv_slot *slot)
-{
-    if (slot->peer == NULL)
-    {
-        cplat_atomic_store_u64(&slot->ctx->receive_fin_seq,
-                               (uint64_t)potr_internal_receive_start_fin_seq(slot->receive_start),
-                               CPLAT_MEMORY_ORDER_RELEASE);
-    }
 }
 
 /* Doxygen コメントは、宣言に記載 */
@@ -653,6 +562,97 @@ static void slot_forget_resends(thread_recv_slot *slot)
     cplat_local_lock_lock(slot->send_window_mutex, cplat_timespan_infinity());
     potr_internal_window_send_clear_all_resends(slot->send_window);
     cplat_local_lock_unlock(slot->send_window_mutex);
+}
+
+/*
+ * すでに採用しているセッションで、受け取り始める番号をまだ記録していなければ、最初の DATA か PING で記録する。
+ * N:1 でピアを作る処理 (証明書認証の完了を含む) は、受信スレッドの採用の判定を通らずにセッションを設定する。
+ * 1:1 では、FIN を先に受けて採用した場合に、ここで記録する。記録しないと、捨てたデータの印と FIN に載せる番号が
+ * 正しくならない。
+ */
+static void start_receive_if_needed(thread_recv_slot *slot, const potr_packet *pkt)
+{
+    potr_context *ctx = slot->ctx;
+
+    if (!is_reliable_udp_type(ctx->service.type) || (pkt->flags & (POTR_FLAG_DATA | POTR_FLAG_PING)) == 0 ||
+        is_receive_started(slot) != 0)
+    {
+        return;
+    }
+
+    /*
+     * ピアを作った時点では、相手が続きから送る番号が分からないため、受信ウィンドウもここで合わせる。
+     * FIN の目標通番を待っている間は、目標までの欠番を埋めている途中のため、変えない。
+     */
+    if (slot->peer != NULL && *slot->pending_fin == 0)
+    {
+        /* ピアを作る時点で同じ大きさを確保しており、再確保が起きないため、戻り値は明示的に破棄する。 */
+        (void)potr_internal_window_init(slot->recv_window, first_window_seq(ctx, pkt), ctx->global.window_size,
+                                        ctx->recv_payload_capacity);
+    }
+
+    start_receive(slot);
+}
+
+/*
+ * 採用したセッションの DATA を受け取り始める番号を記録し、フロー制御へ伝える。再送を行う UDP 以外では何もしない。
+ * セッションと受信ウィンドウを設定し終えてから呼ぶ。相手の window_size を不明に戻すため、呼び出し元は、続けて、
+ * 受けたパケットの値を反映する。
+ */
+static void start_receive(thread_recv_slot *slot)
+{
+    potr_internal_receive_start *start = slot->receive_start;
+
+    if (!is_reliable_udp_type(slot->ctx->service.type))
+    {
+        return;
+    }
+
+    potr_internal_receive_start_adopt(start, *slot->peer_session_id, slot->peer_session_ts,
+                                      slot->recv_window->next_seq);
+    publish_receive_fin_seq(slot);
+    *slot->peer_window_size = 0U;
+    potr_internal_flow_control_on_receive_start(slot->ctx, slot->peer_id, start, slot->recv_window->next_seq);
+}
+
+/*
+ * いま受信している送信者のセッションで、データを利用者へ渡せなかったことを記録する。
+ * 送信者のセッションが替わった後に、前のセッションの断片を捨てる場合は、知らせる相手がいないため記録しない。
+ */
+static void mark_lost_data(thread_recv_slot *slot, uint32_t lost_seq, const char *reason)
+{
+    if (is_receive_started(slot) == 0 || potr_internal_receive_start_mark_lost(slot->receive_start, lost_seq) == 0)
+    {
+        return;
+    }
+
+    publish_receive_fin_seq(slot);
+    POTR_TRACE(CPLAT_TRACE_LEVEL_WARNING,
+               "recv[service_id=%" PRId64 "]: peer_id=%" PRIu64 " received data lost, reason=%s seq=%u",
+               slot->ctx->service.service_id, slot->peer_id, reason, (unsigned)lost_seq);
+}
+
+/* いま受信している送信者のセッションで、受け取り始める番号を記録しているかを返す。 */
+static int is_receive_started(const thread_recv_slot *slot)
+{
+    const potr_internal_receive_start *start = slot->receive_start;
+
+    return start->is_known != 0 && start->session_id == *slot->peer_session_id &&
+           session_ts_compare(&start->session_ts, slot->peer_session_ts) == 0;
+}
+
+/*
+ * 1:1 の双方向で、FIN に載せる番号を、受信スレッドと並行して FIN を送る閉じる処理へ渡す。
+ * N:1 では、FIN を送る処理が peers_mutex の下で受信の状態を直接読む。
+ */
+static void publish_receive_fin_seq(thread_recv_slot *slot)
+{
+    if (slot->peer == NULL)
+    {
+        cplat_atomic_store_u64(&slot->ctx->receive_fin_seq,
+                               (uint64_t)potr_internal_receive_start_fin_seq(slot->receive_start),
+                               CPLAT_MEMORY_ORDER_RELEASE);
+    }
 }
 
 /*

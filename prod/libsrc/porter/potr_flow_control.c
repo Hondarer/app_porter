@@ -161,6 +161,7 @@ static uint32_t account_effective_remaining_grant(const potr_context *ctx, const
 static uint32_t occupancy_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 static uint32_t buffer_allowance(const potr_context *ctx, const struct potr_internal_flow_control *fc,
                                  const flow_account *account);
+static uint32_t window_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 static uint32_t send_allowance(const potr_context *ctx, const struct potr_internal_flow_control *fc,
                                const flow_account *account);
 static void record_notified(const potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,
@@ -170,7 +171,6 @@ static int mark_sending_active(struct potr_internal_flow_control *fc, flow_accou
 static uint32_t turn_grant_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 static int dispatch_turn_grants(potr_context *ctx, struct potr_internal_flow_control *fc, potr_peer_id target_peer_id,
                                 cplat_monotonic_time now, int has_now);
-static uint32_t window_allowance(const struct potr_internal_flow_control *fc, const flow_account *account);
 static int below_resume(const struct potr_internal_flow_control *fc, const flow_account *account);
 static int has_send_limit(const struct potr_internal_flow_control *fc, const flow_account *account);
 static void notify_state(potr_context *ctx, struct potr_internal_flow_control *fc, flow_account *account,

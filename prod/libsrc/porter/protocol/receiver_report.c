@@ -78,6 +78,11 @@ static uint32_t read_send_next_seq(const potr_context *ctx);
 static int receiver_refresh_request(potr_internal_receiver *receiver, cplat_monotonic_time now);
 static potr_internal_flow_stall_kind receiver_stall_kind(const potr_internal_receiver *receiver,
                                                          cplat_monotonic_time now, int limit_reached);
+static int is_at_send_limit(const potr_internal_receiver *receiver, uint32_t next_seq);
+static int is_idle_receiver(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq);
+static int is_idle_unknown(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq);
+static size_t insert_query_target(potr_internal_packet_session_hdr *list, uint32_t *keys, size_t first, size_t count,
+                                  size_t capacity, const potr_internal_receiver *receiver, uint32_t key);
 static void apply_send_limit(potr_context *ctx, potr_internal_receiver *receiver, uint32_t send_limit,
                              cplat_monotonic_time now);
 static void apply_reported_limit(potr_context *ctx, potr_internal_receiver *receiver, uint32_t send_limit,
@@ -86,16 +91,12 @@ static potr_internal_receiver *find_receiver(const potr_context *ctx, const potr
 static int is_close_target(const potr_internal_receiver *receiver);
 static int is_all_confirmed(const potr_internal_receiver *receiver, uint32_t next_seq);
 static void fill_session(const potr_internal_receiver *receiver, potr_internal_packet_session_hdr *session);
-static int is_at_send_limit(const potr_internal_receiver *receiver, uint32_t next_seq);
-static int is_idle_receiver(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq);
-static int is_idle_unknown(const potr_internal_receiver *receiver, cplat_monotonic_time now, uint32_t next_seq);
-static size_t insert_query_target(potr_internal_packet_session_hdr *list, uint32_t *keys, size_t first, size_t count,
-                                  size_t capacity, const potr_internal_receiver *receiver, uint32_t key);
 static potr_internal_flow_stall_kind excluded_receiver_stall_kind(const potr_internal_receiver *receiver,
                                                                   cplat_monotonic_time now, uint32_t next_seq);
 static potr_internal_send_limit_state
 judge_shared_receiver_limit(const potr_context *ctx, potr_internal_receiver *receiver, cplat_monotonic_time now,
                             uint32_t next_seq, cplat_monotonic_time *limit_until, uint32_t *allowance);
+static size_t idle_receiver_count(const potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq);
 static int shared_flow_suppressed_locked(potr_context *ctx, cplat_monotonic_time now, uint32_t next_seq,
                                          size_t *tracked, potr_internal_optional_monotonic_time *until,
                                          int *limit_stalled, uint32_t *allowance_out);

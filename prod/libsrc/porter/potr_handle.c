@@ -63,9 +63,9 @@ struct potr_internal_handle
 };
 
 static void registry_init(void);
+static void wait_references(struct potr_internal_handle *entry, potr_context *target);
 static size_t bucket_for(const void *handle, size_t capacity);
 static struct potr_internal_handle *lookup(potr_context *handle);
-static void wait_references(struct potr_internal_handle *entry, potr_context *target);
 
 static cplat_once_flag s_once;
 static cplat_local_lock *s_mutex;

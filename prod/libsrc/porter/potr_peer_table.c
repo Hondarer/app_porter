@@ -39,11 +39,11 @@
 #include <cplat/net/endpoint.h>
 #include <cplat/net/socket.h>
 
+static void note_undelivered_on_free(potr_context *ctx, const potr_internal_peer_context *peer);
 static void group_send_fin(potr_context *ctx, potr_internal_peer_context *peer, uint32_t paths, int is_block_fin);
 static int released_session_rejects(potr_internal_released_kind kind, cplat_monotonic_time expire_at,
                                     potr_internal_u128 max_counter, const potr_internal_u128 *full_counter,
                                     cplat_monotonic_time now);
-static void note_undelivered_on_free(potr_context *ctx, const potr_internal_peer_context *peer);
 static int deadline_reached(cplat_monotonic_time now, cplat_monotonic_time deadline);
 static potr_internal_released_session_entry *find_released_entry(potr_context *ctx, uint32_t member_id,
                                                                  uint32_t session_id, const cplat_utc_time *session_ts);
