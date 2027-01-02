@@ -286,12 +286,13 @@ TEST_F(porterSendRecvTraceConfigCommandTest, config_is_replaced_while_being_vali
     // Pre-Assert
 
     // Act
+    // [手順] - 検査を続けたまま、porter-trace-config set で、保存世代数を 2 から 11 まで順に変える。(ループ 10 回)
     for (int i = 0; i < replace_count; i++)
     {
         const ProcessResult command = run_command("set", {"generations=" + std::to_string(i + 2)});
         failed_commands += static_cast<int>(command.exit_code != 0);
         errors += command.stderr_out;
-    } // [手順] - 検査を続けたまま、porter-trace-config set で、保存世代数を 2 から 11 まで順に変える。(ループ 10 回)
+    }
     stop = 1;
     validator.join();
     const std::string trace_text = read_file(trace_path); // [手順] - 検査を終え、トレース設定ファイルを読む。

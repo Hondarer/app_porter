@@ -597,10 +597,11 @@ TEST_F(unicastRawGroupBlockTest, waiting_send_returns_when_the_peer_is_blocked)
         });
     const int block_ret = potr_service_block(ha, &node, POTR_BLOCK_ALL_PATHS); // [手順] - 局 2 を閉塞する。
 
+    // [手順] - 送信スレッドを進め、2 つの送信が戻るまで待つ。
     {
         std::lock_guard<std::mutex> guard(gate_mutex);
         is_open = true;
-        gate_changed.notify_all(); // [手順] - 送信スレッドを進め、2 つの送信が戻るまで待つ。
+        gate_changed.notify_all();
     }
 
     first.join();

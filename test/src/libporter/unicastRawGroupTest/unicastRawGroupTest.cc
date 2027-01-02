@@ -1231,8 +1231,9 @@ TEST_F(unicastRawGroupTest, ac20_fourStationOnePathResourceCounts)
     potr_member_def members[4] = {};
     for (size_t i = 0; i < 4U; ++i)
     {
+        // [状態] - member_id 1 から 4 の固定局に、アドレスを順に割り当てる。
         members[i].member_id = static_cast<uint32_t>(i + 1U);
-        members[i].addr[0] = ips[i].c_str(); // [状態] - member_id 1 から 4 の固定局に、アドレスを順に割り当てる。
+        members[i].addr[0] = ips[i].c_str();
     }
     // [状態] - 固定局 4 件が 1 経路ずつ持つサービス定義を用意する。
     potr_service_def s = makeBaseGroupService(port, members, 4U, 4U);

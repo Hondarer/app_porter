@@ -208,6 +208,7 @@ TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
     std::vector<uint32_t> at_half[CPLAT_COUNTOF(cases)];
     // Pre-Assert
     // Act
+    // [手順] - 組み合わせごとに、相手の window_size を反映し、次に受信する通番 1000 を渡す。
     for (size_t i = 0U; i < case_count; i++)
     {
         notices.clear();
@@ -230,7 +231,6 @@ TEST_F(potrFlowControlWindowTest, allowance_is_smaller_window_size_minus_one)
         // [手順] - 許可数が 63 の組では、問い合わせなしで 32 個まで受信する。
         potr_internal_flow_control_stop(&ctx);
     }
-    // [手順] - 組み合わせごとに、相手の window_size を反映し、次に受信する通番 1000 を渡す。
     // Assert
     for (size_t i = 0U; i < case_count; i++)
     {

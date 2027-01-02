@@ -242,6 +242,7 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
     s_fork_client_close_count = 0;
     s_fork_create_process_called = 0; // [状態] - 呼び出しの記録を初期化する。
     s_fork_expect_process_failure = 0;
+    // [状態] - accept() から、1 回目はクライアントのソケットを返し、2 回目は接続を 1 回だけ閉じ、期待する起動結果を確認した場合に終了コード 3 (それ以外は 4) で終了するように既定動作を設定する。
     ON_CALL(mock_winsock, accept(_, _, _, _, _, _))
         .WillByDefault(
             [](const char *, const int, const char *, SOCKET, struct sockaddr *, int *) -> SOCKET
@@ -253,7 +254,7 @@ TEST(tcpServerWindowsTest, fork_server_skips_child_when_inherit_flag_fails)
                 int process_failure_matches =
                     s_fork_expect_process_failure ? s_fork_create_process_called : !s_fork_create_process_called;
                 exit((s_fork_client_close_count == 1 && process_failure_matches) ? 3 : 4);
-            }); // [状態] - accept() から、1 回目はクライアントのソケットを返し、2 回目は接続を 1 回だけ閉じ、期待する起動結果を確認した場合に終了コード 3 (それ以外は 4) で終了するように既定動作を設定する。
+            });
     ON_CALL(mock_windows, SetHandleInformation(_, _, _, _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
         .WillByDefault(Return(FALSE)); // [状態] - SetHandleInformation() から FALSE を返すように既定動作を設定する。
     ON_CALL(mock_winsock, closesocket(_, _, _, _))

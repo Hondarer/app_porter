@@ -354,8 +354,8 @@ TEST_F(porterSendRecvHandleConcurrencyTest, concurrent_fragmented_compressed_sen
                 }
             },
             t); // [手順] - 4 スレッドから同一ハンドルへ、分割されるメッセージを交互に圧縮して 10 件ずつ送信する。
-    // [手順] - 全メッセージの到着を待つ。
     }
+    // [手順] - 全メッセージの到着を待つ。
     for (std::thread &th : threads)
     {
         th.join();

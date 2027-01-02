@@ -563,12 +563,13 @@ TEST_F(potrSendQueueTest, deferred_entry_does_not_block_waiter_of_next_entry)
     // [状態] - 2 件目を登録する。
     // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
     ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&q, 0, 0, payload, sizeof(payload)));
+    // [状態] - 別スレッドで 2 件目の完了を待つ。
     std::thread waiting(
         [&]()
         {
             potr_internal_send_queue_waiter_wait(&q, &waiter);
             waiter_done.store(1);
-        }); // [状態] - 別スレッドで 2 件目の完了を待つ。
+        });
 
     // Pre-Assert
 

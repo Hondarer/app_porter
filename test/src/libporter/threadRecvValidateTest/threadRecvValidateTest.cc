@@ -26,13 +26,14 @@ TEST(threadRecvValidateTest, classifies_crypto_errors_without_publishing_plainte
     ctx.recv_payload_capacity = sizeof(plaintext);
     ctx.service.encrypt_enabled = 1;
     int actual[6] = {};
+    // [状態] - DATA と制御パケットをそれぞれ 3 件用意する。
     potr_packet packets[6] = {};
     for (int i = 0; i < 6; ++i)
     {
         packets[i].flags = static_cast<uint16_t>(POTR_FLAG_ENCRYPTED | (i < 3 ? POTR_FLAG_DATA : POTR_FLAG_FIN));
         packets[i].payload = ciphertext;
         packets[i].payload_size = sizeof(ciphertext);
-    } // [状態] - DATA と制御パケットをそれぞれ 3 件用意する。
+    }
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 復号が合計 6 回呼ばれること。
@@ -125,8 +126,9 @@ TEST(threadRecvValidateTest, classifies_local_argument_capacity_and_range_errors
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
     ctx.recv_crypto_buf = plaintext;
     ctx.recv_payload_capacity = sizeof(plaintext);
+    // [状態] - DATA と制御パケットに対して各エラーを試す。
     const int failures[] = {CPLAT_ERR_INVALID_ARGUMENT, CPLAT_ERR_BUFFER_TOO_SMALL, CPLAT_ERR_OUT_OF_RANGE};
-    int actual[6] = {}; // [状態] - DATA と制御パケットに対して各エラーを試す。
+    int actual[6] = {};
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 復号を合計 6 回試すこと。
@@ -162,6 +164,7 @@ TEST(threadRecvValidateTest, rejects_malformed_payload_lengths_before_decryption
     // Arrange
     NiceMock<Mock_cplat> mock;
     potr_context ctx = {};
+    // [状態] - 両形式のタグを 1 バイト不足させる。
     constexpr size_t kShortPayloadSize = POTR_CRYPTO_TAG_SIZE - 1U;
     uint8_t payload[kShortPayloadSize] = {};
     uint8_t header[POTR_PACKET_HEADER_SIZE] = {};
@@ -170,7 +173,7 @@ TEST(threadRecvValidateTest, rejects_malformed_payload_lengths_before_decryption
     data.payload = payload;
     data.payload_size = sizeof(payload);
     potr_packet control = data;
-    control.flags = POTR_FLAG_ENCRYPTED | POTR_FLAG_FIN; // [状態] - 両形式のタグを 1 バイト不足させる。
+    control.flags = POTR_FLAG_ENCRYPTED | POTR_FLAG_FIN;
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 不正な受信長で復号を呼ばないこと。
@@ -200,6 +203,7 @@ TEST(threadRecvValidateTest, group_key_packet_is_noted_only_when_authentication_
     potr_packet packets[2] = {};
     ctx.recv_crypto_buf = plaintext;
     ctx.recv_payload_capacity = sizeof(plaintext);
+    // [状態] - 証明書方式の multicast の受信者が、番号 3 の鍵で保護した DATA を 2 件受け取る条件を用意する。
     ctx.service.type = POTR_TYPE_MULTICAST;
     ctx.service.auth = POTR_AUTH_CERT;
     ctx.role = POTR_ROLE_RECEIVER;
@@ -210,7 +214,7 @@ TEST(threadRecvValidateTest, group_key_packet_is_noted_only_when_authentication_
         packet.key_number = 3U;
         packet.payload = ciphertext;
         packet.payload_size = sizeof(ciphertext);
-    } // [状態] - 証明書方式の multicast の受信者が、番号 3 の鍵で保護した DATA を 2 件受け取る条件を用意する。
+    }
 
     // [状態] - potr_internal_certificate_key() から POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_certificate_key(_, _, _, _, _, _)).WillByDefault(Return(POTR_OK));

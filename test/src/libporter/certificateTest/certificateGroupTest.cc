@@ -972,10 +972,11 @@ TEST_F(certificateGroupTest, client_logs_slot_shortage_once)
 {
     // Arrange
     UseClient(); // [サブ手順参照 名前=certificateGroupTest.UseClient]
+    // [状態] - すべての仮の枠を、別のメンバーの処理中の試行で使用中にする。
     for (potr_internal_group_handshake_slot &slot : handshakes)
     {
         slot.active = 1;
-        slot.member_id = 77U; // [状態] - すべての仮の枠を、別のメンバーの処理中の試行で使用中にする。
+        slot.member_id = 77U;
     }
 
     // Pre-Assert
@@ -1038,10 +1039,11 @@ TEST_F(certificateGroupTest, server_records_resource_shortage_when_slots_are_ful
     UseServer(); // [サブ手順参照 名前=certificateGroupTest.UseServer]
     // [状態] - 通信記録を利用する状態にする。
     ctx->trace_recorder = reinterpret_cast<potr_internal_trace_recorder *>(0x300);
+    // [状態] - すべての仮の枠を、別のメンバーの処理中の試行で使用中にする。
     for (potr_internal_group_handshake_slot &slot : handshakes)
     {
         slot.active = 1;
-        slot.member_id = 77U; // [状態] - すべての仮の枠を、別のメンバーの処理中の試行で使用中にする。
+        slot.member_id = 77U;
     }
 
     // Pre-Assert

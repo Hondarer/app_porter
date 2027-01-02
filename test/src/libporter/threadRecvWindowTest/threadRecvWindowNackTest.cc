@@ -701,6 +701,7 @@ TEST_F(threadRecvWindowNackTest, reject_is_recorded_for_each_peer)
 {
     // Arrange
     // [サブ手順参照 名前=threadRecvWindowNackTest.SetUp]
+    // [状態] - unicast_bidir_n1 のサーバーに、番号 7 と 8 の相手を用意する。
     potr_internal_peer_context peers[2] = {};
     ctx_.service.type = POTR_TYPE_UNICAST_BIDIR_N1;
     ctx_.is_multi_peer = 1;
@@ -715,7 +716,6 @@ TEST_F(threadRecvWindowNackTest, reject_is_recorded_for_each_peer)
         peers[i].tx_session.next_counter_lo = kNextCounter;
         potr_internal_delivery_init(&peers[i].delivery, kFirstSent);
     }
-    // [状態] - unicast_bidir_n1 のサーバーに、番号 7 と 8 の相手を用意する。
 
     const auto receive_from = [&](potr_internal_peer_context *peer)
     {

@@ -763,8 +763,9 @@ TEST_F(apiCloseUdpFixture, server_stops_querying_peers_after_deadline)
     // Arrange
     // [サブ手順参照 名前=apiCloseUdpFixture.SetUp]
     useStation(kServer);
+    // [状態] - 3 個の相手のすべてを、確認が終わっていない状態にする。
     peers[0].delivery.confirmed_seq = kNextSeq - 1U;
-    peers[2].delivery.confirmed_seq = kNextSeq - 1U; // [状態] - 3 個の相手のすべてを、確認が終わっていない状態にする。
+    peers[2].delivery.confirmed_seq = kNextSeq - 1U;
     send_ms = 100;                                   // [状態] - 1 回の送出に 100 ミリ秒かかるものとする。
     deadline_ms = 150;                               // [状態] - 期限を 150 ミリ秒後とする。
 

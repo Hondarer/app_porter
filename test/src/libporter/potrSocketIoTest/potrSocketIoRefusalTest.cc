@@ -257,9 +257,10 @@ TEST_F(potrSocketIoRefusalTest, changed_error_and_recovery_are_reported)
     // Pre-Assert
 
     // Act
+    // [手順] - 同じエラーで 2 回拒ませる。
     (void)send(kUnreachable);
     (void)send(kUnreachable);
-    (void)take_logs();         // [手順] - 同じエラーで 2 回拒ませる。
+    (void)take_logs();
     (void)send(kNoPermission); // [手順] - エラーを変えて 2 回拒ませる。
     (void)send(kNoPermission);
     const std::vector<LogLine> changed_logs = take_logs();

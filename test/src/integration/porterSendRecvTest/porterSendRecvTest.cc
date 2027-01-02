@@ -1104,13 +1104,14 @@ TEST_F(porterSendRecvTest, unicast_sends_ping_while_data_continues)
     // Pre-Assert
 
     // Act
+    // [手順] - PING を 2 回送るまで、PING 周期より短い 100 [ms] ごとに DATA を送る (最大 100 回)。
     while (sent < 100 && count_occurrences(getStderr(send_h_), ping_trace) < 2U)
     {
         // [状態確認] - writeLineStdin() の戻り値が true であること。
         ASSERT_TRUE(writeLineStdin(send_h_, "send ping-while-data"));
         sent++;
         sleep_ms(100);
-    } // [手順] - PING を 2 回送るまで、PING 周期より短い 100 [ms] ごとに DATA を送る (最大 100 回)。
+    }
     size_t pings = count_occurrences(getStderr(send_h_), ping_trace);
 
     // [手順] - 終了させる SENDER のハンドルと "exit" を指定して writeLineStdin() を呼び出す。

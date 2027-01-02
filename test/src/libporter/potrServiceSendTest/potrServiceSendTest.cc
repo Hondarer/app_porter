@@ -787,6 +787,7 @@ TEST_F(potrServiceSendTest, blocking_send_waits_for_space_when_queue_is_full)
         {
             actual_ret = potr_service_send(handle, POTR_PEER_NA, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
         }); // [手順] - 別スレッドで POTR_SEND_BLOCKING を指定して potr_service_send() を呼び出す。
+    // [手順] - 送信スレッドの代わりに、登録済みの 8 件と、空きを待って登録された 1 件を取り出して完了させる。
     for (int i = 0; i < 9; i++)
     {
         while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
@@ -794,7 +795,7 @@ TEST_F(potrServiceSendTest, blocking_send_waits_for_space_when_queue_is_full)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         potr_internal_send_queue_complete(&ctx.send_queue);
-    } // [手順] - 送信スレッドの代わりに、登録済みの 8 件と、空きを待って登録された 1 件を取り出して完了させる。
+    }
     sender.join();
 
     // Assert
@@ -1107,8 +1108,8 @@ TEST_F(potrServiceSendTest, n1_blocking_send_waits_until_peer_suppression_is_rel
     // [状態] - peer 10 を検索できるようにする。
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
 
-    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - 抑制の要求または送出上限を保持しているピアが 1 つあり、送信スレッドが保留しているエントリはないものとする。
+    cplat_atomic_store_i32(&ctx.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_flow_control_peer_state() が 4 回呼ばれること。(登録前の確認が 4 回。保留の総数が 0 のため、完了後の確認は行わない)
@@ -1386,6 +1387,7 @@ TEST_F(potrServiceSendTest, n1_send_skips_peer_state_when_no_peer_is_tracked)
         {
             actual_blocking_ret = potr_service_send(handle, 10U, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr);
         }); // [手順] - 別スレッドで POTR_SEND_BLOCKING を指定して peer 10 宛に送信する。
+    // [手順] - 送信スレッドの代わりに、登録された 2 件を取り出して完了させる。
     for (int i = 0; i < 2; i++)
     {
         while (potr_internal_send_queue_try_pop(&ctx.send_queue, &elem) != POTR_OK)
@@ -1393,7 +1395,7 @@ TEST_F(potrServiceSendTest, n1_send_skips_peer_state_when_no_peer_is_tracked)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         potr_internal_send_queue_complete(&ctx.send_queue);
-    } // [手順] - 送信スレッドの代わりに、登録された 2 件を取り出して完了させる。
+    }
     sender.join();
 
     // Assert
@@ -1602,12 +1604,12 @@ TEST_F(potrServiceSendTest, n1_queue_full_with_deferred_notes_queue_full_for_non
             }); // [状態] - &ctx を指定した potr_internal_flow_control_note_queue_full() から、note_calls に呼び出し回数を数えて戻るように既定動作を設定する。
 
     // 送信キューを満杯にする。
+    // [状態] - flow_deferred_total = 1 の状態で送信キューを満杯にする。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
         // [状態確認] - potr_internal_send_queue_push() の戻り値が POTR_OK であること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload)));
     }
-    // [状態] - flow_deferred_total = 1 の状態で送信キューを満杯にする。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - 非ブロッキングとブロッキングで計 2 回以上、キュー満杯が記録されること。待機中は再確認ごとに記録する。
@@ -1684,12 +1686,12 @@ TEST_F(potrServiceSendTest, n1_queue_full_detects_deferred_after_wait_started)
                 waits.fetch_add(1);
                 return delegate_real_cplat_condvar_wait(cv, lock, timeout);
             }); // [状態] - 実物の待機を使い、空き待ちへ入った回数を記録する。
+    // [状態] - 保留が 0 の状態で送信キューの 8 枠を満杯にする。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
         // [状態確認] - 8 枠すべての登録に成功すること。
         ASSERT_EQ(POTR_OK, potr_internal_send_queue_push(&ctx.send_queue, 20U, 0U, payload, (uint16_t)strlen(payload)));
     }
-    // [状態] - 保留が 0 の状態で送信キューの 8 枠を満杯にする。
     // Pre-Assert
     // Act
     std::thread sender(
@@ -1769,6 +1771,7 @@ TEST_P(potrServiceSendQueueFullTest, full_queue_is_noted_only_when_caused_by_pee
     } // [状態] - 送信の速さを制限するかどうかを、param.is_limited とする。
     // [状態] - 10U を指定した potr_internal_peer_find_by_id() から &peers[0] を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_peer_find_by_id(_, 10U)).WillByDefault(Return(&peers[0]));
+    // [状態] - 送信キューの 8 枠を満杯にし、そのうち param.n_deferred 件を保留へ移す。
     for (size_t i = 0U; i < ctx.send_queue.depth; i++)
     {
         // [状態確認] - 8 枠すべての登録に成功すること。
@@ -1781,7 +1784,6 @@ TEST_P(potrServiceSendQueueFullTest, full_queue_is_noted_only_when_caused_by_pee
         (void)potr_internal_send_queue_defer(&ctx.send_queue);
     }
     cplat_atomic_store_i32(&ctx.flow_deferred_total, param.n_deferred, CPLAT_MEMORY_ORDER_RELEASE);
-    // [状態] - 送信キューの 8 枠を満杯にし、そのうち param.n_deferred 件を保留へ移す。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_flow_control_note_queue_full() が、&ctx を指定して param.expected_notes 回呼び出されること。
@@ -2059,6 +2061,7 @@ TEST_F(potrServiceSendTest, group_concurrent_blocking_sends_return_own_results)
         [&]()
         { actual_rets[1] = potr_service_send(handle, 11U, payload, strlen(payload), POTR_SEND_BLOCKING, nullptr); });
     // [手順] - 2 つの別スレッドで、peer_id 10 と 11 へ、potr_service_send() をブロッキングで呼び出す。
+    // [手順] - 2 件とも登録されるまで待つ。
     for (;;)
     {
         cplat_local_lock_lock(ctx.send_queue.mutex, cplat_timespan_infinity());
@@ -2069,8 +2072,9 @@ TEST_F(potrServiceSendTest, group_concurrent_blocking_sends_return_own_results)
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } // [手順] - 2 件とも登録されるまで待つ。
+    }
     uint64_t epoch10 = 0U;
+    // [手順] - 取り出した順に、peer 10 宛てを成功、peer 11 宛てを POTR_ERR_DISCONNECTED で完了させる。
     for (int i = 0; i < 2; i++)
     {
         potr_internal_payload_elem elem = popQueuedElem();
@@ -2084,7 +2088,7 @@ TEST_F(potrServiceSendTest, group_concurrent_blocking_sends_return_own_results)
         {
             potr_internal_send_queue_complete_failed(&ctx.send_queue, POTR_ERR_DISCONNECTED);
         }
-    } // [手順] - 取り出した順に、peer 10 宛てを成功、peer 11 宛てを POTR_ERR_DISCONNECTED で完了させる。
+    }
     sender10.join();
     sender11.join();
 

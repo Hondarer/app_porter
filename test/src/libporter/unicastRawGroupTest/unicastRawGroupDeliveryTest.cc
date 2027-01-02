@@ -642,6 +642,7 @@ TEST_F(unicastRawGroupDeliveryTest, stations_of_same_range_never_share_nonce)
     }
     // [手順] - 全員へ potr_service_send() を呼び出す。
     send_rets.push_back(potr_service_send(ha, POTR_PEER_ALL, "all", 3U, POTR_SEND_BLOCKING, nullptr));
+    // [手順] - 送出したすべてのパケットの送出番号を集め、メンバー ID 3 宛ての鍵で開封する。
     const std::vector<SentPacket> packets = sent.from(1U);
     std::set<std::tuple<uint32_t, uint64_t, uint64_t>> numbers;
     std::set<uint32_t> destinations;
@@ -668,7 +669,7 @@ TEST_F(unicastRawGroupDeliveryTest, stations_of_same_range_never_share_nonce)
         {
             opened_destinations.insert(packet.destination);
         }
-    } // [手順] - 送出したすべてのパケットの送出番号を集め、メンバー ID 3 宛ての鍵で開封する。
+    }
 
     // Assert
     // [確認_正常系] - send_rets の 11 件が、すべて POTR_OK であること。

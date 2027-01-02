@@ -53,8 +53,9 @@ TEST_F(potrSendThreadResendTest, resends_from_oldest_before_new_data)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.runSendThread]
     hold_sent(3U);      // [状態] - 通番 0、1、2 の DATA を送り終えた状態にする。
     push_message(100U); // [状態] - 新しいメッセージを 1 件登録する。
+    // [状態] - 5 ミリ秒の時点で、通番 2、0、2 の順に再送を渡しておく。
     now_ns_ = 5 * kMs;
-    request_resend(2U); // [状態] - 5 ミリ秒の時点で、通番 2、0、2 の順に再送を渡しておく。
+    request_resend(2U);
     request_resend(0U);
     request_resend(2U);
 
@@ -360,8 +361,9 @@ TEST_F(potrSendThreadResendTest, n1_resend_precedes_other_peer_while_entries_are
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_type(POTR_TYPE_UNICAST_BIDIR_N1);
     hold_sent(1U, &peers_[2]);
+    // [状態] - 送出を止めているピア 11 と、ピア 12 あてのメッセージを、1 件ずつ登録する。
     push_message(180U, 11U);
-    push_message(180U, 12U); // [状態] - 送出を止めているピア 11 と、ピア 12 あてのメッセージを、1 件ずつ登録する。
+    push_message(180U, 12U);
     cplat_atomic_store_i32(&ctx_.flow_tracked_peers, 1, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - ピア 11 の判定の間に、受信スレッドが、ピア 13 の通番 0 の再送を渡す。
     ON_CALL(mock_porter_, potr_internal_flow_control_peer_state(_, _, _, _, _))

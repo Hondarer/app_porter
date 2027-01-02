@@ -348,6 +348,7 @@ TEST(potrAuthTest, credentials_load_non_ascii_utf8_paths)
 {
     // Arrange
     NiceMock<Mock_openssl> mock_openssl;
+    // [状態] - 日本語文字を含む UTF-8 パスへ全認証ファイルを配置する。
     auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
     std::string dir_utf8 =
         std::filesystem::temp_directory_path().u8string() + "/porter-認証確認-" + std::to_string(tick);
@@ -374,7 +375,6 @@ TEST(potrAuthTest, credentials_load_non_ascii_utf8_paths)
     config.peer_names = k_peer_names;
     config.peer_name_count = 2U;
     potr_internal_auth_credentials *credentials = nullptr;
-    // [状態] - 日本語文字を含む UTF-8 パスへ全認証ファイルを配置する。
 
     // Pre-Assert
 
@@ -398,6 +398,7 @@ TEST(potrAuthTest, credentials_reject_missing_all_file_roles)
 {
     // Arrange
     NiceMock<Mock_openssl> mock_openssl;
+    // [状態] - 証明書・秘密鍵・CA・CRL・直接登録の各パスだけを不在ファイルに設定する。
     std::string absent_cert = data_path("absent-cert.pem");
     std::string absent_key = data_path("absent-key.pem");
     std::string absent_ca = data_path("absent-ca.pem");
@@ -415,7 +416,6 @@ TEST(potrAuthTest, credentials_reject_missing_all_file_roles)
     missing_crl.config.crl_file = absent_crl.c_str();
     auth_configuration missing_pin("client", 1, "server");
     missing_pin.config.pinned_certs = absent_pin_list;
-    // [状態] - 証明書・秘密鍵・CA・CRL・直接登録の各パスだけを不在ファイルに設定する。
 
     // Pre-Assert
 
@@ -564,6 +564,7 @@ TEST(potrAuthTest, credentials_read_opened_handle_without_reopening_path)
     NiceMock<Mock_cplat> mock_cplat;
     NiceMock<Mock_stdio> mock_stdio;
     NiceMock<Mock_openssl> mock_openssl;
+    // [状態] - 一時証明書ファイルを配置し、オープン後差し替えと単一オープンを監視する設定を用意する。
     const std::string temp_cert = make_temp_test_path("porter-reopen", ".pem");
     write_binary_file_utf8(temp_cert, read_binary_file(data_path("client.pem")));
 
@@ -572,7 +573,6 @@ TEST(potrAuthTest, credentials_read_opened_handle_without_reopening_path)
     potr_internal_auth_credentials *credentials = nullptr;
     FILE *cert_fp = nullptr;
     bool replaced = false;
-    // [状態] - 一時証明書ファイルを配置し、オープン後差し替えと単一オープンを監視する設定を用意する。
 
     // Pre-Assert
     EXPECT_CALL(mock_openssl, BIO_new_file(_, _, _, _, _))
@@ -673,6 +673,7 @@ TEST(potrAuthTest, credentials_reject_invalid_pem_files)
         {
         }
     };
+    // [状態] - 異常 PEM 入力の各パターンを用意する。
     const bad_pem_case cases[] = {
         {"empty_cert", 0, ""},
         {"empty_crl", 3, ""},
@@ -688,7 +689,6 @@ TEST(potrAuthTest, credentials_reject_invalid_pem_files)
         {"extra_pinned_cert_block", 4, valid_cert + "\n" + valid_cert},
         {"wrong_label_cert_in_ca", 2, valid_key},
     };
-    // [状態] - 異常 PEM 入力の各パターンを用意する。
 
     // Pre-Assert
 
@@ -821,6 +821,7 @@ TEST(potrAuthTest, credentials_load_cert_chain_and_multiple_ca_certs)
 {
     // Arrange
     NiceMock<Mock_openssl> mock_openssl;
+    // [状態] - 自端証明書 + 2 個の後続チェーン証明書と、2 個の CA 証明書を含む PEM ファイルを用意する。
     const std::string client_pem = read_binary_file(data_path("client.pem"));
     const std::string ca_pem = read_binary_file(data_path("ca.pem"));
     const std::string server_pem = read_binary_file(data_path("server.pem"));
@@ -833,7 +834,6 @@ TEST(potrAuthTest, credentials_load_cert_chain_and_multiple_ca_certs)
     client.config.cert_file = chain_file.c_str();
     client.config.ca_file = multi_ca_file.c_str();
     potr_internal_auth_credentials *credentials = nullptr;
-    // [状態] - 自端証明書 + 2 個の後続チェーン証明書と、2 個の CA 証明書を含む PEM ファイルを用意する。
 
     // Pre-Assert
     EXPECT_CALL(mock_openssl, SSL_CTX_ctrl(_, _, _, _, _, _, _))

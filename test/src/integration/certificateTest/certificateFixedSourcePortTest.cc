@@ -78,6 +78,7 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
     ASSERT_TRUE(porter_test_start_error_trace());
     certificate_configuration sender(type, 0, "server", "client", ports[0], ports[1]);
     certificate_configuration receiver(type, 0, "client", "server", ports[0], ports[1]);
+    // [状態] - 両端を、127.0.0.1 と 127.0.0.2 の 2 経路にする。
     for (potr_service_def *definition : {&sender.definition, &receiver.definition})
     {
         definition->dst_addr[0][0] = '\0';
@@ -87,7 +88,7 @@ TEST_P(certificateFixedSourcePortTest, two_path_sender_delivers_every_message)
             definition->multicast_group[0] = '\0';
             cplat_strcpy(definition->broadcast_addr, sizeof(definition->broadcast_addr), "127.255.255.255");
         }
-    } // [状態] - 両端を、127.0.0.1 と 127.0.0.2 の 2 経路にする。
+    }
     service_handle receiving;
     service_handle sending;
     delivered.store(0U);

@@ -607,9 +607,10 @@ class porterTraceSuppressFixture : public Test
         {
             first = 0U; // サーバーを先に開く。
         }
+        // [状態] - 2 つの局を開く。
         // [サブ手順参照 名前=porterTraceSuppressFixture.openStation 回数=2]
         openStation(first, param, traced[first]);
-        openStation(1U - first, param, traced[1U - first]); // [状態] - 2 つの局を開く。
+        openStation(1U - first, param, traced[1U - first]);
         // [状態確認] - 受信側と、双方向の通信種別では送信側も、接続の通知を受けること。
         ASSERT_TRUE(wait_for(
             [&] { return s_stations[1].connected > 0 && (is_oneway(param.type) || s_stations[0].connected > 0); }));
@@ -926,8 +927,9 @@ TEST_P(porterTraceSuppressReceiverTest, stalled_trace_of_receiver_stops_only_rec
     // Act
     set_gate(1U, WRITE_GATE_CLOSED); // [手順] - 受信側の記録の書き出しを止める。
     start_sending(kMessages);        // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
+    // [手順] - 書き出しを止めたまま、すべてのメッセージが届くまで待つ。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
-    finish_sending(!all_received); // [手順] - 書き出しを止めたまま、すべてのメッセージが届くまで待つ。
+    finish_sending(!all_received);
     const Station receiver = snapshot(1U);
     const Station sender_station = snapshot(0U);
     set_gate(1U, WRITE_GATE_OPEN); // [手順] - 書き出しを再開させ、受付済みの記録を書き終えてファイルを閉じるまで待つ。
@@ -1106,8 +1108,9 @@ TEST_F(porterTraceSuppressTest, stalled_reason_is_kept_when_closed_right_after_w
     // Act
     set_gate(1U, WRITE_GATE_CLOSED); // [手順] - 受信側の記録の書き出しを止める。
     start_sending(kMessages);        // [手順] - 別のスレッドで、2,000 件のメッセージを送り始める。
+    // [手順] - 書き出しを止めたまま、すべてのメッセージが届くまで待つ。
     const bool all_received = wait_for([] { return s_stations[1].received.size() >= kMessages; });
-    finish_sending(!all_received); // [手順] - 書き出しを止めたまま、すべてのメッセージが届くまで待つ。
+    finish_sending(!all_received);
     set_gate(1U, WRITE_GATE_OPEN); // [手順] - 書き出しを再開させ、書き終えるのを待たずに、受信側を閉じる。
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation]
     closeStation(1U);
@@ -1182,8 +1185,9 @@ TEST_P(porterTraceSuppressRawTest, raw_mode_is_never_suppressed)
     // Pre-Assert
 
     // Act
+    // [手順] - 両方の記録の書き出しを止める。
     set_gate(0U, WRITE_GATE_CLOSED);
-    set_gate(1U, WRITE_GATE_CLOSED); // [手順] - 両方の記録の書き出しを止める。
+    set_gate(1U, WRITE_GATE_CLOSED);
     for (uint32_t i = 0U; i < kMessages; i++)
     {
         failed += static_cast<int>(send_once(i, POTR_SEND_BLOCKING) != POTR_OK);
@@ -1192,10 +1196,11 @@ TEST_P(porterTraceSuppressRawTest, raw_mode_is_never_suppressed)
     const Station receiver = snapshot(1U);
     set_gate(0U, WRITE_GATE_OPEN);
     set_gate(1U, WRITE_GATE_OPEN); // [手順] - 書き出しを再開させる。
+    // [手順] - 両方の局を閉じ、送信側の記録ファイルを読む。
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation 回数=2]
     closeStation(0U);
     closeStation(1U);
-    const TraceContents trace = read_trace(0U); // [手順] - 両方の局を閉じ、送信側の記録ファイルを読む。
+    const TraceContents trace = read_trace(0U);
 
     // Assert
     EXPECT_EQ(0, failed); // [確認_正常系] - 書き出しが止まったままで、すべての送信が成功すること。
@@ -1256,9 +1261,11 @@ TEST_P(porterTraceFailureTest, trace_failure_is_not_visible_to_application)
     openPair(param, 1, 1);
     if (failure == RECORDING_FAILURE_CONFIG_BROKEN_LATER)
     {
+        // [手順] - 実行中に、両方のトレース設定ファイルを壊す。
         write_text(0U, "{");
-        write_text(1U, "{"); // [手順] - 実行中に、両方のトレース設定ファイルを壊す。
+        write_text(1U, "{");
     }
+    // [手順] - 完了を待つ指定で、50 件のメッセージを送る。設定を壊した場合は、猶予の 5 秒をまたぐよう 150 ミリ秒ずつ空ける。(ループ 50 回)
     for (uint32_t i = 0U; i < messages; i++)
     {
         failed += static_cast<int>(send_once(i, POTR_SEND_BLOCKING) != POTR_OK);
@@ -1266,13 +1273,14 @@ TEST_P(porterTraceFailureTest, trace_failure_is_not_visible_to_application)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(150));
         }
-    } // [手順] - 完了を待つ指定で、50 件のメッセージを送る。設定を壊した場合は、猶予の 5 秒をまたぐよう 150 ミリ秒ずつ空ける。(ループ 50 回)
+    }
     const bool all_received = wait_for([=] { return s_stations[1].received.size() >= messages; });
     const Station sender_station = snapshot(0U);
     const Station receiver = snapshot(1U);
+    // [手順] - 両方の局を閉じる。
     // [サブ手順参照 名前=porterTraceSuppressFixture.closeStation 回数=2]
     closeStation(0U);
-    closeStation(1U); // [手順] - 両方の局を閉じる。
+    closeStation(1U);
 
     // Assert
     EXPECT_GT(injected.load(), 0); // [確認_異常系] - 記録の異常が起きていること。

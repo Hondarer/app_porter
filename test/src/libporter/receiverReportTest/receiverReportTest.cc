@@ -2447,6 +2447,7 @@ TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit
     int actual_excluded[5] = {};
     // Pre-Assert
     // Act
+    // [手順] - 各条件で別の 1 台を 200 [ms] 止め、積算と除外の有無を記録する。
     for (size_t i = 0U; i < 5U; i++)
     {
         potr_context ctx = {};
@@ -2469,7 +2470,6 @@ TEST(receiverReportTest, excluded_receiver_stopping_uses_request_or_report_limit
         actual_excluded[i] = slow->flow_excluded;
         FreeReceivers(&ctx);
     }
-    // [手順] - 各条件で別の 1 台を 200 [ms] 止め、積算と除外の有無を記録する。
     // Assert
     for (size_t i = 0U; i < 5U; i++)
     {

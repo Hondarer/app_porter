@@ -31,8 +31,9 @@ class porterCloseDeliveryGroupTest : public porterCloseDeliveryFixture, public W
     // 両端の window_size を 16 とし、3 個の受信者をつなげる。
     void connectSmallWindow()
     {
+        // [状態] - 両端の window_size を 16 とする。
         global.window_size = 16U;
-        receiver_global.window_size = 16U; // [状態] - 両端の window_size を 16 とする。
+        receiver_global.window_size = 16U;
 
         // [サブ手順参照 名前=porterCloseDeliveryFixture.connect]
         // [状態確認] - connect() で致命的な失敗が発生しないこと。
@@ -255,8 +256,9 @@ TEST_P(porterCloseDeliveryExcludedTest, only_excluded_receiver_is_refused)
             });
 
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
+    // [状態] - 両端の window_size を 16 とする。
     global.window_size = 16U;
-    receiver_global.window_size = 16U; // [状態] - 両端の window_size を 16 とする。
+    receiver_global.window_size = 16U;
 
     if (is_timed_out)
     {

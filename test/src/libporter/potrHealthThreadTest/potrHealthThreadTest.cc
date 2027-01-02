@@ -405,6 +405,7 @@ TEST(potrHealthThreadTest, tcp_ping_canceled_does_not_trace_warning)
         .WillByDefault(Return(CPLAT_OK)); // [状態] - cplat_local_lock_lock() が何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_local_lock_unlock(_))
         .WillByDefault(Return()); // [状態] - cplat_local_lock_unlock() が何もしないように既定動作を設定する。
+    // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返し、2 回目の待機で ctx.health_running[0] を 0 にするように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _))
         .WillByDefault(
             [&](cplat_condvar *, cplat_local_lock *, cplat_timespan)
@@ -414,7 +415,7 @@ TEST(potrHealthThreadTest, tcp_ping_canceled_does_not_trace_warning)
                     cplat_atomic_store_i32(&ctx.health_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 return CPLAT_ERR_TIMEOUT;
-            }); // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返し、2 回目の待機で ctx.health_running[0] を 0 にするように既定動作を設定する。
+            });
 
     // Pre-Assert
     EXPECT_CALL(mock_porter, potr_internal_tcp_send_all_locked(_, _, _, _, _, _))

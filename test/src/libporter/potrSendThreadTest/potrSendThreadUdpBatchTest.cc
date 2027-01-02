@@ -342,9 +342,10 @@ TEST_F(potrSendThreadUdpBatchTest, udp_messages_are_packed_up_to_own_limit)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.SetUp]
     // [サブ手順参照 名前=potrSendThreadUdpBatchTest.addMessage 回数=3]
+    // [状態] - エレメントが 50 バイトになるメッセージを 3 件登録する。
     addMessage(44U, 0x20U);
     addMessage(44U, 0x30U);
-    addMessage(44U, 0x40U); // [状態] - エレメントが 50 バイトになるメッセージを 3 件登録する。
+    addMessage(44U, 0x40U);
     // [状態] - max_payload が 1,400、MTU から求めた上限が 100 の送信者とする。
     cplat_atomic_store_u32(&ctx.mtu_payload_limit, 100U, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - 待ち時間つきの参照でも、模擬キューの先頭を参照する。空の場合は時間切れとする。
@@ -1102,10 +1103,11 @@ TEST_F(potrSendThreadUdpBatchTest, n1_rest_of_message_is_not_sent_after_deferred
 
     // Act
     int actual_ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
+    // [手順] - 保留した 3 件が解放されるまで待つ。
     while (cplat_atomic_load_i32(&released, CPLAT_MEMORY_ORDER_ACQUIRE) < 3)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } // [手順] - 保留した 3 件が解放されるまで待つ。
+    }
     potr_internal_send_thread_stop(&ctx); // [手順] - 送信スレッドを停止して終了を待つ。
 
     // Assert

@@ -470,8 +470,9 @@ TEST_F(porterSendRecvTraceTest, encrypted_body_is_not_recorded_as_plaintext_unle
     (void)potr_service_close(receiver);
     receiver = nullptr; // [手順] - 送信側と受信側のサービスを閉じる。
     const std::string key(reinterpret_cast<const char *>(service.encrypt_key), sizeof(service.encrypt_key));
+    // [手順] - 両方の記録ファイルの内容を読む。
     const std::string sent = read_all_bytes(sender_out);
-    const std::string received = read_all_bytes(receiver_out); // [手順] - 両方の記録ファイルの内容を読む。
+    const std::string received = read_all_bytes(receiver_out);
 
     // Assert
     EXPECT_FALSE(select(porter_test_read_trace_packets(sender_out), kSend, POTR_FLAG_DATA)

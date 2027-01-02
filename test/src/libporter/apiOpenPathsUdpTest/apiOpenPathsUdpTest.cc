@@ -2297,6 +2297,7 @@ TEST(apiOpenPathsUdpTest, group_open_warns_absent_paths_and_uses_remaining_path)
     ON_CALL(mock_cplat, cplat_socket_watch_detach(_)).WillByDefault(Return());
     // [状態] - cplat_socket_close() が、何もしないように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_socket_close(_)).WillByDefault(Return());
+    // [状態] - 4 経路のうち、経路 0 だけが自局にあるサービスを用意する。経路 1 は bind するアドレス 198.51.100.10 を渡し、経路 2 は固定のアドレス、経路 3 は範囲で、どちらも bind するアドレスを渡さない。
     const char *const roster[4] = {"192.0.2.1", "198.51.100.0/24", "192.0.2.3", "203.0.113.0/24"};
     potr_internal_group_member self = {};
     self.member_id = 1U;
@@ -2318,7 +2319,6 @@ TEST(apiOpenPathsUdpTest, group_open_warns_absent_paths_and_uses_remaining_path)
     ctx.group_bind_addr[1] = cplat_hton32(0xC633640AU);
     ctx.health_interval.control = POTR_TIME_CONTROL_VALUE;
     ctx.health_interval.value = cplat_timespan{3, 0};
-    // [状態] - 4 経路のうち、経路 0 だけが自局にあるサービスを用意する。経路 1 は bind するアドレス 198.51.100.10 を渡し、経路 2 は固定のアドレス、経路 3 は範囲で、どちらも bind するアドレスを渡さない。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - cplat_socket_bind_udp_exclusive() がソケット番号 9 を指定して 1 回だけ呼び出されること。

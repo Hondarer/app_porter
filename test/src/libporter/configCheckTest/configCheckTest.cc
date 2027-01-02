@@ -342,13 +342,13 @@ TEST(configCheckTest, validatesTimeControlsAndRejectsZeroForSelectedFields)
     // [確認_正常系] - service health interval/timeout の明示的 disabled が受理されること。
     EXPECT_EQ(POTR_OK, potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, 0U, &reporter));
 
+    // [手順] - global/service health_timeout、connect_timeout、group_failback を VALUE の 0 にして検査する。
     set_time_ms(&global.udp_health_timeout, 0);
     set_time_ms(&service.health_timeout, 0);
     set_time_ms(&service.connect_timeout, 0);
     set_time_ms(&service.group_failback, 0);
     issues.clear();
     int ret = potr_internal_config_check_all(&global, &service, POTR_ROLE_RECEIVER, 0U, &reporter);
-    // [手順] - global/service health_timeout、connect_timeout、group_failback を VALUE の 0 にして検査する。
 
     // [確認_異常系] - potr_internal_config_check_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。
     EXPECT_EQ(POTR_ERR_INVALID_CONFIG, ret);
@@ -1299,6 +1299,7 @@ TEST_P(configCheckHealthTimeoutOrderTest, group_requires_timeout_longer_than_int
     potr_role role = POTR_ROLE_SENDER;
     int expected_ret = POTR_OK;
 
+    // [状態] - param の種別のサービスに、param のグローバルとサービスの監視の間隔と期限を設定する。
     init_valid_unicast(&global, &service);
     if (param.type == POTR_TYPE_UNICAST_RAW_GROUP)
     {
@@ -1320,7 +1321,6 @@ TEST_P(configCheckHealthTimeoutOrderTest, group_requires_timeout_longer_than_int
     set_time_ns_or_inherit(&service.health_interval, param.service_interval_ns);
     set_time_ns_or_inherit(&service.health_timeout, param.service_timeout_ns);
     potr_internal_config_reporter_init(&reporter, "(test)", collect_issue, &issues, 0);
-    // [状態] - param の種別のサービスに、param のグローバルとサービスの監視の間隔と期限を設定する。
 
     if (param.is_accepted == 0)
     {

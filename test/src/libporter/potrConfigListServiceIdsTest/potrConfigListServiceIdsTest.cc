@@ -79,8 +79,9 @@ void setup_stream(NiceMock<Mock_cplat> &mock_cplat, const TempJsoncFile &file, c
 TEST(potrConfigListServiceIdsTest, returnsInvalidArgumentWhenParameterIsNull)
 {
     // Arrange
+    // [状態] - 出力用 ids と count を非初期値にしておき、失敗時に初期化されることも確認する。
     int64_t dummy = 1;
-    int64_t *ids = &dummy; // [状態] - 出力用 ids と count を非初期値にしておき、失敗時に初期化されることも確認する。
+    int64_t *ids = &dummy;
     size_t count = 99U;
 
     // Pre-Assert

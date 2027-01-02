@@ -864,8 +864,9 @@ TEST_P(porterCloseDeliveryRejectTest, data_that_cannot_be_resent_is_undelivered)
     // [サブ手順参照 名前=SingleReceiver.watchReason 回数=PARAM]
     const auto missing = watchReason("NACK seq=1 not in window -> REJECT");
     disableExclusion(); // [状態] - 遅い相手を切断しない設定にする。
+    // [状態] - 両端の window_size を 16 とする。
     global.window_size = 16U;
-    receiver_global.window_size = 16U; // [状態] - 両端の window_size を 16 とする。
+    receiver_global.window_size = 16U;
 
     if (is_timed_out)
     {
@@ -1015,8 +1016,9 @@ TEST_P(porterCloseDeliveryAbortTest, partially_sent_message_is_undelivered_only_
     {
         global.close_timeout = porter_test_time_setting_ms(kDeadlineMs); // [状態] - 閉じる期限を 300 ミリ秒とする。
     }
+    // [状態] - 両端の window_size を 16 とする。
     global.window_size = 16U;
-    receiver_global.window_size = 16U; // [状態] - 両端の window_size を 16 とする。
+    receiver_global.window_size = 16U;
 
     // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
@@ -1583,8 +1585,9 @@ TEST_P(porterCloseDeliveryFirstNoticeTest, skipped_data_is_known_without_first_n
     const bool expired = wait_for([] { return s_logs[1].disconnected > 0; });
     set_filter([](const Wire &wire) { return !is_notice(wire); });
     const bool recovered = sendUntilReceived(1); // [手順] - 局 1 へ届く通信だけを戻し、新しい番号が届くまで送る。
+    // [手順] - すべての通信を戻し、局 1 の通知が届くまで待つ。
     set_filter(nullptr);
-    sleep_ms(kReportedMs);                    // [手順] - すべての通信を戻し、局 1 の通知が届くまで待つ。
+    sleep_ms(kReportedMs);
     const CloseResult closed = closeSender(); // [手順] - 送る局を閉じる。
 
     // Assert

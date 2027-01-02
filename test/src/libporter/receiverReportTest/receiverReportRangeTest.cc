@@ -441,6 +441,7 @@ TEST_P(receiverReportIdleTest, stall_is_counted_only_while_another_receiver_is_i
     ctx->service.type = std::get<0>(GetParam());
     ctx->flow_control_config.grace = cplat_timespan{0, 200000000};
     ctx->flow_control_config.excluded_receiver_count = 2U;
+    // [状態] - 積算が 100 ミリ秒で送信を止めている受信者 1 個と、受け取りの途中の 3 個、状態の違う 1 個を用意する。
     if (param.other_state != OtherState::ABSENT)
     {
         for (uint32_t session_id = 3U; session_id <= 5U; session_id++)
@@ -468,7 +469,6 @@ TEST_P(receiverReportIdleTest, stall_is_counted_only_while_another_receiver_is_i
         stalled->flow_request_reasons = param.reasons;
         potr_internal_optional_monotonic_time_set(&stalled->flow_request_expires_at, monotonicMs(5000));
     }
-    // [状態] - 積算が 100 ミリ秒で送信を止めている受信者 1 個と、受け取りの途中の 3 個、状態の違う 1 個を用意する。
 
     // Pre-Assert
 

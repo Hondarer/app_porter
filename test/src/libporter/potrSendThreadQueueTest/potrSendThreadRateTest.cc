@@ -121,8 +121,9 @@ TEST_F(potrSendThreadRateTest, copies_for_all_paths_are_sent_together)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     ctx_.n_path = 2;
     use_rate(kRate, 2U * kFullPacket); // [状態] - 集中許容量を、2 経路のそれぞれへ 1 個ずつ送れる量とする。
+    // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
+    push_message(kFullMessage);
 
     // Pre-Assert
 
@@ -172,8 +173,9 @@ TEST_F(potrSendThreadRateTest, message_after_check_goes_to_next_packet)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     int selected = 0;
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    // [状態] - 296 バイトと 112 バイトのパケットになるメッセージを、1 件ずつ登録する。
     push_message(kFullMessage);
-    push_message(10U); // [状態] - 296 バイトと 112 バイトのパケットになるメッセージを、1 件ずつ登録する。
+    push_message(10U);
     // [状態] - 2 個目のパケットに必要な長さを求めた後の、経路の選択の間に、もう 1 件の登録が割り込むものとする。
     ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
         .WillByDefault(
@@ -211,9 +213,10 @@ TEST_F(potrSendThreadRateTest, path_added_after_check_waits_for_all_paths)
     int selected = 0;
     ctx_.n_path = 2;
     use_rate(kRate, 2U * kFullPacket); // [状態] - 集中許容量を、2 経路のそれぞれへ 1 個ずつ送れる量とする。
+    // [状態] - 296 バイトのパケットになるメッセージを、3 件登録する。
     push_message(kFullMessage);
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、3 件登録する。
+    push_message(kFullMessage);
     // [状態] - 残量を確かめる時点では経路 0 だけを使い、送る時点で経路 1 も加わるものとする。
     ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
         .WillByDefault(
@@ -246,8 +249,9 @@ TEST_F(potrSendThreadRateTest, resend_is_sent_first_within_limit)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     hold_sent(2U);                // [状態] - 103 バイトのパケットの DATA を、通番 0 と 1 で送り終えた状態にする。
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    // [状態] - 296 バイトのパケットになる新しいメッセージを、2 件登録する。
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになる新しいメッセージを、2 件登録する。
+    push_message(kFullMessage);
     at(50 * kUs,
        [this]() { request_resend(1U); }); // [状態] - 50 マイクロ秒の時点で通番 1、60 の時点で 0 の再送を渡す。
     at(60 * kUs, [this]() { request_resend(0U); });
@@ -276,8 +280,9 @@ TEST_F(potrSendThreadRateTest, control_packets_delay_following_data)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
+    push_message(kFullMessage);
     // [状態] - 100 マイクロ秒の時点で、ほかのスレッドが 500 バイトの制御パケットを送る。
     at(100 * kUs, [this]() { (void)potr_internal_send_limiter_consume(&ctx_.send_limiter, 500U); });
 
@@ -300,8 +305,9 @@ TEST_F(potrSendThreadRateTest, flow_control_is_rechecked_after_wait)
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     int suppressed = 0;
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
+    push_message(kFullMessage);
     cplat_atomic_store_u64(&ctx_.flow_send_limit, POTR_FLOW_SEND_LIMIT_HELD, CPLAT_MEMORY_ORDER_RELAXED);
     // [状態] - potr_internal_flow_control_suppressed() から、待ち時間に 1 秒を設定して suppressed を返すように既定動作を設定する。
     ON_CALL(mock_porter_, potr_internal_flow_control_suppressed(_, _, _, _))
@@ -386,8 +392,9 @@ TEST_F(potrSendThreadRateTest, abort_ends_wait)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
+    push_message(kFullMessage);
     // [状態] - 100 マイクロ秒の時点で、送信キューを POTR_ERR_TIMEOUT で中断する。
     at(100 * kUs, [this]() { potr_internal_send_queue_abort(&ctx_.send_queue, POTR_ERR_TIMEOUT); });
 
@@ -409,8 +416,9 @@ TEST_F(potrSendThreadRateTest, clock_failure_ends_service)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadQueueFixture.SetUp]
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
+    push_message(kFullMessage);
     at(100 * kUs, [this]() { clock_result_ = CPLAT_ERR_UNKNOWN; }); // [状態] - 残量を待つ間に、時刻を取得できなくする。
 
     // Pre-Assert
@@ -435,8 +443,9 @@ TEST_F(potrSendThreadRateTest, wait_is_logged)
     std::vector<std::string> before_wait;
     std::vector<std::string> logged;
     use_rate(kRate, kFullPacket); // [状態] - 集中許容量を、1 パケットの最大長とする。
+    // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
     push_message(kFullMessage);
-    push_message(kFullMessage); // [状態] - 296 バイトのパケットになるメッセージを、2 件登録する。
+    push_message(kFullMessage);
     // [状態] - VERBOSE の診断出力のうち、"send rate limit" を含むものを残す。
     ON_CALL(mock_cplat_, cplat_tracer_writef_at(_, _, _, _))
         .WillByDefault(

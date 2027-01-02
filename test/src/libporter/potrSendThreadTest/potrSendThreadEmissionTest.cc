@@ -147,6 +147,7 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
     ASSERT_EQ(CPLAT_OK, delegate_real_cplat_local_lock_create(&ctx.send_window_mutex));
     // [状態確認] - 平文を保持する送信ウィンドウを作成できること。
     ASSERT_EQ(POTR_OK, potr_internal_window_init(&ctx.send_window, 0, 4, 128));
+    // [状態] - 各送出の単調増加時計を進める。
     ON_CALL(mock_cplat, cplat_monotonic_time_now(_))
         .WillByDefault(
             [&](cplat_monotonic_time *out)
@@ -155,7 +156,8 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
                 out->tv_nsec = (int64_t)(monotonic % 1000000000U);
                 monotonic += 100;
                 return CPLAT_OK;
-            }); // [状態] - 各送出の単調増加時計を進める。
+            });
+    // [状態] - 各送出の実時刻を進める。
     ON_CALL(mock_cplat, cplat_utc_time_now(_))
         .WillByDefault(
             [&](cplat_utc_time *out)
@@ -163,7 +165,7 @@ TEST_F(potrSendThreadEmissionTest, udp_data_paths_are_sealed_independently)
                 out->tv_sec = seconds++;
                 out->tv_nsec = 20;
                 return CPLAT_OK;
-            }); // [状態] - 各送出の実時刻を進める。
+            });
     potr_internal_tx_session_init(&ctx.tx_session);
     // [状態] - 共有の送信セッションで通番 1 までを使用済みにする。
     ctx.tx_session.next_counter_hi = 0U;

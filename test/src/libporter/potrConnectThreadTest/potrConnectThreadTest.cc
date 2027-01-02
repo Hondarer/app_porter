@@ -221,6 +221,7 @@ TEST(potrConnectThreadTest, buffer_failure_2_rolls_back)
             {
                 return delegate_real_cplat_local_lock_create(out);
             }); // [状態] - cplat_local_lock_create() から製品 (prod) の処理へ委譲するように既定動作を設定する。
+    // [状態] - cplat_malloc() から、allocations に呼び出し回数を数え、2 回目は nullptr を返し、それ以外は libc の malloc() の結果を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_malloc(_))
         .WillByDefault(
             [&](size_t size) -> void *
@@ -231,7 +232,7 @@ TEST(potrConnectThreadTest, buffer_failure_2_rolls_back)
                     return nullptr;
                 }
                 return malloc(size);
-            }); // [状態] - cplat_malloc() から、allocations に呼び出し回数を数え、2 回目は nullptr を返し、それ以外は libc の malloc() の結果を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn, void *)
@@ -394,6 +395,7 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
 
                 return malloc(size);
             }); // [状態] - cplat_malloc() から、allocations に呼び出し回数を数えて libc の malloc() の結果を返すように既定動作を設定する。
+    // [状態] - cplat_thread_create() から、2 回目の生成は CPLAT_ERR_UNKNOWN を返し、それ以外は tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_thread_create(_, _, _))
         .WillByDefault(
             [&](cplat_thread **out, cplat_thread_fn, void *)
@@ -404,7 +406,7 @@ TEST(potrConnectThreadTest, thread_failure_2_rolls_back)
                 }
                 *out = reinterpret_cast<cplat_thread *>(&tokens[creates++]);
                 return CPLAT_OK;
-            }); // [状態] - cplat_thread_create() から、2 回目の生成は CPLAT_ERR_UNKNOWN を返し、それ以外は tokens の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+            });
     ON_CALL(mock_cplat, cplat_thread_join(_, _))
         .WillByDefault(
             [&](cplat_thread *, cplat_timespan)
@@ -826,6 +828,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                     &cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_wait_cancel_create() から、cancel_toks の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+    // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(
             [&](potr_context *, int, cplat_socket_wait_cancel *, cplat_socket_watch **watch_out) -> cplat_socket
@@ -838,10 +841,11 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                 }
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
-            }); // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+            });
     ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+    // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して「上限なし」と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
             [&](potr_context *c, int, uint64_t, const potr_internal_connected_threads_ops *)
@@ -871,7 +875,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_resets_flow_control_to_unnotified)
                     cplat_atomic_store_i32(&c->connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 return POTR_OK;
-            }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して「上限なし」と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
+            });
     // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
     // Pre-Assert
@@ -973,6 +977,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                     &cancel_toks[connect_count > 0 ? connect_count - 1 : 0]);
                 return CPLAT_OK;
             }); // [状態] - cplat_socket_wait_cancel_create() から、cancel_toks の要素を示すハンドルを出力して CPLAT_OK を返すように既定動作を設定する。
+    // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
     ON_CALL(mock_porter, thread_connect_with_timeout(_, _, _, _))
         .WillByDefault(
             [&](potr_context *, int, cplat_socket_wait_cancel *, cplat_socket_watch **watch_out) -> cplat_socket
@@ -985,10 +990,11 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                 }
                 cplat_atomic_store_i32(&ctx.connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 return CPLAT_INVALID_SOCKET;
-            }); // [状態] - thread_connect_with_timeout() から、connect_count に呼び出し回数を数え、2 回目までは watch_toks の要素を示す watch を出力して接続済みソケットを返し、3 回目は connect_thread_running[0] を 0 にして CPLAT_INVALID_SOCKET を返すように既定動作を設定する。
+            });
     ON_CALL(mock_porter, potr_internal_certificate_connect(_, _, _, _, _, _, _))
         .WillByDefault(Return(
             POTR_OK)); // [状態] - potr_internal_certificate_connect() から POTR_OK を返すように既定動作を設定する。
+    // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して送出上限 kHeldSendLimit と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
     ON_CALL(mock_porter, potr_internal_start_connected_threads(_, _, _, _))
         .WillByDefault(
             [&](potr_context *c, int, uint64_t, const potr_internal_connected_threads_ops *)
@@ -1017,7 +1023,7 @@ TEST(potrConnectThreadTest, tcp_reconnect_discards_held_send_limit_and_suppressi
                     cplat_atomic_store_i32(&c->connect_thread_running[0], 0, CPLAT_MEMORY_ORDER_RELEASE);
                 }
                 return POTR_OK;
-            }); // [状態] - potr_internal_start_connected_threads() から、1 回目は送出上限と抑制要求の期限と理由を記録して送出上限 kHeldSendLimit と期限 8.888 秒の抑制要求 (理由は容量) を設定し、2 回目は送出上限、期限、理由を記録して connect_thread_running[0] を 0 にし、POTR_OK を返すように既定動作を設定する。
+            });
     // [状態] - cplat_condvar_wait() から CPLAT_ERR_TIMEOUT を返すように既定動作を設定する。
     ON_CALL(mock_cplat, cplat_condvar_wait(_, _, _)).WillByDefault(Return(CPLAT_ERR_TIMEOUT));
     // Pre-Assert

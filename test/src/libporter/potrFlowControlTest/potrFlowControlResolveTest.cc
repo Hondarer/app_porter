@@ -266,9 +266,10 @@ TEST_F(potrFlowControlResolveTest, threshold_validation)
     svc.flow_control_resume_percent = 60U;
     int actual_ret_suppress_over =
         resolve(); // [手順] - 要求のしきい値 101、解除のしきい値 60 で resolve() を呼び出す。
+    // [手順] - 要求と解除をともに 80 にして resolve() を呼び出す。
     svc.flow_control_suppress_percent = 80U;
     svc.flow_control_resume_percent = 80U;
-    int actual_ret_equal = resolve(); // [手順] - 要求と解除をともに 80 にして resolve() を呼び出す。
+    int actual_ret_equal = resolve();
     svc.flow_control_suppress_percent = 60U;
     svc.flow_control_resume_percent = 80U;
     int actual_ret_inverted = resolve(); // [手順] - 要求 60、解除 80 にして resolve() を呼び出す。

@@ -151,9 +151,10 @@ TEST_F(receiverReportPayloadLimitTest, counts_receiver_known_only_by_nack)
     accept(1U, 1376U);                // [手順] - 100 秒に、受信者 1 から値 1,376 の受信報告を受ける。
     accept(2U, 600U, POTR_FLAG_NACK); // [手順] - 同じ時刻に、受信者 2 から値 600 の NACK だけを受ける。
     const uint32_t nack_limit = peer_limit();
+    // [手順] - 109 秒に、両方の受信者から同じパケットを受ける。
     now_sec = 109;
     accept(1U, 1376U);
-    accept(2U, 600U, POTR_FLAG_NACK); // [手順] - 109 秒に、両方の受信者から同じパケットを受ける。
+    accept(2U, 600U, POTR_FLAG_NACK);
     now_sec = 118;                    // [手順] - 最後の NACK から 9 秒後に、送信のときの走査を行う。
     (void)potr_internal_receiver_groups_locked(&ctx, cplat_monotonic_time{now_sec, 0});
     const uint32_t kept_limit = peer_limit();

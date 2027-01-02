@@ -338,9 +338,10 @@ TEST_P(potrRecvThreadResendWaitTest, waits_until_retry_and_deadline_only_while_w
             } // [手順] - 1 回目の待ちの間に、100 ミリ秒後に求め直し、150 ミリ秒後を期限とする再送の待ちが始まったものとする。
             else if (count == 2U)
             {
+                // [手順] - 2 回目の待ちの間に、求め直す時刻へ達し、次に求め直す時刻が期限より後になったものとする。
                 now = cplat_monotonic_time{100, 100000000};
                 gap->request_retry_at = cplat_monotonic_time{100, 200000000};
-            } // [手順] - 2 回目の待ちの間に、求め直す時刻へ達し、次に求め直す時刻が期限より後になったものとする。
+            }
             else if (count == 3U)
             {
                 now = cplat_monotonic_time{100, 160000000}; // [手順] - 3 回目の待ちの間に、期限を過ぎる。

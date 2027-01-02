@@ -148,6 +148,7 @@ TEST_F(potrResultTest, socket_result_without_detail)
 TEST_F(potrResultTest, socket_result_with_detail)
 {
     // Arrange
+    // [状態] - 各要因を設定した cplat_error を用意する。
     cplat_error detail_timeout = {};
     detail_timeout.result = CPLAT_ERR_TIMEOUT;
 #if defined(PLATFORM_WINDOWS)
@@ -187,7 +188,6 @@ TEST_F(potrResultTest, socket_result_with_detail)
     detail_reset.domain = CPLAT_ERROR_DOMAIN_SOCKET_ERRNO;
     detail_reset.code = (unsigned long)ECONNRESET;
 #endif
-    // [状態] - 各要因を設定した cplat_error を用意する。
 
     // Pre-Assert
 

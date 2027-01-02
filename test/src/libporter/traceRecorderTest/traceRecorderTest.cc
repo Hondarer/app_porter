@@ -795,6 +795,7 @@ TEST_F(TraceRecorderTest, HeadN_SavesUpToLimitAtBoundaries)
     // Pre-Assert
 
     // Act
+    // [手順] - 設定ごとに、本文が N − 1、N、N + 1 バイトの記録を渡して閉じ、記録ファイルを読む。(ループ 3 回)
     for (uint32_t head : heads)
     {
         std::string dir = (root / ("head_" + std::to_string(head))).generic_string();
@@ -808,7 +809,6 @@ TEST_F(TraceRecorderTest, HeadN_SavesUpToLimitAtBoundaries)
         close();
         files.push_back(read_only_file(dir));
     }
-    // [手順] - 設定ごとに、本文が N − 1、N、N + 1 バイトの記録を渡して閉じ、記録ファイルを読む。(ループ 3 回)
 
     // Assert
     for (size_t i = 0U; i < files.size(); i++)
@@ -970,8 +970,9 @@ TEST_F(TraceRecorderTest, RequestResource_OfferedPerRecordingAndReleasedWhenUnta
     ASSERT_EQ(1, resource_created.load()); // [Pre-Assert確認_正常系] - 記録を始める前に、資源を 1 個確保していること。
 
     // Act
+    // [手順] - 資源を 2 回受け取る。
     void *first = potr_internal_trace_recorder_take_request_resource(recorder);
-    void *second = potr_internal_trace_recorder_take_request_resource(recorder); // [手順] - 資源を 2 回受け取る。
+    void *second = potr_internal_trace_recorder_take_request_resource(recorder);
     write_config(out_dir, "", false); // [手順] - 記録を無効にし、受付が止まるまで待つ。
     advance(1000);
     bool stopped = wait_until([this] { return count_logs(CPLAT_TRACE_LEVEL_INFO, "recording stopped") == 1; });

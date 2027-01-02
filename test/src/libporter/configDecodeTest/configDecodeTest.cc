@@ -673,6 +673,7 @@ TEST(configDecodeTest, rejectsZeroTimeoutAndGroupFailbackValues)
         "\"type\":\"tcp\",\"src_addr1\":\"127.0.0.1\",\"dst_addr1\":\"127.0.0.1\",\"dst_port\":5001,"
         "\"health_timeout\":\"0s\",\"connect_timeout\":\"0s\",\"group_failback\":\"0s\"}}}";
 
+    // [手順] - global/service の timeout と failback に "0s" を指定して設定検査を行う。
     cJSON *global_root = parse_jsonc(global_json);
     decode_capture global_cap;
     potr_internal_config_reporter global_reporter = {};
@@ -688,7 +689,6 @@ TEST(configDecodeTest, rejectsZeroTimeoutAndGroupFailbackValues)
     int service_ret = potr_internal_config_decode_validate_all(service_root, POTR_CONFIG_ROLE_ALL, nullptr, nullptr,
                                                                &service_cap, &service_reporter);
     cjson_app_cJSON_Delete(service_root);
-    // [手順] - global/service の timeout と failback に "0s" を指定して設定検査を行う。
 
     // Assert
     // [確認_異常系] - global の 0s を指定した potr_internal_config_decode_validate_all() の戻り値が POTR_ERR_INVALID_CONFIG であること。

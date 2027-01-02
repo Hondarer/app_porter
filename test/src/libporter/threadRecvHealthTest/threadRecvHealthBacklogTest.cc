@@ -210,8 +210,9 @@ TEST_P(threadRecvHealthBacklogTest, disconnects_after_reading_arrived_packets)
     ctx.recv_backlog_read[1] -= 1U;
     check(1); // [手順] - 受信したことのない経路 1 だけに 1 バイトを残した状態で、判定する。
     const int disconnects_other_path = disconnects + expired_paths;
+    // [手順] - 2 つの経路とも読み終えた状態で、判定する。
     ctx.recv_backlog_read[1] += 1U;
-    check(1); // [手順] - 2 つの経路とも読み終えた状態で、判定する。
+    check(1);
     const int awaiting_after = ctx.is_awaiting_health_backlog;
     check(kTimeoutMs * 2); // [手順] - 2 秒後に、もう一度判定する。
 
@@ -235,8 +236,9 @@ TEST_P(threadRecvHealthBacklogTest, arrived_ping_keeps_connection)
 {
     // Arrange
     // [サブ手順参照 名前=threadRecvHealthBacklogTest.SetUp 回数=PARAM]
+    // [状態] - 2 つの経路で PING を受けた状態にする。
     receivePing(0U, 0);
-    receivePing(0U, 1); // [状態] - 2 つの経路で PING を受けた状態にする。
+    receivePing(0U, 1);
     check(kTimeoutMs);  // [状態] - 期限を過ぎ、届いていた分を読み終えるのを待っている状態にする。
 
     // Pre-Assert
@@ -272,8 +274,9 @@ TEST_P(threadRecvHealthBacklogTest, one_path_waits_only_for_its_socket)
 {
     // Arrange
     // [サブ手順参照 名前=threadRecvHealthBacklogTest.SetUp 回数=PARAM]
+    // [状態] - 2 つの経路で PING を受けた状態にする。
     receivePing(0U, 0);
-    receivePing(0U, 1); // [状態] - 2 つの経路で PING を受けた状態にする。
+    receivePing(0U, 1);
 
     // Pre-Assert
 
@@ -371,8 +374,9 @@ TEST_P(threadRecvHealthBacklogPeerTest, only_expired_peer_is_disconnected)
     // Arrange
     // [サブ手順参照 名前=threadRecvHealthBacklogTest.SetUp 回数=PARAM]
     ctx.n_path = 1; // [状態] - 経路を 1 本とする。
+    // [状態] - 2 つの相手から PING を受けた状態にする。
     receivePing(0U, 0);
-    receivePing(1U, 0); // [状態] - 2 つの相手から PING を受けた状態にする。
+    receivePing(1U, 0);
 
     // Pre-Assert
 

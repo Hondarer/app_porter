@@ -337,10 +337,11 @@ class potrSendThreadSplitTest : public TestWithParam<SplitParam>
 
         completed.store(0U);
         const int ret = potr_internal_send_thread_start(&ctx); // [手順] - 送信スレッドを開始する。
+        // [手順] - 登録したすべてのエントリの完了が記録されるまで待つ。
         while (completed.load() < n_entries && std::chrono::steady_clock::now() < deadline)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        } // [手順] - 登録したすべてのエントリの完了が記録されるまで待つ。
+        }
         potr_internal_send_thread_stop(&ctx); // [手順] - 送信スレッドを停止して終了を待つ。
         return ret;
     }
@@ -799,10 +800,11 @@ TEST_F(potrSendThreadSplitRuleTest, pack_wait_fills_up_to_peer_limit)
                 *out = cplat_monotonic_time{1, 0};
                 return CPLAT_OK;
             });
+    // [状態] - エレメントが 50 バイトになるメッセージを 3 件登録する。
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=3]
     addMessage(44U, 0x10U);
     addMessage(44U, 0x20U);
-    addMessage(44U, 0x30U); // [状態] - エレメントが 50 バイトになるメッセージを 3 件登録する。
+    addMessage(44U, 0x30U);
 
     // Pre-Assert
 
@@ -827,9 +829,10 @@ TEST_F(potrSendThreadSplitRuleTest, n1_peers_have_own_limit)
     cplat_atomic_store_u32(&peers[1].payload_limit, 9000U, CPLAT_MEMORY_ORDER_RELEASE);
     cplat_atomic_store_u32(&ctx.peer_payload_limit, 64U, CPLAT_MEMORY_ORDER_RELEASE);
     // [状態] - ピア 5 の値が 600、ピア 6 の値が自局の上限より大きい 9,000 の N:1 サーバーとする。
+    // [状態] - 両方のピア宛てに、5,000 バイトのメッセージを登録する。
     // [サブ手順参照 名前=potrSendThreadSplitTest.addMessage 回数=2]
     addMessage(5000U, 0x10U, 5U);
-    addMessage(5000U, 0x20U, 6U); // [状態] - 両方のピア宛てに、5,000 バイトのメッセージを登録する。
+    addMessage(5000U, 0x20U, 6U);
 
     // Pre-Assert
 

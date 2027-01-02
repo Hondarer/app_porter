@@ -461,14 +461,16 @@ TEST_F(potrFlowControlTraceTest, sync_trace_sends_only_on_change)
     // Act
     potr_internal_flow_control_sync_trace(&ctx);
     std::vector<sent_packet> idle = take_sent(); // [手順] - 抑制していない間に呼び出す。
+    // [手順] - 抑制が始まった後に 2 回呼び出す。
     suppressing = 1;
     potr_internal_flow_control_sync_trace(&ctx);
     potr_internal_flow_control_sync_trace(&ctx);
-    std::vector<sent_packet> on = take_sent(); // [手順] - 抑制が始まった後に 2 回呼び出す。
+    std::vector<sent_packet> on = take_sent();
+    // [手順] - 抑制が解けた後に 2 回呼び出す。
     suppressing = 0;
     potr_internal_flow_control_sync_trace(&ctx);
     potr_internal_flow_control_sync_trace(&ctx);
-    std::vector<sent_packet> off = take_sent(); // [手順] - 抑制が解けた後に 2 回呼び出す。
+    std::vector<sent_packet> off = take_sent();
     ctx.trace_recorder = nullptr;
     suppressing = 1;
     potr_internal_flow_control_sync_trace(&ctx);

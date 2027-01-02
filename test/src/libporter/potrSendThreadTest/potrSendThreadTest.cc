@@ -673,17 +673,20 @@ TEST(potrSendThreadTest, stop_ends_sender_while_trace_is_suppressing)
                 return POTR_ERR_CANCELED;
             });
     // Act
+    // [手順] - 2 つのサービスの send を開始する。
     int ret_single = potr_internal_send_thread_start(&single);
-    int ret_multi = potr_internal_send_thread_start(&multi); // [手順] - 2 つのサービスの send を開始する。
+    int ret_multi = potr_internal_send_thread_start(&multi);
+    // [手順] - どちらの送信スレッドも、抑制の解除を 2 回以上待つまで待つ (最長 10 秒)。
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while ((single_waits.load() < 2 || multi_waits.load() < 2) && std::chrono::steady_clock::now() < deadline)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } // [手順] - どちらの送信スレッドも、抑制の解除を 2 回以上待つまで待つ (最長 10 秒)。
+    }
     const int single_waits_before_stop = single_waits.load();
     const int multi_waits_before_stop = multi_waits.load();
+    // [手順] - 2 つのサービスの send を停止して終了を待つ。
     potr_internal_send_thread_stop(&single);
-    potr_internal_send_thread_stop(&multi); // [手順] - 2 つのサービスの send を停止して終了を待つ。
+    potr_internal_send_thread_stop(&multi);
     // Assert
     EXPECT_EQ(POTR_OK, ret_single);         // [確認_正常系] - 片方向 unicast の開始に成功すること。
     EXPECT_EQ(POTR_OK, ret_multi);          // [確認_正常系] - N:1 の開始に成功すること。

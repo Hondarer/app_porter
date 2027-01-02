@@ -587,6 +587,7 @@ TEST_F(potrFlowControlBufferTest, shared_receiver_notifies_and_spreads_first_upd
     int second_update_count = 0;
     // Pre-Assert
     // Act
+    // [手順] - 次に受信する通番 10 で採用し、1 個ずつ受信して、最初の更新と 2 回目の更新の位置を記録する。
     for (size_t t = 0U; t < 2U; t++)
     {
         ctx.service.type = types[t];
@@ -618,7 +619,6 @@ TEST_F(potrFlowControlBufferTest, shared_receiver_notifies_and_spreads_first_upd
         first_positions[t].erase(std::unique(first_positions[t].begin(), first_positions[t].end()),
                                  first_positions[t].end());
     }
-    // [手順] - 次に受信する通番 10 で採用し、1 個ずつ受信して、最初の更新と 2 回目の更新の位置を記録する。
     // Assert
     EXPECT_EQ(400, first_notice_count); // [確認_正常系] - 採用した時点で、どの受信者も送出上限 10 + 41 を知らせること。
     // [確認_正常系] - 最初の更新が、1 個目から範囲の半分の 20 個目までの間であること。
@@ -683,6 +683,7 @@ TEST_F(potrFlowControlBufferTest, shared_receiver_answers_only_addressed_query)
     ctx.global.max_payload = 100U;
     // Pre-Assert
     // Act
+    // [手順] - 自身のない問い合わせ 2 種類、自身を載せた問い合わせ 2 回、抑制の要求の発生、自身を載せた問い合わせの順に行う。
     for (size_t t = 0U; t < 2U; t++)
     {
         ctx.service.type = types[t];
@@ -704,7 +705,6 @@ TEST_F(potrFlowControlBufferTest, shared_receiver_answers_only_addressed_query)
         actual_limits[t] = limits;
         potr_internal_flow_control_stop(&ctx);
     }
-    // [手順] - 自身のない問い合わせ 2 種類、自身を載せた問い合わせ 2 回、抑制の要求の発生、自身を載せた問い合わせの順に行う。
     // Assert
     for (size_t t = 0U; t < 2U; t++)
     {
@@ -730,6 +730,7 @@ TEST_F(potrFlowControlBufferTest, multicast_and_broadcast_receivers_do_not_send_
     ctx.flow_control_config.window_limited = 1U;
     // Pre-Assert
     // Act
+    // [手順] - 相手の window_size の 64 を反映し、次に受信する通番 10 で on_received を呼び出す。
     for (size_t t = 0U; t < 2U; t++)
     {
         ctx.service.type = types[t];
@@ -742,7 +743,6 @@ TEST_F(potrFlowControlBufferTest, multicast_and_broadcast_receivers_do_not_send_
         actual_limits[t] = limits;
         potr_internal_flow_control_stop(&ctx);
     }
-    // [手順] - 相手の window_size の 64 を反映し、次に受信する通番 10 で on_received を呼び出す。
     // Assert
     for (size_t t = 0U; t < 2U; t++)
     {

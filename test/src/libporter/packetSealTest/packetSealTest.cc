@@ -252,6 +252,7 @@ TEST(packetSealTest, clocks_are_sampled_for_each_path_and_retransmission)
     // [Pre-Assert確認_正常系] - 起点と送出ごとに単調増加時計を合計 4 回取得すること。
     EXPECT_CALL(mock_cplat, cplat_monotonic_time_now(_)).Times(4);
     // Act
+    // [手順] - 同じ平文から経路複製 2 回と再送 1 回の封緘を行う。
     potr_internal_tx_session_init(&session);
     for (size_t i = 0; i < 3; i++)
     {
@@ -262,7 +263,6 @@ TEST(packetSealTest, clocks_are_sampled_for_each_path_and_retransmission)
         // [状態確認] - 時刻を解析できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted[i], wire, wire_size));
     }
-    // [手順] - 同じ平文から経路複製 2 回と再送 1 回の封緘を行う。
     // Assert
     for (size_t i = 0; i < 3; i++)
     {
@@ -297,6 +297,7 @@ TEST(packetSealTest, clock_failures_use_sentinels)
         .WillOnce(Return(CPLAT_ERR_UNKNOWN))
         .WillOnce(DoAll(SetArgPointee<0>(cplat_monotonic_time{0, 199}), Return(CPLAT_OK)));
     // Act
+    // [手順] - 起点失敗、送出時計失敗、時計逆行の各状態で封緘する。
     potr_internal_tx_session_init(&session);
     for (size_t i = 0; i < 3; i++)
     {
@@ -310,7 +311,6 @@ TEST(packetSealTest, clock_failures_use_sentinels)
         // [状態確認] - 既定値を含む送出結果を解析できること。
         ASSERT_EQ(POTR_OK, potr_internal_packet_parse(&emitted[i], wire, wire_size));
     }
-    // [手順] - 起点失敗、送出時計失敗、時計逆行の各状態で封緘する。
     // Assert
     for (size_t i = 0; i < 3; i++)
     {

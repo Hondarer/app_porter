@@ -1231,6 +1231,7 @@ TEST_F(potrFlowControlTest, send_allowance_by_occupancy)
     size_t actual_counts[4] = {};
     // Pre-Assert
     // Act
+    // [手順] - start、占有量の admit()、次に受信する通番 10 での on_received、stop を順に行い、送出の記録を取る。
     for (size_t i = 0; i < 4; i++)
     {
         // [状態確認] - potr_internal_flow_control_start() の戻り値が POTR_OK であること。
@@ -1246,7 +1247,6 @@ TEST_F(potrFlowControlTest, send_allowance_by_occupancy)
         actual_states[i] = states.empty() ? 0U : states.back();
         potr_internal_flow_control_stop(&ctx);
     }
-    // [手順] - start、占有量の admit()、次に受信する通番 10 での on_received、stop を順に行い、送出の記録を取る。
     // Assert
     for (size_t i = 0; i < 4; i++)
     {
@@ -2562,6 +2562,7 @@ TEST_F(potrFlowControlTest, expiry_rechecks_both_timestamps_after_limit_lock)
     cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     // Pre-Assert
     // Act
+    // [手順] - 古い時刻を読んだ後の通知と共通のロック取得時に、受信側と同じ順序で時刻と同値上限を書き込む。
     for (size_t i = 0U; i < 4U; i++)
     {
         ctx.service.type = types[i];
@@ -2592,7 +2593,6 @@ TEST_F(potrFlowControlTest, expiry_rechecks_both_timestamps_after_limit_lock)
             potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(2000U), &wait_span, &allowance);
         states_after[i] = cplat_atomic_load_u64(&ctx.flow_send_limit, CPLAT_MEMORY_ORDER_ACQUIRE);
     }
-    // [手順] - 古い時刻を読んだ後の通知と共通のロック取得時に、受信側と同じ順序で時刻と同値上限を書き込む。
     // Assert
     for (size_t i = 0U; i < 4U; i++)
     {
@@ -2670,6 +2670,7 @@ TEST_F(potrFlowControlTest, udp_unnotified_no_peer_recovers_and_does_not_oscilla
     cplat_timespan wait_span = flow_test_timespan_from_ms(0);
     // Pre-Assert
     // Act
+    // [手順] - 期限切れ→上限なしパケットで未通知 (基準 4) へ復帰→追加 DATA 4 個→再停止後に新期限直前まで振動しないこと→通知で回復を確認する。
     potr_internal_optional_monotonic_time_clear(&ctx.flow_limit_stalled_at);
     cplat_atomic_store_u64(&ctx.flow_send_limit, POTR_FLOW_SEND_LIMIT_UNNOTIFIED, CPLAT_MEMORY_ORDER_RELEASE);
     (void)potr_internal_flow_control_suppressed(&ctx, flow_test_monotonic_from_ms(1000U), &wait_span, &allowance);
@@ -2733,7 +2734,6 @@ TEST_F(potrFlowControlTest, udp_unnotified_no_peer_recovers_and_does_not_oscilla
     cplat_local_lock_unlock(ctx.peers_mutex);
     int n1_recovered =
         potr_internal_flow_control_peer_state(&ctx, 10U, flow_test_monotonic_from_ms(3009U), &deferred, nullptr);
-    // [手順] - 期限切れ→上限なしパケットで未通知 (基準 4) へ復帰→追加 DATA 4 個→再停止後に新期限直前まで振動しないこと→通知で回復を確認する。
     // Assert
     EXPECT_EQ(0, bidir_expired); // [確認_正常系] - unicast_bidir が初期幅の停止期限で相手なしへ移ること。
     // [確認_正常系] - unicast_bidir が復帰時に現在通番 4 を基準とする未通知へ戻ること。

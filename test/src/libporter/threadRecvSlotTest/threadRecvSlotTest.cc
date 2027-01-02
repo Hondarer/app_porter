@@ -55,6 +55,7 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
     // [状態確認] - max_message_size ちょうどのテスト入力を圧縮できること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, plain.data(), plain.size()));
 
+    // [状態] - 展開先サイズを max_message_size と一致させた受信スロットと境界ちょうど入力を用意する。
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
     std::vector<uint8_t> frag_buf(kMaxMessageSize);
@@ -75,7 +76,6 @@ TEST(threadRecvSlotTest, compressed_message_at_max_message_size_delivers_data)
     elem.payload_size = static_cast<uint16_t>(compressed_len);
 
     std::vector<uint8_t> actual_delivered;
-    // [状態] - 展開先サイズを max_message_size と一致させた受信スロットと境界ちょうど入力を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_正常系] - potr_internal_callback_emit() が 1 回呼ばれること。
@@ -112,6 +112,7 @@ TEST(threadRecvSlotTest, compressed_message_one_over_max_message_size_skips_data
     // [状態確認] - max_message_size + 1 のテスト入力を圧縮できること。
     ASSERT_EQ(CPLAT_OK, cplat_compress(compressed.data(), &compressed_len, over_plain.data(), over_plain.size()));
 
+    // [状態] - 展開先サイズを max_message_size に保ったまま 1 バイト超過の圧縮入力を用意する。
     potr_context ctx = {};
     std::vector<uint8_t> recv_compress_buf(kMaxMessageSize);
     std::vector<uint8_t> frag_buf(kMaxMessageSize);
@@ -130,7 +131,6 @@ TEST(threadRecvSlotTest, compressed_message_one_over_max_message_size_skips_data
     elem.flags = POTR_FLAG_COMPRESSED;
     elem.payload = compressed.data();
     elem.payload_size = static_cast<uint16_t>(compressed_len);
-    // [状態] - 展開先サイズを max_message_size に保ったまま 1 バイト超過の圧縮入力を用意する。
 
     // Pre-Assert
     // [Pre-Assert確認_異常系] - 上限超過時は DATA コールバックを呼ばないこと。
@@ -521,6 +521,7 @@ TEST_P(threadRecvSlotMessageLimitTest, message_over_limit_is_dropped_with_warnin
         .Times(static_cast<int>(1 - param.expected_deliveries));
 
     // Act
+    // [手順] - メッセージの断片を、先頭から順に渡す。
     for (size_t i = 0U; i < param.element_sizes.size(); i++)
     {
         potr_packet elem = {};
@@ -529,7 +530,7 @@ TEST_P(threadRecvSlotMessageLimitTest, message_over_limit_is_dropped_with_warnin
         elem.payload_size = param.element_sizes[i];
         elem.flags = static_cast<uint16_t>(((i > 0U) ? POTR_FLAG_CONTINUATION : 0U) |
                                            ((i + 1U < param.element_sizes.size()) ? POTR_FLAG_MORE_FRAG : 0U));
-        thread_recv_slot_deliver_payload_elem(&slot, &elem); // [手順] - メッセージの断片を、先頭から順に渡す。
+        thread_recv_slot_deliver_payload_elem(&slot, &elem);
     }
 
     // Assert

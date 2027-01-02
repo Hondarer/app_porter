@@ -204,11 +204,13 @@ TEST_F(potrSendThreadPeerRateTest, path_added_after_check_waits_for_all_paths)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadPeerRateTest.SetUp]
     int selected = 0;
+    // [状態] - 集中許容量を、2 経路のそれぞれへ 1 個ずつ送れる量とする。
     potr_internal_send_limiter_dispose(&ctx_.send_limiter);
-    use_rate(kRate, 2U * kFullPacket); // [状態] - 集中許容量を、2 経路のそれぞれへ 1 個ずつ送れる量とする。
+    use_rate(kRate, 2U * kFullPacket);
     peers_[0].dest_addr[1] = peers_[0].dest_addr[0];
+    // [状態] - 296 バイトのパケットになるメッセージを、ピア 11 宛てに 2 件登録する。
     push_message(kFullMessage, 11U);
-    push_message(kFullMessage, 11U); // [状態] - 296 バイトのパケットになるメッセージを、ピア 11 宛てに 2 件登録する。
+    push_message(kFullMessage, 11U);
     // [状態] - 残量を確かめる時点では経路 0 だけを使い、送る時点で経路 1 も加わるものとする。
     ON_CALL(mock_porter_, potr_internal_path_group_select(_, _, _))
         .WillByDefault(
@@ -238,8 +240,9 @@ TEST_F(potrSendThreadPeerRateTest, resend_of_other_peer_is_sent_first_within_lim
     // Arrange
     // [サブ手順参照 名前=potrSendThreadPeerRateTest.SetUp]
     hold_sent(1U, &peers_[2]); // [状態] - ピア 13 に、103 バイトのパケットの DATA を送り終えた状態にする。
+    // [状態] - 296 バイトのパケットになるメッセージを、ピア 11 宛てに 2 件登録する。
     push_message(kFullMessage, 11U);
-    push_message(kFullMessage, 11U); // [状態] - 296 バイトのパケットになるメッセージを、ピア 11 宛てに 2 件登録する。
+    push_message(kFullMessage, 11U);
     at(200 * kUs,
        [this]() { request_resend(0U, &peers_[2]); }); // [状態] - 200 マイクロ秒の時点で、ピア 13 の再送を渡す。
 
@@ -261,9 +264,10 @@ TEST_F(potrSendThreadPeerRateTest, abort_ends_wait)
     // Arrange
     // [サブ手順参照 名前=potrSendThreadPeerRateTest.SetUp]
     suppress(12U); // [状態] - ピア 12 が送出を止めている。
+    // [状態] - 1 件を保留し、2 件目を送り、3 件目で残量を待つ順に登録する。
     push_message(kFullMessage, 12U);
     push_message(kFullMessage, 11U);
-    push_message(kFullMessage, 11U); // [状態] - 1 件を保留し、2 件目を送り、3 件目で残量を待つ順に登録する。
+    push_message(kFullMessage, 11U);
     // [状態] - 100 マイクロ秒の時点で、送信キューを POTR_ERR_TIMEOUT で中断する。
     at(100 * kUs, [this]() { potr_internal_send_queue_abort(&ctx_.send_queue, POTR_ERR_TIMEOUT); });
 

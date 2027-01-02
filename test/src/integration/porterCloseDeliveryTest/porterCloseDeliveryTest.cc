@@ -164,8 +164,9 @@ TEST_P(porterCloseDeliveryTest, sending_resumes_before_next_ping_when_end_of_ran
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     setHealth(10000, 30000); // [状態] - PING の間隔を 10 秒、監視の期限を 30 秒とする。
     disableExclusion();      // [状態] - 遅い受信側を待つのをやめない設定にする。
+    // [状態] - 両端の window_size を 16 とする。
     global.window_size = 16U;
-    receiver_global.window_size = 16U; // [状態] - 両端の window_size を 16 とする。
+    receiver_global.window_size = 16U;
 
     // [サブ手順参照 名前=porterCloseDeliveryFixture.connect 回数=PARAM]
     // [状態確認] - connect() で致命的な失敗が発生しないこと。
@@ -435,8 +436,9 @@ TEST_P(porterCloseDeliveryWindowTest, different_window_sizes_do_not_lose_data)
     // Arrange
     // [サブ手順参照 名前=porterCloseDeliveryFixture.SetUp 回数=PARAM]
     const Route &route = GetParam().route;
+    // [状態] - 両端の window_size を違う値にする。
     global.window_size = GetParam().sender_window;
-    receiver_global.window_size = GetParam().receiver_window; // [状態] - 両端の window_size を違う値にする。
+    receiver_global.window_size = GetParam().receiver_window;
 
     disableExclusion(); // [状態] - 遅い受信者も最後まで待つ。
     const auto observation = std::make_shared<WindowObservation>(

@@ -368,9 +368,10 @@ TEST_F(unicastRawGroupKeyTest, altered_and_replayed_packets_around_wrap_do_not_m
     // Pre-Assert
 
     // Act
+    // [手順] - 番号 5、一巡の 3 個手前、一巡の後、一巡の直前の順に入れ替えて送信する。
     send(early);
     send(before);
-    send(wrapped); // [手順] - 番号 5、一巡の 3 個手前、一巡の後、一巡の直前の順に入れ替えて送信する。
+    send(wrapped);
     send(last);
     const bool crossed = logs[0].waitForData("wrapped");
     const PeerState state_before = readPeerState(ha, 2U);
